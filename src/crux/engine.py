@@ -178,6 +178,7 @@ class Engine:
             ended = now()
             self.run.record(f"{prefix}/result.json", {
                 **task.model_dump(), "backend": self.adapter.name, "cli_version": self.adapter.version,
+                "agent_mode": self.run.spec.config.agent_mode,
                 "model": result.model, "session_id": result.session_id, "usage": result.usage,
                 "started_at": timestamp, "ended_at": ended, "duration_seconds": time.monotonic() - start,
                 "timings": timings,

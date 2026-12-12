@@ -1,4 +1,4 @@
-"""Reviews are independent until the controller collects the entire batch."""
+"""One combined assessment or independent reviews aggregated after the batch."""
 
 from ..adapters.base import Request
 from ..engine import Engine, Job
@@ -17,6 +17,11 @@ class ReviewBatch(Record):
 
 def review_job(engine: Engine, task_id: str, role: str, targets: dict, deps: tuple[str, ...]):
     inputs = engine.run.spec.inputs
+    focus = (
+        "综合领域证据、技术方法和实验设计，提出一份审查意见，说明各方面的依据与局限。"
+        + "".join(FOCUS.values())
+        if role == "solo" else FOCUS[role]
+    )
 
     def check(batch: ReviewBatch) -> None:
         if sorted(r.target_id for r in batch.reviews) != sorted(targets):
@@ -28,7 +33,7 @@ def review_job(engine: Engine, task_id: str, role: str, targets: dict, deps: tup
     request = Request(
         id=task_id, kind="review", role=role,
         instructions=(
-            FOCUS[role] + "逐项独立审查 targets 中的每个键，保持 target_id，每项恰好一次。"
+            focus + "逐项独立审查 targets 中的每个键，保持 target_id，每项恰好一次。"
             "三个引用列表都只填给定的证据 ID，nearest_work 无直接相关条目可留空。"
             "eligible 表示值得进一步研究，须有具体优点。可修正选 revise，严重错误选 reject，"
             "证据或权限不足选 blocked。非 eligible 须列明缺点。给出不确定性与明确下一步。"
@@ -85,7 +90,8 @@ async def review_targets(
 
 async def assess(engine: Engine, summary: dict) -> None:
     question = engine.run.spec.inputs.question
+    roles = ("solo",) if engine.run.spec.config.agent_mode == "single" else tuple(FOCUS)
     await review_targets(
         engine, summary, {question.id: question.model_dump()},
-        stage="assess", roles=tuple(FOCUS),
+        stage="assess", roles=roles,
     )

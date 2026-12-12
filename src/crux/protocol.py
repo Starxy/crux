@@ -69,9 +69,11 @@ def fingerprint(path: Path) -> str:
 
 def snapshot(run: Path, source: Path) -> bytes:
     summary = verify(run)
-    plan = Plan.model_validate(read_json(source))
     if summary["workflow"] != "ideate" or summary["status"] != "succeeded":
         raise ValueError("requires completed ideation")
+    if summary.get("agent_mode") == "single":
+        raise ValueError("single-agent proposals have no independent eligibility decision")
+    plan = Plan.model_validate(read_json(source))
     if not any(d["target_id"] == plan.hypothesis_id and d["outcome"] == "eligible"
                for d in summary["decisions"]):
         raise ValueError("select an eligible hypothesis")

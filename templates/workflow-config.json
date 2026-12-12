@@ -1,5 +1,6 @@
 {
   "profile": "local-pilot-example",
+  "agent_mode": "multi",
   "generation": {"workers": 3, "ideas_per_worker": 4},
   "evolution": {"max_rounds": 2, "survivors": 4, "children_per_survivor": 2},
   "ranking": {"initial_elo": 1200, "k_factor": 24, "max_matches": 60, "shuffle_positions": true, "allow_abstain": true},

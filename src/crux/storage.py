@@ -5,8 +5,10 @@ import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 from uuid import uuid4
+
+from pydantic import model_validator
 
 from .config import Config
 from .files import digest, encode, parse_json
@@ -37,6 +39,13 @@ class RunSpec(Record):
     inputs: Inputs
     config: Config
     created_at: str
+
+    @model_validator(mode="after")
+    def baseline_is_single(self) -> Self:
+        # This also gives pre-mode baseline snapshots their original semantics.
+        if self.workflow == "baseline" and self.config.agent_mode != "single":
+            self.config = self.config.with_mode("single")
+        return self
 
 
 def artifact_path(path: Path, name: str) -> Path:
@@ -94,7 +103,8 @@ class Run:
             run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
             for item in spec.inputs.evidence:
                 run.record(f"evidence/{item.id}.json", item.model_dump())
-            run.event("created", workflow=spec.workflow, backend=spec.backend)
+            run.event("created", workflow=spec.workflow, backend=spec.backend,
+                      agent_mode=spec.config.agent_mode)
             return run
         except BaseException:
             run.ledger.close()

@@ -45,7 +45,8 @@ def measure(path: Path, expected: str) -> tuple[RunSpec, dict]:
     path = path.resolve()
     result = verify(path)
     spec = RunSpec.model_validate(parse_json((path / "run.json").read_text("utf-8")))
-    if spec.workflow != expected or result["status"] != "succeeded":
+    if (spec.workflow != expected or result["status"] != "succeeded"
+            or (expected == "ideate" and spec.config.agent_mode != "multi")):
         raise ValueError(f"expected a completed {expected} run")
     if expected == "ideate":
         eligible = [d["target_id"] for d in result["decisions"] if d["outcome"] == "eligible"]
@@ -88,7 +89,8 @@ def compare(baseline: Path, ideate: Path) -> dict:
     # Storage labels may differ. Question text, scope, criteria and evidence must match.
     exclude = {"question": {"project_id"}}
     data = a.inputs.model_dump(exclude=exclude)
-    if data != b.inputs.model_dump(exclude=exclude) or a.config != b.config or a.backend != b.backend:
+    if (data != b.inputs.model_dump(exclude=exclude)
+            or a.config.with_mode("multi") != b.config or a.backend != b.backend):
         raise ValueError("comparison requires identical inputs, configuration and backend")
     return {
         "inputs_sha256": digest(encode(data)), "backend": a.backend,

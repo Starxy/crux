@@ -28,13 +28,25 @@ class CommandTests(unittest.TestCase):
                 return result.stdout
 
             inputs = [EXAMPLE / "research-goal.md", "--evidence", EXAMPLE / "evidence.json"]
-            self.assertIn("3 条证据", cli("check", *inputs))
+            default = cli("check", *inputs)
+            self.assertIn("3 条证据", default)
+            self.assertIn("多智能体", default)
+            config = root / "config.json"
+            original = '{"agent_mode":"single"}'
+            config.write_text(original, encoding="utf-8")
+            self.assertIn("单智能体", cli("check", *inputs, "--config", config))
+            self.assertIn("多智能体", cli("check", *inputs, "--config", config, "--agent-mode", "multi"))
+            cli("check", *inputs, "--mode", "unknown", expected=2)
             cli("check", *inputs, "--project", "../outside", expected=2)
             self.assertFalse((root / "workspace").exists())
-            self.assertIn("paused", cli("assess", *inputs, "--pause-after", "1"))
+            self.assertIn("paused", cli("assess", *inputs, "--config", config, "--mode", "multi",
+                                        "--pause-after", "1"))
+            self.assertEqual(config.read_text(encoding="utf-8"), original)
             run = next(root.glob("workspace/projects/pilot/runs/*"))
             self.assertIn("tasks/assess-domain/1/response.json", (run / "report.md").read_text("utf-8"))
+            cli("resume", run, "--mode", "single", expected=2)
             self.assertIn("succeeded", cli("resume", run))
+            self.assertEqual(read_json(run / "summary.json")["agent_mode"], "multi")
             self.assertEqual(read_json(run / "summary.json")["backend"], "fake")
             self.assertIn("校验通过", cli("verify", run))
             (run / "report.md").write_bytes(b"changed")

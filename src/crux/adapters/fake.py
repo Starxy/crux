@@ -34,6 +34,7 @@ class FakeAdapter:
             }}))
         if request.kind == "review":
             focus = {
+                "solo": "综合核对证据、竞争解释和实验对照，确认哪些判断还需复核",
                 "domain": "核对最近工作和证据的适用范围",
                 "method": "分离竞争性解释并明确可证伪的预测",
                 "experiment": "预先固定对照、指标和独立复核方式",

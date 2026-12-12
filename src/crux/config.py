@@ -1,13 +1,22 @@
 """Small deterministic defaults. Loading a file cannot grant execution rights."""
 
+from typing import Literal, Self
+
 from pydantic import Field
 
 from .models import Record
+
+AgentMode = Literal["single", "multi"]
+MODE_NAMES = {"single": "单智能体", "multi": "多智能体"}
 
 
 class Generation(Record):
     workers: int = Field(default=2, ge=1, le=8)
     ideas_per_worker: int = Field(default=2, ge=1, le=8)
+
+    @property
+    def initial_count(self) -> int:
+        return self.workers * self.ideas_per_worker
 
 
 class Evolution(Record):
@@ -46,8 +55,13 @@ class Execution(Record):
 
 class Config(Record):
     profile: str = "local-smoke"
+    agent_mode: AgentMode = "multi"
     generation: Generation = Field(default_factory=Generation)
     evolution: Evolution = Field(default_factory=Evolution)
     ranking: Ranking = Field(default_factory=Ranking)
     limits: Limits = Field(default_factory=Limits)
     execution: Execution = Field(default_factory=Execution)
+
+    def with_mode(self, mode: AgentMode) -> Self:
+        """Apply an invocation override without mutating a shared configuration."""
+        return self.model_validate({**self.model_dump(), "agent_mode": mode})

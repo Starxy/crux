@@ -11,7 +11,7 @@ from pathlib import Path
 from .adapters.fake import FakeAdapter
 from .adapters.codex import CodexAdapter
 from .comparison import compare
-from .config import Config
+from .config import MODE_NAMES, Config
 from .files import load_inputs, read_json
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
@@ -30,8 +30,13 @@ def execution_options(cmd: argparse.ArgumentParser) -> None:
     cmd.add_argument("--pause-after", type=positive, help="本次新增调用 N 次后在下一次领取前暂停")
 
 
+def mode_name(summary: dict) -> str:
+    legacy = "single" if summary["workflow"] == "baseline" else "multi"
+    return MODE_NAMES[summary.get("agent_mode", legacy)]
+
+
 def show(path: Path, summary: dict) -> int:
-    print(f"{summary['status']} · {summary['calls']} 次调用 · {path / 'report.md'}")
+    print(f"{summary['status']} · {mode_name(summary)} · {summary['calls']} 次调用 · {path / 'report.md'}")
     if "parent" in summary:
         print(f"其中 {summary['parent']['inherited_calls']} 次沿用原运行结果")
     if summary.get("skipped_matches"):
@@ -67,8 +72,8 @@ def parser() -> argparse.ArgumentParser:
     execution_options(retry_cmd)
     for name, description in {
         "check": "校验研究目标、证据和预算，不调用模型",
-        "assess": "独立审查方案的证据、方法与实验设计",
-        "ideate": "生成候选、独立审查、比较并演化",
+        "assess": "综合或分角色审查方案的证据、方法与实验设计",
+        "ideate": "单智能体构思或多智能体生成、审查、比较与演化",
         "baseline": "同题单 Agent 基线",
     }.items():
         cmd = commands.add_parser(name, help=description)
@@ -77,6 +82,9 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--context", type=Path, help="附加约束或方案正文")
         cmd.add_argument("--evidence", type=Path, help="证据 JSON 数组")
         cmd.add_argument("--config", type=Path, help="工作流配置 JSON")
+        if name != "baseline":
+            cmd.add_argument("--mode", "--agent-mode", choices=tuple(MODE_NAMES),
+                             help="本次智能体模式，覆盖配置文件中的 agent_mode，默认 multi")
         if name != "check":
             cmd.add_argument("--workspace", type=Path, default=Path("workspace"))
             execution_options(cmd)
@@ -102,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "verify":
             result = verify(args.run)
-            print(f"校验通过 · {result['status']} · {args.run}")
+            print(f"校验通过 · {mode_name(result)} · {result['status']} · {args.run}")
             return 0
         if args.command in ("resume", "retry"):
             adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
@@ -112,8 +120,11 @@ def main(argv: list[str] | None = None) -> int:
             return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
+        if getattr(args, "mode", None):
+            config = config.with_mode(args.mode)
         if args.command == "check":
-            print(f"{inputs.question.project_id}: {len(inputs.evidence)} 条证据，"
+            print(f"{inputs.question.project_id} · {MODE_NAMES[config.agent_mode]} · "
+                  f"{len(inputs.evidence)} 条证据 · 初始候选 {config.generation.initial_count} 个 · "
                   f"最多调用 {config.limits.max_agent_invocations} 次")
             return 0
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,

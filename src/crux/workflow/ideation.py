@@ -116,8 +116,8 @@ async def ideate(engine: Engine, summary: dict) -> None:
     summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={},
                    skipped_matches=[], selections=[])
     omissions = summary.get("parent", {}).get("omitted_matches", {})
-    if spec.workflow == "baseline":
-        job = propose(engine, "solo", gen.workers * gen.ideas_per_worker, "solo")
+    if spec.config.agent_mode == "single":
+        job = propose(engine, "solo", gen.initial_count, "solo")
         accept_proposals(engine, summary, job, await engine.execute(job))
         return
     jobs = [

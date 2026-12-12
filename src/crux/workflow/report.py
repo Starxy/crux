@@ -3,10 +3,11 @@
 import html
 import re
 
+from ..config import MODE_NAMES
 from ..ranking import neighbors
 from ..storage import Run
 
-ROLES = {"domain": "领域证据", "method": "技术方法", "experiment": "实验设计"}
+ROLES = {"domain": "领域证据", "method": "技术方法", "experiment": "实验设计", "solo": "综合意见"}
 OUTCOMES = {"eligible": "可继续评估", "blocked": "阻塞", "revise": "需修订", "reject": "拒绝"}
 
 
@@ -73,8 +74,9 @@ def ranking_lines(summary: dict) -> list[str]:
 
 def render(run: Run, summary: dict) -> str:
     spec = run.spec
+    mode = spec.config.agent_mode
     lines = [
-        f"# Crux · {spec.workflow}", "",
+        f"# Crux · {spec.workflow} · {MODE_NAMES[mode]}", "",
         f"运行状态 **{summary['status']}** · 后端 {spec.backend} · "
         f"调用 {summary['calls']} / {spec.config.limits.max_agent_invocations}", "",
     ]
@@ -112,13 +114,15 @@ def render(run: Run, summary: dict) -> str:
         lines += [f"- {entry['target_id']} **{OUTCOMES[entry['outcome']]}**。{plain(entry['rationale'])}"]
     for selection in summary.get("selections", []):
         lines += [f"- 第 {selection['round']} 轮选择 {selection['parent_id']}。{selection['reason']}。"]
-    if spec.workflow == "baseline":
-        lines += ["单 Agent 自主构思，按原始顺序保留候选，未安排独立审查和排序。"]
+    if mode == "single" and spec.workflow in ("baseline", "ideate"):
+        lines += ["单智能体自主构思，按返回顺序保留候选。未安排独立审查、Elo 排序或演化，"
+                  "候选仍待审查。"]
     elif not summary["decisions"]:
         lines += ["尚无完整审查决策。"]
     lines += [""]
     if summary["reviews"]:
-        lines += ["## 独立审查", ""]
+        heading = "综合审查" if mode == "single" else "独立审查"
+        lines += [f"## {heading}", ""]
     for entry in summary["reviews"]:
         lines += [
             f"### {entry['target_id']} · {ROLES[entry['role']]} · {entry['verdict']}", "",

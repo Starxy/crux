@@ -52,7 +52,10 @@ async def run_workflow(run: Run, adapter: Adapter, pause_after: int | None) -> t
 async def execute(engine: Engine) -> tuple[Path, dict]:
     run = engine.run
     spec = run.spec
-    summary = {"workflow": spec.workflow, "backend": spec.backend, "reviews": [], "decisions": []}
+    summary = {
+        "workflow": spec.workflow, "backend": spec.backend, "agent_mode": spec.config.agent_mode,
+        "reviews": [], "decisions": [],
+    }
     if "parent.json" in run.hashes:
         summary["parent"] = read_json(run.path / "parent.json")
     try:
