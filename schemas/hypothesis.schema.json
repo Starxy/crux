@@ -7,6 +7,7 @@
     "statement": {"type":"string"},
     "mechanism": {"type":"string"},
     "assumptions": {"type":"array","items":{"type":"string"}},
+    "competing_explanations": {"type":"array","items":{"type":"string"}},
     "supporting_evidence": {"type":"array","items":{"type":"string"}},
     "contradicting_evidence": {"type":"array","items":{"type":"string"}},
     "testable_predictions": {"type":"array","items":{"type":"string"}},
