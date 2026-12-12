@@ -21,7 +21,7 @@ ENVIRONMENT = {
 
 
 def environment() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT}
+    return {key: os.environ[key] for key in ENVIRONMENT if key in os.environ}
 
 
 def prompt(request: Request) -> bytes:

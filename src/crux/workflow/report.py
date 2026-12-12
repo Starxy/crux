@@ -66,7 +66,7 @@ def ranking_lines(summary: dict) -> list[str]:
         lines += [
             f"- {match['id']} · a={match['candidate_a']}，b={match['candidate_b']}，"
             f"裁决 **{match['winner']}**。{plain(match['rationale'])} "
-            f"依据 {items(match['evidence_ids'])}。不确定性 {items(match['uncertainty'])}。",
+            f"依据 {items(match['evidence_ids'])}。不确定性 {items(match['uncertainty']).rstrip('。')}。",
         ]
     return lines + [""]
 
@@ -86,6 +86,13 @@ def render(run: Run, summary: dict) -> str:
                   f"{source['inherited_calls']} 次调用，原运行共 {source['parent_calls']} 次。", ""]
     if summary.get("reason"):
         lines += [f"> 运行未完成。{plain(summary['reason'])}", ""]
+        for name in sorted(run.hashes):
+            if name.startswith("tasks/") and name.endswith("/result.json"):
+                _, task, attempt, _ = name.split("/")
+                prefix = f"tasks/{task}/{attempt}"
+                lines += [f"- {task} 第 {attempt} 次 · [状态]({prefix}/result.json) · "
+                          f"[原始响应]({prefix}/response.json)"]
+        lines += [""]
     lines += ["## 研究目标", ""]
     for line in spec.inputs.question.statement.splitlines():
         if line.strip():
@@ -103,6 +110,8 @@ def render(run: Run, summary: dict) -> str:
     lines += ["## 程序决策", ""]
     for entry in summary["decisions"]:
         lines += [f"- {entry['target_id']} **{OUTCOMES[entry['outcome']]}**。{plain(entry['rationale'])}"]
+    for selection in summary.get("selections", []):
+        lines += [f"- 第 {selection['round']} 轮选择 {selection['parent_id']}。{selection['reason']}。"]
     if spec.workflow == "baseline":
         lines += ["单 Agent 自主构思，按原始顺序保留候选，未安排独立审查和排序。"]
     elif not summary["decisions"]:

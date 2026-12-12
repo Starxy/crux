@@ -5,8 +5,7 @@ from pathlib import Path
 from crux.adapters.fake import FakeAdapter
 from crux.comparison import compare
 from crux.workflow.runner import retry, start
-from tests.test_assessment import Fault
-from tests.test_assessment import spec
+from tests.test_assessment import Fault, spec
 
 
 class CompareTests(unittest.IsolatedAsyncioTestCase):

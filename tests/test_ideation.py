@@ -138,6 +138,14 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["hypotheses"]), 4)
         self.assertIn("stop", result)
 
+    async def test_zero_matches_is_exploration_not_a_win(self):
+        setup = spec("ideate", generation={"workers": 1}, ranking={"max_matches": 0})
+        _, result = await start(self.root, setup, FakeAdapter())
+        self.assertEqual(result["matches"], [])
+        self.assertEqual(result["selections"][0]["parent_id"], "H001")
+        self.assertIn("没有有效裁决", result["selections"][0]["reason"])
+        self.assertEqual(result["hypotheses"][-1]["parent_ids"], ["H001"])
+
     async def test_partial_run_preserves_old_hypotheses(self):
         setup = spec("ideate", limits={"max_agent_invocations": 4})
         path, result = await start(self.root, setup, FakeAdapter())

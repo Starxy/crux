@@ -114,7 +114,7 @@ async def ideate(engine: Engine, summary: dict) -> None:
     spec = engine.run.spec
     gen, evo, rank = spec.config.generation, spec.config.evolution, spec.config.ranking
     summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={},
-                   skipped_matches=[])
+                   skipped_matches=[], selections=[])
     omissions = summary.get("parent", {}).get("omitted_matches", {})
     if spec.workflow == "baseline":
         job = propose(engine, "solo", gen.workers * gen.ideas_per_worker, "solo")
@@ -140,7 +140,8 @@ async def ideate(engine: Engine, summary: dict) -> None:
         ids = [d["target_id"] for d in summary["decisions"] if d["outcome"] == "eligible"]
         offset = len(summary["matches"]) + len(summary["skipped_matches"])
         remaining = rank.max_matches - offset
-        quota = (remaining + evo.max_rounds - step) // (evo.max_rounds - step + 1)
+        rounds_left = evo.max_rounds - step + 1
+        quota = (remaining + rounds_left - 1) // rounds_left
         pairs = schedule(ids, set(fresh), quota, rank, step)
         judges, active = [], []
         for i, (a, b) in enumerate(pairs, start=1):
@@ -166,6 +167,15 @@ async def ideate(engine: Engine, summary: dict) -> None:
         if not survivors:
             summary["stop"] = "没有可晋级或可修订的候选"
             break
+        positions = {row["id"]: row for row in summary["ranking"]["standings"]}
+        for key in survivors:
+            if key not in positions:
+                reason = "可修订候选，未进入排序，仅据反馈修订"
+            elif not positions[key]["played"]:
+                reason = "合格但没有有效裁决，按固定顺序保留探索机会"
+            else:
+                reason = f"按相对排名与机制多样性选取，已裁决 {positions[key]['played']} 场"
+            summary["selections"].append({"round": step + 1, "parent_id": key, "reason": reason})
         jobs = [
             propose(
                 engine, f"evolve-{step + 1}-{key}", evo.children_per_survivor, "revision",
