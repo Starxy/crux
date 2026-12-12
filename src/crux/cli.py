@@ -14,7 +14,7 @@ from .comparison import compare
 from .config import Config
 from .files import load_inputs, read_json
 from .storage import RunSpec, now, verify
-from .workflow.runner import resume, start
+from .workflow.runner import resume, retry, start
 
 
 def positive(value: str) -> int:
@@ -31,6 +31,8 @@ def execution_options(cmd: argparse.ArgumentParser) -> None:
 
 def show(path: Path, summary: dict) -> int:
     print(f"{summary['status']} · {summary['calls']} 次调用 · {path / 'report.md'}")
+    if "parent" in summary:
+        print(f"其中 {summary['parent']['inherited_calls']} 次沿用原运行结果")
     if summary.get("reason"):
         print(summary["reason"], file=sys.stderr)
     return {"succeeded": 0, "paused": 0, "cancelled": 130}.get(summary["status"], 1)
@@ -48,6 +50,9 @@ def parser() -> argparse.ArgumentParser:
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
     resume_cmd.add_argument("run", type=Path)
     execution_options(resume_cmd)
+    retry_cmd = commands.add_parser("retry", help="从失败运行新建一次试跑，复用已校验的成功任务")
+    retry_cmd.add_argument("run", type=Path)
+    execution_options(retry_cmd)
     for name, description in {
         "check": "校验研究目标、证据和预算，不调用模型",
         "assess": "独立审查方案的证据、方法与实验设计",
@@ -80,9 +85,10 @@ def main(argv: list[str] | None = None) -> int:
             result = verify(args.run)
             print(f"校验通过 · {result['status']} · {args.run}")
             return 0
-        if args.command == "resume":
+        if args.command in ("resume", "retry"):
             adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
-            return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
+            operation = resume if args.command == "resume" else retry
+            return show(*asyncio.run(operation(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if args.command == "check":

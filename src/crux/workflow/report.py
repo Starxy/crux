@@ -80,6 +80,10 @@ def render(run: Run, summary: dict) -> str:
     ]
     if spec.backend == "fake":
         lines += ["> **离线模拟**。仅用于验证流程，不能用作科研判断。", ""]
+    if "parent" in summary:
+        source = summary["parent"]
+        lines += [f"由失败运行 {source['run_id']} 重新启动。上方计数包含复用的 "
+                  f"{source['inherited_calls']} 次调用，原运行共 {source['parent_calls']} 次。", ""]
     if summary.get("reason"):
         lines += [f"> 运行未完成。{plain(summary['reason'])}", ""]
     lines += ["## 研究目标", ""]

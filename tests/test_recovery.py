@@ -4,12 +4,13 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from crux.adapters.base import Response
 from crux.adapters.fake import FakeAdapter
 from crux.files import parse_json
 from crux.ledger import Ledger
 from crux.models import Task
 from crux.storage import Run, verify
-from crux.workflow.runner import resume, start
+from crux.workflow.runner import resume, retry, start
 from tests.test_assessment import spec
 
 
@@ -51,6 +52,25 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         invoked = [e["task"] for e in events if e["event"] == "started"]
         self.assertEqual(len(set(invoked)), len(invoked))
         self.assertEqual(len(invoked), 11)
+
+    async def test_explicit_retry_preserves_failed_run_and_inherits_successes(self):
+        class FailLast(FakeAdapter):
+            async def invoke(self, request, *, workdir):
+                if request.role == "experiment":
+                    return Response(exit_code=1)
+                return await super().invoke(request, workdir=workdir)
+
+        failed, original = await start(self.root, spec(), FailLast())
+        self.assertEqual(original["status"], "failed")
+        child, result = await retry(failed, FakeAdapter())
+        self.assertNotEqual(child, failed)
+        self.assertEqual(verify(failed), original)
+        self.assertEqual(verify(child), result)
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["calls"], 3)
+        self.assertEqual(result["parent"]["inherited_calls"], 2)
+        with self.assertRaisesRegex(ValueError, "failed run"):
+            await retry(child, FakeAdapter())
 
     async def test_concurrency_and_exclusive_lease(self):
         adapter = Tracked()

@@ -104,6 +104,16 @@ class Ledger:
             raise ValueError(f"task definition changed: {task.id}")
         return row[1], row[2], row[3]
 
+    def inherit(self, result: dict) -> None:
+        if result["state"] != "succeeded":
+            raise ValueError("only successful task histories can be inherited")
+        with self.transaction():
+            self.renew()
+            self.db.execute(
+                "INSERT INTO tasks VALUES(?,?,'succeeded',?,?)",
+                (result["id"], result["idempotency_key"], result["attempts"], result["ended_at"]),
+            )
+
     def claim(self, task: Task, limit: int) -> None:
         with self.transaction():
             self.renew()

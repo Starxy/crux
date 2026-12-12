@@ -4,6 +4,7 @@ from pathlib import Path
 
 from ..adapters.base import Adapter
 from ..engine import Engine, Halt
+from ..files import read_json
 from ..ledger import LEASE_SECONDS
 from ..storage import Run, RunSpec
 from .assessment import assess
@@ -21,6 +22,10 @@ async def resume(path: Path, adapter: Adapter, pause_after: int | None = None) -
     if isinstance(run, dict):
         return path.resolve(), run
     return await run_workflow(run, adapter, pause_after)
+
+
+async def retry(path: Path, adapter: Adapter, pause_after: int | None = None) -> tuple[Path, dict]:
+    return await run_workflow(Run.retry(path, adapter.name), adapter, pause_after)
 
 
 async def renew(run: Run) -> None:
@@ -54,5 +59,7 @@ async def execute(engine: Engine) -> tuple[Path, dict]:
     except asyncio.CancelledError:
         summary.update(status="cancelled", reason="用户中断")
     summary["calls"] = engine.calls
+    if "parent.json" in run.hashes:
+        summary["parent"] = read_json(run.path / "parent.json")
     run.finish(summary, render(run, summary))
     return run.path, summary

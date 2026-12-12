@@ -101,6 +101,46 @@ class Run:
             raise
 
     @classmethod
+    def retry(cls, directory: Path, backend: str) -> "Run":
+        """Explicit new run after failure. Keep successful task histories and their cost."""
+        parent = directory.resolve()
+        summary = verify(parent)
+        if summary["status"] != "failed" or summary["backend"] != backend:
+            raise ValueError("retry requires a failed run with the same explicit backend")
+        spec = RunSpec.model_validate(parse_json((parent / "run.json").read_text("utf-8")))
+        if (spec.backend != backend or parent.parent.name != "runs"
+                or parent.parents[1].name != spec.inputs.question.project_id
+                or parent.parents[2].name != "projects"):
+            raise ValueError("unexpected source run location or backend")
+        manifest = (parent / "manifest.json").read_bytes()
+        hashes = parse_json(manifest.decode())
+        run = cls.create(parent.parents[3], spec.model_copy(update={"created_at": now()}))
+        try:
+            for name in hashes:
+                if not name.startswith("tasks/") or not name.endswith("/result.json"):
+                    continue
+                result = parse_json((parent / name).read_text("utf-8"))
+                if result["state"] != "succeeded":
+                    continue
+                prefix = f"tasks/{result['id']}/"
+                for file in hashes:
+                    if file.startswith(prefix):
+                        data = artifact_path(parent, file).read_bytes()
+                        if digest(data) != hashes[file]:
+                            raise ValueError(f"changed parent artifact: {file}")
+                        run.save(file, data)
+                run.ledger.inherit(result)
+            run.record("parent.json", {
+                "run_id": parent.name, "manifest_sha256": digest(manifest),
+                "inherited_calls": run.ledger.calls, "parent_calls": summary["calls"],
+            })
+            run.event("inherited", run_id=parent.name, calls=run.ledger.calls)
+            return run
+        except BaseException:
+            run.ledger.close()
+            raise
+
+    @classmethod
     def reopen(cls, directory: Path, backend: str) -> "Run | dict":
         path = directory.resolve()
         ledger = Ledger(path)

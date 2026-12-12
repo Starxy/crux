@@ -35,6 +35,7 @@ def measure(path: Path, expected: str) -> tuple[RunSpec, dict]:
     wall = datetime.fromisoformat(parse_json(events[-1])["time"]) - datetime.fromisoformat(spec.created_at)
     return spec, {
         "run_id": path.name, "calls": result["calls"], "wall_seconds": round(wall.total_seconds(), 2),
+        "parent": result.get("parent"),
         "failed_attempts": sum(t["state"] != "succeeded" for t in attempts),
         "usage": dict(usage), "usage_reports": sum(bool(t["usage"]) for t in attempts),
         "models_reported": sorted({t["model"] for t in attempts if t["model"]}),
