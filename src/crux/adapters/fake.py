@@ -27,11 +27,11 @@ class FakeAdapter:
                 })
             return Response(encode({"proposals": proposals}))
         if request.kind == "pairwise":
-            return Response(encode({
+            return Response(encode({"judgment": {
                 "candidate_a": "A", "candidate_b": "B", "winner": "a",
                 "rationale": "模拟裁决，固定选择首项以检测换位分歧",
                 "evidence_ids": ids[:1], "uncertainty": ["无实际评价"],
-            }))
+            }}))
         if request.kind == "review":
             focus = {
                 "domain": "核对最近工作和证据的适用范围",

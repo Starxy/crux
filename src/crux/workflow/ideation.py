@@ -13,6 +13,10 @@ class Proposals(Record):
     proposals: list[Proposal]
 
 
+class Comparison(Record):
+    judgment: Pairwise
+
+
 def propose(engine: Engine, task_id: str, count: int, role: str, *, parent: dict | None = None,
             reviews: list[dict] | None = None, deps: tuple[str, ...] = ()) -> Job[Proposals]:
     inputs = engine.run.spec.inputs
@@ -66,11 +70,12 @@ def accept_proposals(engine: Engine, summary: dict, job: Job, batch: Proposals) 
     return targets
 
 
-def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) -> Job[Pairwise]:
+def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) -> Job[Comparison]:
     inputs = engine.run.spec.inputs
     config = engine.run.spec.config.ranking
 
-    def check(match: Pairwise) -> None:
+    def check(response: Comparison) -> None:
+        match = response.judgment
         if (match.candidate_a, match.candidate_b) != ("A", "B"):
             raise ValueError("unexpected pair labels")
         if match.winner == "abstain" and not config.allow_abstain:
@@ -86,11 +91,11 @@ def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) 
             "比较两个候选的可证伪性、可行性和潜在价值。不要按位置、篇幅或文采裁决。"
             "candidate_a 固定填 A，candidate_b 固定填 B。winner 用 a、b 或 tie。"
             + ("无法判断时用 abstain。" if config.allow_abstain else "")
-            + "只引用所给证据 ID，写明依据和不确定性。"
+            + "在 judgment 中只引用所给证据 ID，理由和不确定性分别限一句。"
         ),
         data={**inputs.model_dump(), "targets": targets},
     )
-    return Job(request, Pairwise, check, deps)
+    return Job(request, Comparison, check, deps)
 
 
 def select(summary: dict, count: int) -> list[str]:
@@ -141,7 +146,8 @@ async def ideate(engine: Engine, summary: dict) -> None:
         ]
         results = await engine.batch(judges)
         for job, (a, b), result in zip(judges, pairs, results, strict=True):
-            match = dict(result.model_dump(), id=job.request.id, round=step, candidate_a=a, candidate_b=b)
+            match = dict(result.judgment.model_dump(), id=job.request.id, round=step,
+                         candidate_a=a, candidate_b=b)
             engine.run.record(f"matches/{job.request.id}.json", match)
             summary["matches"].append(match)
         summary["ranking"] = replay(ids, summary["matches"], rank)

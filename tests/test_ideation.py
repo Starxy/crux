@@ -98,6 +98,22 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["reviews"]), 2)
         self.assertEqual(result["matches"], [])
 
+    async def test_wrong_pair_binding_is_not_an_abstention(self):
+        class Swapped(FakeAdapter):
+            async def invoke(self, request, *, workdir):
+                response = await super().invoke(request, workdir=workdir)
+                if request.kind == "pairwise":
+                    output = parse_json(response.body.decode())
+                    output["judgment"].update(candidate_a="B", candidate_b="A")
+                    return Response(encode(output))
+                return response
+
+        setup = spec("ideate", generation={"workers": 1}, limits={"max_retries": 0})
+        _, result = await start(self.root, setup, Swapped())
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("pair labels", result["reason"])
+        self.assertEqual(result["matches"], [])
+
     async def test_no_ranking_when_blocked(self):
         _, result = await start(self.root, spec("ideate", with_evidence=False), FakeAdapter())
         self.assertEqual(result["ranking"]["standings"], [])
