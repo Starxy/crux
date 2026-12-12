@@ -1,0 +1,161 @@
+"""Generate, review and compare immutable candidates in small rounds."""
+
+from ..adapters.base import Request
+from ..engine import Engine, Job
+from ..models import Hypothesis, Pairwise, Proposal, Record, check_references
+from ..ranking import normalized, replay, schedule, similarities
+from .assessment import review_targets
+
+ROUTES = ("机制与因果解释", "对照与测量误差", "边界条件与失败模式", "替代的简单解释")
+
+
+class Proposals(Record):
+    proposals: list[Proposal]
+
+
+def propose(engine: Engine, task_id: str, count: int, role: str, *, parent: dict | None = None,
+            reviews: list[dict] | None = None, deps: tuple[str, ...] = ()) -> Job[Proposals]:
+    inputs = engine.run.spec.inputs
+    data = {**inputs.model_dump(), "count": count}
+    if parent:
+        kind = "evolve"
+        data.update(targets={parent["id"]: parent}, feedback=reviews)
+        action = "结合给定父假设与独立审查，修改可检验机制或实验设计，明确如何排除竞争解释。"
+    elif role == "solo":
+        kind = "baseline"
+        action = "独立完成整个研究构思，自行选择分析方法，充分比较并修订想法后，按建议优先级提交。"
+    else:
+        kind = "generate"
+        action = f"独立构思，重点考虑{role}。"
+
+    def check(batch: Proposals) -> None:
+        if len(batch.proposals) != count:
+            raise ValueError(f"expected {count} proposals")
+        for idea in batch.proposals:
+            idea.check_evidence(inputs.evidence_ids)
+
+    request = Request(
+        id=task_id, kind=kind, role=role, data=data,
+        instructions=action + f"给出恰好 {count} 个有实质差异的待检验假设。"
+        "逐个写明关键前提、机制、竞争性解释、可区分的预测和明确的反证条件。"
+        "支持与反对的证据列表仅填给定 ID，无对应证据留空；区分动机与已验证的结论。"
+        "使用精炼中文，每个列表优先保留最关键的一两项。",
+    )
+    return Job(request, Proposals, check, deps)
+
+
+def accept_proposals(engine: Engine, summary: dict, job: Job, batch: Proposals) -> dict:
+    targets = {}
+    data = job.request.data
+    for proposal in batch.proposals:
+        key = f"H{len(summary['hypotheses']) + 1:03d}"
+        idea = Hypothesis(
+            **proposal.model_dump(), id=key, question_id=engine.run.spec.inputs.question.id,
+            parent_ids=list(data.get("targets", {})), status="proposed",
+        ).model_dump()
+        duplicate, related = similarities(summary["hypotheses"], idea)
+        engine.run.record(f"hypotheses/{key}.json", idea)
+        summary["hypotheses"].append(idea)
+        summary["origins"][key] = job.request.id
+        if duplicate:
+            summary["duplicates"][key] = duplicate
+        else:
+            targets[key] = proposal.model_dump()
+        if related:
+            summary["similar"][key] = related
+    return targets
+
+
+def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) -> Job[Pairwise]:
+    inputs = engine.run.spec.inputs
+    config = engine.run.spec.config.ranking
+
+    def check(match: Pairwise) -> None:
+        if (match.candidate_a, match.candidate_b) != ("A", "B"):
+            raise ValueError("unexpected pair labels")
+        if match.winner == "abstain" and not config.allow_abstain:
+            raise ValueError("abstention disabled")
+        check_references(match.evidence_ids, inputs.evidence_ids)
+
+    # No parent, author, score or review is visible to the pair judge.
+    targets = {label: {k: idea[k] for k in Proposal.model_fields}
+               for label, idea in (("A", a), ("B", b))}
+    request = Request(
+        id=key, kind="pairwise", role="judge",
+        instructions=(
+            "比较两个候选的可证伪性、可行性和潜在价值。不要按位置、篇幅或文采裁决。"
+            "candidate_a 固定填 A，candidate_b 固定填 B。winner 用 a、b 或 tie。"
+            + ("无法判断时用 abstain。" if config.allow_abstain else "")
+            + "只引用所给证据 ID，写明依据和不确定性。"
+        ),
+        data={**inputs.model_dump(), "targets": targets},
+    )
+    return Job(request, Pairwise, check, deps)
+
+
+def select(summary: dict, count: int) -> list[str]:
+    ordered = [entry["id"] for entry in summary["ranking"]["standings"]]
+    # A repairable candidate can be revised without entering the tournament.
+    ordered += [d["target_id"] for d in summary["decisions"] if d["outcome"] == "revise"]
+    mechanisms = {idea["id"]: normalized(idea["mechanism"]) for idea in summary["hypotheses"]}
+    chosen, deferred, seen = [], [], set()
+    for key in ordered:
+        (deferred if mechanisms[key] in seen else chosen).append(key)
+        seen.add(mechanisms[key])
+    return (chosen + deferred)[:count]
+
+
+async def ideate(engine: Engine, summary: dict) -> None:
+    spec = engine.run.spec
+    gen, evo, rank = spec.config.generation, spec.config.evolution, spec.config.ranking
+    summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={})
+    if spec.workflow == "baseline":
+        job = propose(engine, "solo", gen.workers * gen.ideas_per_worker, "solo")
+        accept_proposals(engine, summary, job, await engine.execute(job))
+        return
+    jobs = [
+        propose(engine, f"generate-{i + 1}", gen.ideas_per_worker, ROUTES[i % len(ROUTES)])
+        for i in range(gen.workers)
+    ]
+    for step in range(evo.max_rounds + 1):
+        batches = await engine.batch(jobs)
+        fresh = {}
+        for job, batch in zip(jobs, batches, strict=True):
+            fresh.update(accept_proposals(engine, summary, job, batch))
+        if not fresh:
+            summary["stop"] = "本轮候选均重复"
+            break
+        reviews = await review_targets(
+            engine, summary, fresh, stage=f"r{step}", roles=("domain", "method"),
+            dependencies=tuple(job.request.id for job in jobs),
+        )
+        pool = {idea["id"]: idea for idea in summary["hypotheses"]}
+        ids = [d["target_id"] for d in summary["decisions"] if d["outcome"] == "eligible"]
+        remaining = rank.max_matches - len(summary["matches"])
+        quota = (remaining + evo.max_rounds - step) // (evo.max_rounds - step + 1)
+        pairs = schedule(ids, set(fresh), quota, rank, step)
+        offset = len(summary["matches"])
+        judges = [
+            pair_job(engine, f"M{offset + i:03d}", pool[a], pool[b], reviews)
+            for i, (a, b) in enumerate(pairs, start=1)
+        ]
+        results = await engine.batch(judges)
+        for job, (a, b), result in zip(judges, pairs, results, strict=True):
+            match = dict(result.model_dump(), id=job.request.id, round=step, candidate_a=a, candidate_b=b)
+            engine.run.record(f"matches/{job.request.id}.json", match)
+            summary["matches"].append(match)
+        summary["ranking"] = replay(ids, summary["matches"], rank)
+        if step == evo.max_rounds:
+            break
+        survivors = select(summary, evo.survivors)
+        if not survivors:
+            summary["stop"] = "没有可晋级或可修订的候选"
+            break
+        jobs = [
+            propose(
+                engine, f"evolve-{step + 1}-{key}", evo.children_per_survivor, "revision",
+                parent=pool[key], reviews=[r for r in summary["reviews"] if r["target_id"] == key],
+                deps=reviews + tuple(job.request.id for job in judges),
+            )
+            for key in survivors
+        ]

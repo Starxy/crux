@@ -20,6 +20,8 @@ def parser() -> argparse.ArgumentParser:
     for name, description in {
         "check": "校验研究目标、证据和预算，不调用模型",
         "assess": "独立审查方案的证据、方法与实验设计",
+        "ideate": "生成候选、独立审查、比较并演化",
+        "baseline": "同题单 Agent 基线",
     }.items():
         cmd = commands.add_parser(name, help=description)
         cmd.add_argument("goal", type=Path, help="UTF-8 研究目标")

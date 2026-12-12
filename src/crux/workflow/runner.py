@@ -5,6 +5,7 @@ from ..adapters.base import Adapter
 from ..engine import Engine, Halt
 from ..storage import Run, RunSpec
 from .assessment import assess
+from .ideation import ideate
 from .report import render
 
 
@@ -13,7 +14,7 @@ async def start(workspace: Path, spec: RunSpec, adapter: Adapter) -> tuple[Path,
     engine = Engine(run, adapter)
     summary = {"workflow": spec.workflow, "backend": spec.backend, "reviews": [], "decisions": []}
     try:
-        await {"assess": assess}[spec.workflow](engine, summary)
+        await {"assess": assess, "ideate": ideate, "baseline": ideate}[spec.workflow](engine, summary)
         summary["status"] = "succeeded"
     except Halt as exc:
         summary.update(status=exc.status, reason=str(exc))

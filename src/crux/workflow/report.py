@@ -18,6 +18,52 @@ def items(values: list[str]) -> str:
     return "、".join(plain(value) for value in values) or "无记录"
 
 
+def candidate_lines(summary: dict) -> list[str]:
+    lines = ["## 待验证假设", ""]
+    for idea in summary["hypotheses"]:
+        key = idea["id"]
+        parent = items(idea["parent_ids"]) if idea["parent_ids"] else "初始候选"
+        lines += [
+            f"### {key} · {parent}", "", plain(idea["statement"]), "",
+            f"- 机制　{plain(idea['mechanism'])}",
+            f"- 前提　{items(idea['assumptions'])}",
+            f"- 竞争解释　{items(idea['competing_explanations'])}",
+            f"- 预测　{items(idea['testable_predictions'])}",
+            f"- 证伪条件　{items(idea['falsification_conditions'])}",
+            f"- 支持　{items(idea['supporting_evidence'])}。反对　{items(idea['contradicting_evidence'])}",
+        ]
+        if key in summary["duplicates"]:
+            lines += [f"- 与 {summary['duplicates'][key]} 重复，保留原文，跳过重复审查。"]
+        if key in summary["similar"]:
+            lines += [f"- 文字或机制相近，需人工区分　{items(summary['similar'][key])}"]
+        lines.append("")
+    return lines
+
+
+def ranking_lines(summary: dict) -> list[str]:
+    ranking = summary.get("ranking")
+    if not ranking:
+        return []
+    lines = [
+        "## 比较与覆盖", "",
+        f"实际裁决 {ranking['pairs_judged']} / {ranking['pairs_possible']} 对。"
+        "Elo 仅用于分配后续关注。未参赛者沿用初始分，弃权不更新分数。", "",
+        "| 候选 | Elo | 已裁决 | 弃权 |", "|---|---:|---:|---:|",
+    ]
+    for row in ranking["standings"]:
+        lines += [f"| {row['id']} | {row['elo']:.1f} | {row['played']} | {row['abstained']} |"]
+    lines += [""]
+    for a, b in ranking["disagreements"]:
+        lines += [f"- {a} 与 {b} 的多次裁决有分歧，需要人工复核。"]
+    for match in summary["matches"]:
+        lines += [
+            f"- {match['id']} · a={match['candidate_a']}，b={match['candidate_b']}，"
+            f"裁决 **{match['winner']}**。{plain(match['rationale'])} "
+            f"依据 {items(match['evidence_ids'])}。不确定性 {items(match['uncertainty'])}。",
+        ]
+    return lines + [""]
+
+
 def render(run: Run, summary: dict) -> str:
     spec = run.spec
     lines = [
@@ -35,12 +81,21 @@ def render(run: Run, summary: dict) -> str:
             lines += [plain(line.strip().removeprefix("# ").removeprefix("- ")), ""]
     if spec.inputs.question.scope:
         lines += [items(spec.inputs.question.scope), ""]
+    if summary.get("stop"):
+        lines += [plain(summary["stop"]), ""]
+    lines += ranking_lines(summary)
+    if "hypotheses" in summary:
+        lines += candidate_lines(summary)
     lines += ["## 程序决策", ""]
     for entry in summary["decisions"]:
         lines += [f"- {entry['target_id']} **{OUTCOMES[entry['outcome']]}**。{plain(entry['rationale'])}"]
-    if not summary["decisions"]:
+    if spec.workflow == "baseline":
+        lines += ["单 Agent 自主构思，按原始顺序保留候选，未安排独立审查和排序。"]
+    elif not summary["decisions"]:
         lines += ["尚无完整审查决策。"]
-    lines += ["", "## 独立审查", ""]
+    lines += [""]
+    if summary["reviews"]:
+        lines += ["## 独立审查", ""]
     for entry in summary["reviews"]:
         lines += [
             f"### {entry['target_id']} · {ROLES[entry['role']]} · {entry['verdict']}", "",

@@ -12,6 +12,26 @@ class FakeAdapter:
 
     async def invoke(self, request: Request, *, workdir: Path) -> Response:
         ids = [item["id"] for item in request.data["evidence"]]
+        if request.kind in {"generate", "baseline", "evolve"}:
+            proposals = []
+            for index in range(request.data["count"]):
+                label = f"{request.id}/{index + 1}"
+                proposals.append({
+                    "statement": f"模拟候选 {label}，待检验",
+                    "mechanism": f"模拟机制 {label}，视角 {request.role}",
+                    "assumptions": ["样例中的比较条件可固定"],
+                    "competing_explanations": ["变化也可能来自测量噪声"],
+                    "supporting_evidence": ids[:1], "contradicting_evidence": [],
+                    "testable_predictions": ["在相同条件下重复观察方向一致"],
+                    "falsification_conditions": ["在固定对照下差异消失"],
+                })
+            return Response(encode({"proposals": proposals}))
+        if request.kind == "pairwise":
+            return Response(encode({
+                "candidate_a": "A", "candidate_b": "B", "winner": "a",
+                "rationale": "模拟裁决，固定选择首项以检测换位分歧",
+                "evidence_ids": ids[:1], "uncertainty": ["无实际评价"],
+            }))
         if request.kind == "review":
             focus = {
                 "domain": "核对最近工作和证据的适用范围",
