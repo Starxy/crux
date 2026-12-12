@@ -4,7 +4,8 @@ from pathlib import Path
 
 from crux.adapters.fake import FakeAdapter
 from crux.comparison import compare
-from crux.workflow.runner import start
+from crux.workflow.runner import retry, start
+from tests.test_assessment import Fault
 from tests.test_assessment import spec
 
 
@@ -28,3 +29,21 @@ class CompareTests(unittest.IsolatedAsyncioTestCase):
             paused, _ = await start(root, spec("ideate", **short), FakeAdapter(), pause_after=1)
             with self.assertRaisesRegex(ValueError, "completed"):
                 compare(solo, paused)
+
+    async def test_parent_attempts_have_cost_and_project_labels_are_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            short = {"generation": {"workers": 1}, "evolution": {"max_rounds": 0}}
+            baseline = spec("baseline", **short)
+            baseline.inputs.question.project_id = "solo"
+            solo, _ = await start(root, baseline, FakeAdapter())
+            failed, _ = await start(root, spec("ideate", **short), Fault("exit"))
+            successful, _ = await retry(failed, FakeAdapter())
+            output = compare(solo, successful)
+            self.assertEqual(output["ideate"]["calls"], 6)
+            self.assertEqual(output["ideate"]["failed_attempts"], 1)
+            self.assertEqual(output["ideate"]["final_run_slots"], 5)
+            baseline.inputs.question.statement = "another question"
+            other, _ = await start(root, baseline, FakeAdapter())
+            with self.assertRaisesRegex(ValueError, "identical"):
+                compare(other, successful)
