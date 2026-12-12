@@ -57,9 +57,9 @@ def parser() -> argparse.ArgumentParser:
         plan.add_argument("lock", type=Path, help="冻结记录路径")
         if name == "verify-plan":
             plan.add_argument("--sha256", required=True, help="冻结时独立保存的 SHA256")
-    comparison = commands.add_parser("compare", help="校验同题同预算的单 Agent 和结构化运行")
-    comparison.add_argument("baseline", type=Path)
-    comparison.add_argument("ideate", type=Path)
+    comparison = commands.add_parser("compare", help="对照同一工作流的单智能体与多智能体运行")
+    comparison.add_argument("single", type=Path, help="单智能体运行目录，也接受原 baseline")
+    comparison.add_argument("multi", type=Path, help="同题、同预算的多智能体运行目录")
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
@@ -106,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
             print("核验通过。实验仍待人工批准。")
             return 0
         if args.command == "compare":
-            print(json.dumps(compare(args.baseline, args.ideate), ensure_ascii=False, indent=2))
+            print(json.dumps(compare(args.single, args.multi), ensure_ascii=False, indent=2))
             return 0
         if args.command == "verify":
             result = verify(args.run)
