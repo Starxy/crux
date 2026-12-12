@@ -1,17 +1,50 @@
 import asyncio
+from contextlib import suppress
 from pathlib import Path
 
 from ..adapters.base import Adapter
 from ..engine import Engine, Halt
+from ..ledger import LEASE_SECONDS
 from ..storage import Run, RunSpec
 from .assessment import assess
 from .ideation import ideate
 from .report import render
 
 
-async def start(workspace: Path, spec: RunSpec, adapter: Adapter) -> tuple[Path, dict]:
-    run = Run.create(workspace, spec)
-    engine = Engine(run, adapter)
+async def start(workspace: Path, spec: RunSpec, adapter: Adapter,
+                pause_after: int | None = None) -> tuple[Path, dict]:
+    return await run_workflow(Run.create(workspace, spec), adapter, pause_after)
+
+
+async def resume(path: Path, adapter: Adapter, pause_after: int | None = None) -> tuple[Path, dict]:
+    run = Run.reopen(path, adapter.name)
+    if isinstance(run, dict):
+        return path.resolve(), run
+    return await run_workflow(run, adapter, pause_after)
+
+
+async def renew(run: Run) -> None:
+    while True:
+        await asyncio.sleep(LEASE_SECONDS / 3)
+        run.ledger.renew()
+
+
+async def run_workflow(run: Run, adapter: Adapter, pause_after: int | None) -> tuple[Path, dict]:
+    heartbeat = asyncio.create_task(renew(run))
+    try:
+        return await execute(Engine(run, adapter, pause_after))
+    finally:
+        heartbeat.cancel()
+        try:
+            with suppress(asyncio.CancelledError):
+                await heartbeat
+        finally:
+            run.ledger.close()
+
+
+async def execute(engine: Engine) -> tuple[Path, dict]:
+    run = engine.run
+    spec = run.spec
     summary = {"workflow": spec.workflow, "backend": spec.backend, "reviews": [], "decisions": []}
     try:
         await {"assess": assess, "ideate": ideate, "baseline": ideate}[spec.workflow](engine, summary)

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import sqlite3
 import sys
 from importlib.metadata import version
 from pathlib import Path
@@ -9,14 +10,37 @@ from pathlib import Path
 from .adapters.fake import FakeAdapter
 from .config import Config
 from .files import load_inputs, read_json
-from .storage import RunSpec, now
-from .workflow.runner import start
+from .storage import RunSpec, now, verify
+from .workflow.runner import resume, start
+
+
+def positive(value: str) -> int:
+    if int(value) < 1:
+        raise argparse.ArgumentTypeError("需要正整数")
+    return int(value)
+
+
+def execution_options(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument("--backend", choices=["fake"], default="fake")
+    cmd.add_argument("--pause-after", type=positive, help="本次新增调用 N 次后在下一次领取前暂停")
+
+
+def show(path: Path, summary: dict) -> int:
+    print(f"{summary['status']} · {summary['calls']} 次调用 · {path / 'report.md'}")
+    if summary.get("reason"):
+        print(summary["reason"], file=sys.stderr)
+    return {"succeeded": 0, "paused": 0, "cancelled": 130}.get(summary["status"], 1)
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="crux", description="本地科研工作流")
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
+    verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
+    verify_cmd.add_argument("run", type=Path)
+    resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
+    resume_cmd.add_argument("run", type=Path)
+    execution_options(resume_cmd)
     for name, description in {
         "check": "校验研究目标、证据和预算，不调用模型",
         "assess": "独立审查方案的证据、方法与实验设计",
@@ -31,7 +55,7 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--config", type=Path, help="工作流配置 JSON")
         if name != "check":
             cmd.add_argument("--workspace", type=Path, default=Path("workspace"))
-            cmd.add_argument("--backend", choices=["fake"], default="fake")
+            execution_options(cmd)
     return root
 
 
@@ -42,6 +66,12 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "verify":
+            result = verify(args.run)
+            print(f"校验通过 · {result['status']} · {args.run}")
+            return 0
+        if args.command == "resume":
+            return show(*asyncio.run(resume(args.run, FakeAdapter(), args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if args.command == "check":
@@ -50,11 +80,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
                        backend=args.backend, created_at=now())
-        path, summary = asyncio.run(start(args.workspace, spec, FakeAdapter()))
-        print(f"{summary['status']} · {summary['calls']} 次调用 · {path / 'report.md'}")
-        if summary.get("reason"):
-            print(summary["reason"], file=sys.stderr)
-        return {"succeeded": 0, "cancelled": 130}.get(summary["status"], 1)
-    except (OSError, ValueError) as exc:
+        return show(*asyncio.run(start(args.workspace, spec, FakeAdapter(), args.pause_after)))
+    except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:
         print(f"crux: {exc}", file=sys.stderr)
         return 2

@@ -3,7 +3,6 @@
 from ..adapters.base import Request
 from ..engine import Engine, Job
 from ..models import Decision, Record, Review, check_references
-from ..storage import now
 
 FOCUS = {
     "domain": "核查事实前提、研究空白、已有工作的接近程度和证据边界。",
@@ -56,7 +55,8 @@ def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
         reasons.append("缺少审查引用的已核对正文或主张的证据")
     return Decision(
         id=f"D-{target}", target_id=target, inputs=[r["id"] for r in reviews],
-        outcome=outcome, rationale="，".join(reasons), actor="crux", timestamp=now(),
+        outcome=outcome, rationale="，".join(reasons), actor="crux",
+        timestamp=max(engine.completed[r["task_id"]] for r in reviews),
     )
 
 
@@ -72,7 +72,7 @@ async def review_targets(
     for job, batch in zip(jobs, batches, strict=True):
         for review in batch.reviews:
             review_id = f"{job.request.id}-{review.target_id}"
-            record = dict(review.model_dump(), id=review_id, role=job.request.role)
+            record = dict(review.model_dump(), id=review_id, role=job.request.role, task_id=job.request.id)
             engine.run.record(f"reviews/{review_id}.json", record)
             summary["reviews"].append(record)
             by_target[review.target_id].append(record)

@@ -9,7 +9,8 @@ from typing import Literal
 from uuid import uuid4
 
 from .config import Config
-from .files import digest, encode
+from .files import digest, encode, parse_json
+from .ledger import Ledger
 from .models import Inputs, Record
 
 
@@ -38,11 +39,43 @@ class RunSpec(Record):
     created_at: str
 
 
+def artifact_path(path: Path, name: str) -> Path:
+    target = path / name
+    resolved = target.resolve()
+    if not resolved.is_relative_to(path) or resolved != target:
+        raise ValueError(f"invalid artifact path: {name}")
+    return target
+
+
+def verify_files(path: Path, hashes: dict[str, str]) -> None:
+    for name, expected in hashes.items():
+        target = artifact_path(path, name)
+        if not target.is_file() or digest(target.read_bytes()) != expected:
+            raise ValueError(f"missing or changed artifact: {name}")
+
+
+def verify(path: Path) -> dict:
+    path = path.resolve()
+    manifest = artifact_path(path, "manifest.json").read_bytes()
+    ledger = Ledger(path)
+    try:
+        if ledger.manifest_hash != digest(manifest):
+            raise ValueError("manifest does not match the ledger")
+        hashes = parse_json(manifest.decode())
+        if not ledger.artifacts.items() <= hashes.items():
+            raise ValueError("missing ledger entries in manifest")
+        verify_files(path, hashes)
+        return parse_json((path / "summary.json").read_text(encoding="utf-8"))
+    finally:
+        ledger.close()
+
+
 class Run:
-    def __init__(self, path: Path, spec: RunSpec):
+    def __init__(self, path: Path, spec: RunSpec, ledger: Ledger):
         self.path = path
         self.spec = spec
-        self.hashes: dict[str, str] = {}
+        self.ledger = ledger
+        self.hashes = ledger.artifacts
         created = datetime.fromisoformat(spec.created_at).timestamp()
         # A resumed run inherits the original wall clock deadline.
         self.deadline = time.monotonic() + created + spec.config.limits.max_wall_clock_seconds - time.time()
@@ -55,35 +88,70 @@ class Run:
         if not path.resolve().is_relative_to(root):
             raise ValueError("run path escapes workspace")
         path.mkdir(parents=True, exist_ok=False)
-        run = cls(path, spec)
-        run.record("run.json", spec.model_dump())
-        run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
-        for item in spec.inputs.evidence:
-            run.record(f"evidence/{item.id}.json", item.model_dump())
-        run.event("created", workflow=spec.workflow, backend=spec.backend)
-        return run
+        run = cls(path.resolve(), spec, Ledger(path, create=True))
+        try:
+            run.record("run.json", spec.model_dump())
+            run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
+            for item in spec.inputs.evidence:
+                run.record(f"evidence/{item.id}.json", item.model_dump())
+            run.event("created", workflow=spec.workflow, backend=spec.backend)
+            return run
+        except BaseException:
+            run.ledger.close()
+            raise
+
+    @classmethod
+    def reopen(cls, directory: Path, backend: str) -> "Run | dict":
+        path = directory.resolve()
+        ledger = Ledger(path)
+        try:
+            spec = RunSpec.model_validate(parse_json(artifact_path(path, "run.json").read_text("utf-8")))
+            if backend != spec.backend:
+                raise ValueError(f"resume requires explicit matching backend: {spec.backend}")
+            run = cls(path, spec, ledger)
+            if "run.json" not in run.hashes:
+                raise ValueError("missing input snapshot")
+            verify_files(path, run.hashes)
+            if ledger.manifest_hash:
+                verify(path)
+            previous = ledger.acquire()
+            if previous not in {"running", "paused", "cancelled"}:
+                result = verify(path)
+                ledger.close()
+                return result
+            run.event("resumed", previous=previous)
+            return run
+        except BaseException:
+            ledger.close()
+            raise
 
     def save(self, name: str, data: bytes) -> None:
-        path = self.path / name
+        path = artifact_path(self.path, name)
         if path.exists():
             if path.read_bytes() != data:
                 raise ValueError(f"artifact conflict: {name}")
         else:
             atomic_write(path, data)
-        self.hashes[name] = digest(data)
+        if name not in self.hashes:
+            self.hashes[name] = digest(data)
+            self.ledger.record(name, self.hashes[name])
 
     def record(self, name: str, data: dict) -> None:
         self.save(name, encode(data))
 
     def event(self, kind: str, **fields) -> None:
         entry = {"time": now(), "event": kind, **fields}
-        with (self.path / "events.jsonl").open("a", encoding="utf-8", newline="\n") as stream:
+        path = artifact_path(self.path, "events.jsonl")
+        with path.open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(entry, ensure_ascii=False, allow_nan=False) + "\n")
 
     def finish(self, summary: dict, report: str) -> None:
+        self.ledger.renew()
         self.event("stopped", status=summary["status"], calls=summary["calls"])
-        atomic_write(self.path / "summary.json", encode(summary))
-        atomic_write(self.path / "report.md", report.encode())
+        atomic_write(artifact_path(self.path, "summary.json"), encode(summary))
+        atomic_write(artifact_path(self.path, "report.md"), report.encode())
         for name in ("events.jsonl", "summary.json", "report.md"):
             self.hashes[name] = digest((self.path / name).read_bytes())
-        atomic_write(self.path / "manifest.json", encode(self.hashes))
+        manifest = encode(self.hashes)
+        atomic_write(artifact_path(self.path, "manifest.json"), manifest)
+        self.ledger.finish(summary["status"], digest(manifest))

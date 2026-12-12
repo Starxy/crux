@@ -9,7 +9,7 @@ from typing import Generic, TypeVar
 from .adapters.base import Adapter, Request, Response
 from .files import digest, encode, parse_json
 from .models import Record, Task
-from .storage import Run, now
+from .storage import Run, artifact_path, now
 
 T = TypeVar("T", bound=Record)
 
@@ -31,17 +31,70 @@ class Halt(Exception):
 
 
 class Engine:
-    def __init__(self, run: Run, adapter: Adapter):
+    def __init__(self, run: Run, adapter: Adapter, pause_after: int | None = None):
         if run.spec.backend != adapter.name:
             raise ValueError("backend does not match the run")
         self.run = run
         self.adapter = adapter
         self.limits = run.spec.config.limits
-        self.calls = 0
-        self.completed: set[str] = set()
+        self.pause_at = self.calls + pause_after if pause_after else None
+        self.completed: dict[str, str] = {}
+        self.slots = asyncio.Semaphore(self.limits.max_concurrent_agents)
+
+    @property
+    def calls(self) -> int:
+        return self.run.ledger.calls
 
     async def batch(self, jobs: list[Job[T]]) -> list[T]:
-        return [await self.execute(job) for job in jobs]
+        # A failed sibling cannot discard another agent's already started work.
+        stopped = asyncio.Event()
+
+        async def bounded(job):
+            async with self.slots:
+                if stopped.is_set():
+                    return None
+                try:
+                    return await self.execute(job)
+                except Exception:
+                    stopped.set()
+                    raise
+
+        results = await asyncio.gather(*(bounded(j) for j in jobs), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+        return results
+
+    def restore(self, task: Task, job: Job[T]) -> T | None:
+        ledger = self.run.ledger
+        task.state, task.attempts, ended = ledger.lookup(task)
+        prefix = f"tasks/{task.id}/{task.attempts}"
+        marker = f"{prefix}/result.json"
+        if task.state == "running":
+            # Crash between writing the final attempt record and committing its state.
+            if marker in self.run.hashes:
+                result = parse_json((self.run.path / marker).read_text(encoding="utf-8"))
+                if result["idempotency_key"] != task.idempotency_key:
+                    raise ValueError(f"unexpected result: {task.id}")
+                task.state, ended = result["state"], result["ended_at"]
+            else:
+                task.state, ended = "cancelled", now()
+            ledger.complete(task, ended)
+            self.run.event("recovered", task=task.id, state=task.state)
+        if task.state == "cancelled" and self.adapter.name != "fake":
+            raise Halt("blocked", f"{task.id}: 在线调用结果不明，需人工核对，未重新发送")
+        if task.state == "failed":
+            raise Halt("failed", f"{task.id}: 已达到重试上限或不可重试")
+        if task.state != "succeeded":
+            return None
+        name = f"{prefix}/response.json"
+        if name not in self.run.hashes or marker not in self.run.hashes:
+            raise ValueError(f"incomplete task record: {task.id}")
+        value = job.output.model_validate(parse_json((self.run.path / name).read_text(encoding="utf-8")))
+        job.check(value)
+        self.completed[task.id] = ended
+        self.run.event("reused", task=task.id, attempt=task.attempts)
+        return value
 
     async def execute(self, job: Job[T]) -> T:
         req = job.request
@@ -51,19 +104,20 @@ class Engine:
             id=req.id, type=req.kind, inputs=list(req.data.get("targets", {})),
             dependencies=list(job.dependencies), output_schema="schema.json",
             deadline_seconds=self.limits.per_task_timeout_seconds,
-            idempotency_key=digest(source + schema), attempts=0, state="pending",
+            idempotency_key=digest(source + schema + encode(job.dependencies)), attempts=0, state="pending",
         )
-        if not set(job.dependencies) <= self.completed:
+        if not set(job.dependencies) <= self.completed.keys():
             raise Halt("blocked", f"{task.id}: 前置任务未完成")
-        if task.id in self.completed:
-            raise Halt("blocked", f"{task.id}: 重复任务")
+        cached = self.restore(task, job)
+        if cached is not None:
+            return cached
         while True:
             left = self.run.deadline - time.monotonic()
             if left <= 0 or self.calls >= self.limits.max_agent_invocations:
                 raise Halt("incomplete", f"{task.id}: 已达时间或调用上限")
-            task.attempts += 1
-            task.state = "running"
-            self.calls += 1
+            if self.pause_at is not None and self.calls >= self.pause_at:
+                raise Halt("paused", f"{task.id}: 到达指定暂停点")
+            self.run.ledger.claim(task, self.limits.max_agent_invocations)
             prefix = f"tasks/{task.id}/{task.attempts}"
             self.run.save(f"{prefix}/request.json", source)
             self.run.save(f"{prefix}/schema.json", schema)
@@ -73,8 +127,8 @@ class Engine:
             timestamp = now()
             cancelled = False
             try:
-                async with asyncio.timeout(min(left, task.deadline_seconds)):
-                    result = await self.adapter.invoke(req, workdir=self.run.path / prefix)
+                async with asyncio.timeout(min(self.run.deadline - start, task.deadline_seconds)):
+                    result = await self.adapter.invoke(req, workdir=artifact_path(self.run.path, prefix))
             except TimeoutError:
                 result = Response(exit_code=None, error="timeout", retryable=True)
             except OSError as exc:
@@ -103,12 +157,14 @@ class Engine:
             self.run.save(f"{prefix}/response.json", result.body)
             self.run.save(f"{prefix}/stdout.jsonl", result.stdout)
             self.run.save(f"{prefix}/stderr.log", result.stderr)
+            ended = now()
             self.run.record(f"{prefix}/result.json", {
                 **task.model_dump(), "backend": self.adapter.name, "cli_version": self.adapter.version,
                 "model": result.model, "session_id": result.session_id, "usage": result.usage,
-                "started_at": timestamp, "ended_at": now(), "duration_seconds": time.monotonic() - start,
+                "started_at": timestamp, "ended_at": ended, "duration_seconds": time.monotonic() - start,
                 "exit_code": result.exit_code, "error": error, "output_sha256": digest(result.body),
             })
+            self.run.ledger.complete(task, ended)
             self.run.event(task.state, task=task.id, attempt=task.attempts, error=error)
             if cancelled:
                 raise asyncio.CancelledError
@@ -116,5 +172,5 @@ class Engine:
                 continue
             if error:
                 raise Halt("failed", f"{task.id}: {error}")
-            self.completed.add(task.id)
+            self.completed[task.id] = ended
             return value
