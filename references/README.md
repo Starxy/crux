@@ -7,7 +7,7 @@
 | ID | 来源 | 阅读重点 / 本地状态 |
 |---|---|---|
 | P01 | [Gottweis et al., Accelerating scientific discovery with Co-Scientist, Nature 655, 487–496 (2026)](https://doi.org/10.1038/s41586-026-10644-y)；[Nature 全文](https://www.nature.com/articles/s41586-026-10644-y) | PDF 已收录；Fig.1、Methods、Code availability。原文 CC BY 4.0，保留原作者与版权信息 |
-| P02 | [Co-Scientist 官方 Supplementary Information（120 页）](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10644-y/MediaObjects/41586_2026_10644_MOESM1_ESM.pdf) | Note 8 伪代码、Note 9 原始提示词；从 Nature 官方补充资料链接核查。二进制下载失败，需本地获取 |
+| P02 | [Co-Scientist 官方 Supplementary Information（120 页）](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10644-y/MediaObjects/41586_2026_10644_MOESM1_ESM.pdf) | Note 8 伪代码、Note 9 原始提示词。已在开发机取得，哈希见[走查记录](../docs/05-持续实现规划.md)。PDF 不进入 Git |
 | P03 | [Nam et al., ScientistTwo: Pioneering the Human Knowledge Frontier with Autonomous AI](https://arxiv.org/abs/2609.19644v1) | arXiv:2609.19644v1，原 PDF 已收录；§3、Appendix A/B/C，预印本 |
 | P04 | [ScientistTwo 官方项目网站](https://scientist-two.github.io/) | 作者报告、结果和示例；未确认完整系统源码公开情况，不把网站等同于开源实现 |
 | P05 | [EvoScientist 论文](https://arxiv.org/abs/2603.08127) | 相关工作，长期研究经验与演化；本次以论文参考文献和仓库为索引 |

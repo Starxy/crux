@@ -1,23 +1,67 @@
-# Crux · 本地多智能体科研工作流建设资料包
+# Crux · 本地科研工作流
 
-版本：v0.1 方案与启动资料 | 整理日期：2026-12-12
+Crux 0.1.0 可以独立审查一份研究方案，也可以根据问题和已有证据生成、比较、修订假设。它将每次输入、判断、失败和用量保存在本地。默认使用离线替身，只有显式指定 `--backend codex` 才会调用在线模型。
 
-项目名称：Crux；建议仓库名：`crux`；建议 CLI：`crux`；Python 包名：`crux`。
+这是单机 CLI 原型。当前支持冻结实验协议，实验执行、跨模型联调和研究质量增益仍待验证。开发进度见 [持续实现规划](docs/05-持续实现规划.md) 和 [验证记录](VERIFICATION.md)。
 
-An agent-native research harness for scientific exploration, hypothesis evolution, and empirical validation.
+## 在本地运行
 
-目标：利用现有 Codex、Antigravity、Agent Skills 等成熟运行框架，搭建可独立调用的科研评价、选题探索、假设演化与计算实验验证工作流。参考 Co-Scientist 与 ScientistTwo，但不复刻其专有基础设施，也不以自动生成论文作为首要目标。
+需要 Python 3.12+ 和 uv。首次同步会在项目的 `.venv` 中安装本地包与锁定的 Pydantic 依赖。下面使用 PowerShell。已同步的环境运行示例和测试无需网络、论文文件或模型账号。
 
-这是一套可直接交给 Coding Agent 的需求、设计、参考资料及原型模板，不是已经完成部署或经过集成测试的软件。研究状态和代码以本地为主，允许按授权调用在线模型与文献服务。
+```powershell
+uv sync --locked --python 3.12
+$goal = "examples/review-transfer/research-goal.md"
+$evidence = "examples/review-transfer/evidence.json"
+uv run --no-sync crux check $goal --evidence $evidence
+uv run --no-sync crux assess $goal --evidence $evidence
+uv run --no-sync crux ideate $goal --evidence $evidence
+uv run --no-sync python -m unittest discover
+```
 
-## 开始顺序
+命令会打印报告路径。打开 `report.md` 阅读结论和局限，或查看同目录的 `summary.json`。**Fake 生成的候选和裁决仅验证程序行为。** 没有输入证据时仍可运行，但缺少正文或主张核查依据的候选无法进入比较。
 
-1. 先读 `docs/01-建设方案.md`（目标、技术选型、工作流、分阶段边界）。
-2. 读 `docs/02-论文机制与复现要点.md` 与 `docs/03-工程设计.md`，确定最小可行范围。
-3. 根据 `docs/04-本地启动与验收.md` 先验证现成工具，不急于开发完整平台。
-4. 参照 `references/README.md` 走查原始材料；若需下载外部资料，使用 `python scripts/fetch_sources.py --list` 查看，按需执行 `--fetch`。默认不下载、不安装、不执行第三方代码。
-5. 在此目录初始化本地 Git 仓库，将 `START_CODEX.md` 中的启动指令交给 Codex；也可手动使用 Antigravity。
-6. 用 `examples/cell-perturbation/research-goal.md` 或自己的实际课题开展第一轮试验。示例是待检验的方法学研究目标，不是已成立的研究结论。
+### 选择工作流
+
+| 命令 | 作用 |
+|---|---|
+| `check` | 校验 UTF-8 研究目标、证据数组、配置和权限边界，不调用模型 |
+| `assess` | 领域、方法、实验三份独立审查，汇总阻塞项和行动建议 |
+| `ideate` | 默认 2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
+| `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
+| `compare` | 检查两组的研究输入、配置和后端是否一致，重放排序，汇总实际消耗与可核查指标 |
+| `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
+| `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
+
+输入自己的研究目标时，可用 `--project` 指定项目名，`--context` 附加方案或约束，`--evidence` 提供[摘记数组](examples/review-transfer/evidence.json)，`--config` 选择[小预算配置](examples/review-transfer/pilot.json)，`--workspace` 指定本地存储目录。每个输入文本文件最多 1 MiB。项目名和证据 ID 以英文字母或数字开头，最多 64 个字符，可包含下划线和连字符。证据必须带来源、定位、主张和核查状态，程序检查 ID 和归属，内容仍需人工复核。
+
+### 中断与恢复
+
+```powershell
+uv run --no-sync crux ideate $goal --evidence $evidence --project demo --pause-after 4
+$run = (Get-ChildItem workspace/projects/demo/runs -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
+uv run --no-sync crux verify $run
+uv run --no-sync crux resume $run
+```
+
+- 每次运行位于 `workspace/projects/<项目>/runs/<运行ID>/`。输入在 `run.json`，各尝试的请求、契约、日志、响应、退出状态和用量在 `tasks/`，研究对象按类型分目录保存。SQLite 记录领取和预算，`events.jsonl` 记录时间线，`manifest.json` 记录文件哈希。完整性检查用于发现缺失或变化，不提供外部签名。
+- 排查超时时，可查看尝试目录内 `result.json` 的 `timings`。本地排队时间单列，进程启动、首次标准输出、首次错误输出、中断和结束均相对启动请求计时，单位为秒。CLI 首次输出可能只是会话事件，不能推断模型已开始生成答案。
+- `--pause-after N` 在本次新增 N 次调用后停止领取。Ctrl+C 取消运行。进程异常退出后，原运行租约最长约 30 秒。恢复沿用原预算和截止时间，核验并复用成功产物。结果不明的在线任务会阻塞，需先核对，不自动重发。
+- `retry <运行目录>` 仅用于已失败的运行。它新建目录，复用完整成功任务并计入上限，保留旧记录。显式加 `--skip-failed-matches` 可跳过已失败的成对比较，报告标记排名不完整。跳过的比较不计胜负，审查不可跳过。重试会新增成本，必须另行核算整个任务的剩余额度。
+- 返回码 0 表示运行完成或按要求暂停，1 表示失败、受阻或预算不足，2 表示输入或校验错误，130 表示取消。运行完成时仍可能有研究候选被拒绝或要求修订。
+
+### 选择在线后端
+
+需已授权的非敏感资料、Git 和已通过官方方式登录的 Codex CLI。Windows 使用原生 `codex.exe`。先检查 `codex login status`。以下命令将发送问题、证据和必要的中间产物，并消耗账号额度。在线运行的恢复和重试也要显式提供 `--backend codex`。
+
+```powershell
+$cfg = "examples/review-transfer/pilot.json"
+uv run --no-sync crux baseline $goal --evidence $evidence --config $cfg --backend codex
+uv run --no-sync crux ideate $goal --evidence $evidence --config $cfg --backend codex
+```
+
+分别把两份报告的**所在目录**记为 `$solo`、`$ideas`，用 `uv run --no-sync crux compare $solo $ideas` 核对结果。保留同一项目下的前序运行才能复算重试成本。相同预算上限不保证用量相同。Elo 是成对比较得出的相对排序分，受对手和次序影响，不能解读为假设成立概率。
+
+Crux 通过 [Codex 非交互接口](https://learn.chatgpt.com/docs/non-interactive-mode) 提交结构化任务，使用临时 Git 目录、只读模式和受限环境变量。它关闭该次调用的 Shell 工具、应用、插件和网页搜索，记录可见事件与最终产物。此模式仅处理给定资料，不负责自动查找文献。临时工作目录无法代替系统级隔离。运行目录可能含有完整输入和日志，请按研究数据管理。
 
 ## 文件导航
 
@@ -29,9 +73,13 @@ An agent-native research harness for scientific exploration, hypothesis evolutio
 | `docs/02-论文机制与复现要点.md` | 两篇论文的精读索引、参数、可复用机制与限制 |
 | `docs/03-工程设计.md` | 数据模型、任务协议、调度、评分、实验隔离 |
 | `docs/04-本地启动与验收.md` | 验证现成方案、开发顺序、对照评价 |
+| `docs/05-持续实现规划.md` | 上游走查、实现顺序、后续进入条件 |
+| `docs/06-冻结实验协议.md` | 实验计划字段和完整性检查 |
+| `src/crux/`、`tests/` | CLI、调度、工作流、适配器和离线回归 |
+| `examples/review-transfer/` | 公开科研方法试题和提供给两组的同一份摘记 |
 | `references/README.md` | 原始论文、官方补充资料、项目、协议及阅读优先级 |
 | `references/sources.json` | 机器可读来源清单及本地取得方式 |
-| `references/papers/` | 两份用户上传的原始 PDF（内容原样保留） |
+| `references/papers/` | 原论文和补充资料的本地存放位置，PDF 不提交 |
 | `scripts/fetch_sources.py` | 可选下载官方补充材料或克隆指定仓库，记录版本和哈希 |
 | `templates/` | 研究对象、任务和评价模板 |
 | `schemas/` | 最小结构化输出契约示例 |
@@ -39,7 +87,7 @@ An agent-native research harness for scientific exploration, hypothesis evolutio
 
 ## 已有资料与未完成事项
 
-- 两份原论文已在本包中；Co-Scientist 120 页官方补充信息已在线定位，但打包环境无法解析外部域名且下载工具失败，未收入二进制 PDF。提供官方直链与可在联网本地运行的下载脚本。
+- `python scripts/fetch_sources.py --list` 查看材料。P01、P03 是用户提供的本地文件，脚本只校验。P02 可按需获取。原始论文、第三方仓库和研究数据都未提交。
 - 第三方源码与官方在线文档未整仓打包；保留原始链接，并提供选择性克隆。实际版本由获取时的 commit 决定，不能称为 2026-12-12 的固定源码快照。
-- 外部项目能力根据公开说明整理，未进行实机联调；具体 CLI、订阅权限、沙箱、模型访问与许可证需在本机确认。
+- 参考 Co-Scientist 与 ScientistTwo，优先用现有 Agent CLI 和已审查的工具。上游仓库做过静态走查，未安装运行。Codex 试跑结果和已知限制见验证记录。
 - 所有默认搜索规模、数据契约、角色划分、阶段划分均为本地实现建议，不是论文报告的统一配置。
