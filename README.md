@@ -86,7 +86,8 @@ $diagnosis.attempts | Format-Table task, attempt, state, duration_seconds, failu
 $diagnosis.attempts[-1].timings
 ```
 
-- `calls` 只计实际启动的尝试。运行内的 `slots` 包括继承的预算占用，`reused_tasks` 列出恢复或重试时读过的成功结果。总耗时 `wall_seconds` 包含每次运行内的暂停，不含两次运行之间的间隔。多份诊断有共同前序时，不能直接相加。
+- `calls` 只计实际启动的尝试。运行内的 `slots` 包括继承的预算占用，`reused_tasks` 列出恢复或重试时读过的成功结果。总耗时 `wall_seconds` 为各运行时长之和，包含暂停。并行运行的重叠时间会分别累计。
+- 一起核算两个重试分支时，运行 `uv run --no-sync crux diagnose $left $right`。共同前序只算一次，`selected_only` 单列指定目录内启动的尝试，`calls_by_backend` 区分 Fake 和 Codex。判断是否超出某一轮额度时，请把该轮所有新目录都列入参数，包括失败的目录。
 - `missing_results` 和 `missing_usage` 分别表示未保存最终记录和未报告用量的次数。缺失值保留为 `null`。旧记录没有分段计时，仍可查已记录的总时长和最后一条可解析的 CLI 事件。
 - 例如 `error=timeout`、`failure_stage=after_cli_event`、`last_cli_event=turn.started` 表示收到回合开始事件后超时。它不能定位服务端原因。`cleanup_seconds` 是中断到本地进程结束的时间。诊断命令成功只表示记录可读，原运行状态见 `status`。
 

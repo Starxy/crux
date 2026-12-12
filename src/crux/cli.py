@@ -94,7 +94,7 @@ def parser() -> argparse.ArgumentParser:
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
     diagnostic = commands.add_parser("diagnose", help="离线核验运行和前序重试，输出耗时、失败阶段与用量 JSON")
-    diagnostic.add_argument("run", type=Path)
+    diagnostic.add_argument("run", type=Path, nargs="+", help="可给出多个目录，共同前序只计一次")
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
     resume_cmd.add_argument("run", type=Path)
     execution_options(resume_cmd)
@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
         if args.command == "diagnose":
-            print(json.dumps(diagnose(args.run), ensure_ascii=False, indent=2))
+            print(json.dumps(diagnose(*args.run), ensure_ascii=False, indent=2))
             return 0
         if args.command == "label":
             try:

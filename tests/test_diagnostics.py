@@ -1,6 +1,7 @@
 """Offline reconstruction, including partial Codex streams and old snapshots."""
 
 import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -25,6 +26,62 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    async def test_shared_ancestor_and_repeated_paths_count_once(self):
+        class Metered(FakeAdapter):
+            async def invoke(self, request, *, workdir):
+                response = await super().invoke(request, workdir=workdir)
+                response.usage = {"input_tokens": 7}
+                if request.role == "experiment" and self.fail:
+                    response.exit_code = 1
+                return response
+
+        adapter = Metered()
+        adapter.fail = True
+        parent, _ = await start(self.root, spec(), adapter)
+        adapter.fail = False
+        left, _ = await retry(parent, adapter)
+        right, _ = await retry(parent, adapter)
+        with redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(["diagnose", str(right), str(left), str(left)]), 0)
+        report = parse_json(output.getvalue())
+        self.assertEqual(len(report["runs"]), 3)
+        self.assertEqual(report["calls_by_backend"], {"fake": 5})
+        self.assertEqual(report["usage"], {"input_tokens": 35})
+        self.assertEqual(report["succeeded_attempts"], 4)
+        self.assertEqual(report["selected_only"]["calls"], 2)
+        self.assertEqual(report["selected_only"]["usage"], {"input_tokens": 14})
+        self.assertFalse(report["runs"][0]["selected"])
+        self.assertEqual(len(report["attempts"]), 5)
+        self.assertEqual(diagnose(parent, left, right)["selected_only"]["calls"], 5)
+        self.assertEqual(diagnose(left, right)["attempts"], report["attempts"])
+
+    async def test_snapshot_aliases_conflicting_ids_and_wrong_parent(self):
+        parent, _ = await start(self.root, spec(), Fault("exit"))
+        child, _ = await retry(parent, FakeAdapter())
+        other, _ = await start(self.root, spec(agent_mode="single"), FakeAdapter())
+        renamed = self.root / "different"
+        shutil.copytree(other, renamed)
+        with self.assertRaisesRegex(ValueError, "different IDs"):
+            diagnose(other, renamed)
+        wrong = self.root / "copy" / parent.name
+        shutil.copytree(other, wrong)
+        with self.assertRaisesRegex(ValueError, "conflicting manifests"):
+            diagnose(parent, wrong)
+        copied = self.root / "copy" / child.name
+        shutil.copytree(child, copied)
+        with self.assertRaisesRegex(ValueError, "parent manifest changed"):
+            diagnose(copied)
+
+    async def test_mixed_backend_totals_distinguish_local_fixtures(self):
+        local, _ = await start(self.root, spec(), FakeAdapter())
+        stub, solo = FakeAdapter(), spec(agent_mode="single")
+        stub.name = solo.backend = "codex"  # offline stub, no CLI invocation
+        online, _ = await start(self.root, solo, stub)
+        report = diagnose(local, online)
+        self.assertEqual(report["calls_by_backend"], {"fake": 3, "codex": 1})
+        self.assertEqual(report["missing_usage"], 4)
+        self.assertNotIn("status", report)
 
     async def test_history_keeps_failures_and_does_not_count_reuse(self):
         class FailLast(FakeAdapter):

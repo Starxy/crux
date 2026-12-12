@@ -17,6 +17,7 @@ class Attempt:
     run_id: str
     task: str
     number: int
+    started_at: str
     result: dict | None
     stdout: Path | None
 
@@ -41,6 +42,18 @@ class History:
             "cli_versions": sorted({t["cli_version"] for t in results}),
         }
 
+    def totals(self) -> dict:
+        metrics = self.metrics()
+        calls = Counter()
+        for run in self.runs:
+            calls[run["backend"]] += run["calls"]
+        return {
+            **metrics, "calls_by_backend": dict(calls),
+            "succeeded_attempts": metrics["calls"] - metrics["failed_attempts"] - metrics["missing_results"],
+            "timeouts": sum((t.result or {}).get("error") == "timeout" for t in self.attempts),
+            "missing_usage": metrics["calls"] - metrics["usage_reports"],
+        }
+
 
 def history(path: Path, summary: dict) -> History:
     """Walk from a verified snapshot to its parents. Only starts count as calls."""
@@ -51,7 +64,9 @@ def history(path: Path, summary: dict) -> History:
         if path in visited:
             raise ValueError("cyclic run history")
         visited.add(path)
-        manifest = parse_json((path / "manifest.json").read_text("utf-8"))
+        raw = (path / "manifest.json").read_bytes()
+        manifest = parse_json(raw.decode())
+        spec = RunSpec.model_validate(parse_json((path / "run.json").read_text("utf-8")))
         events = [parse_json(line) for line in (path / "events.jsonl").read_text("utf-8").splitlines()]
         if not events or events[0]["event"] != "created" or events[-1]["event"] != "stopped":
             raise ValueError("incomplete run timeline")
@@ -75,12 +90,15 @@ def history(path: Path, summary: dict) -> History:
                 if (result["id"], result["attempts"]) != (task, number):
                     raise ValueError("attempt does not match recorded start")
             log = prefix + "stdout.jsonl"
-            batch.append(Attempt(path.name, task, number, result,
+            batch.append(Attempt(path.name, task, number, event["time"], result,
                                  artifact_path(path, log) if log in manifest else None))
         batches.append(batch)
         parent = summary.get("parent")
         runs.append({
             "run_id": path.name, "status": summary["status"], "wall_seconds": elapsed,
+            "manifest_sha256": digest(raw), "started_at": events[0]["time"],
+            "backend": spec.backend, "workflow": spec.workflow, "agent_mode": spec.config.agent_mode,
+            "reason": summary.get("reason"), "parent_run_id": parent["run_id"] if parent else None,
             "calls": len(batch), "slots": summary["calls"], "reused_tasks": sorted(reused),
             "inherited_slots": parent["inherited_calls"] if parent else 0,
         })
@@ -93,6 +111,27 @@ def history(path: Path, summary: dict) -> History:
         if digest((path / "manifest.json").read_bytes()) != parent["manifest_sha256"]:
             raise ValueError("parent manifest changed")
     return History(runs[::-1], [item for batch in reversed(batches) for item in batch])
+
+
+def combined_history(paths: list[Path]) -> History:
+    """Include each original run once even when retries share ancestors."""
+    runs, fingerprints, attempts = {}, {}, []
+    for path in dict.fromkeys(paths):
+        trace = history(path, verify(path))
+        added = set()
+        for run in trace.runs:
+            rid, sha = run["run_id"], run["manifest_sha256"]
+            if rid in runs and runs[rid]["manifest_sha256"] != sha:
+                raise ValueError("conflicting manifests for the same run ID")
+            if sha in fingerprints and fingerprints[sha] != rid:
+                raise ValueError("same run snapshot under different IDs")
+            if rid not in runs:
+                runs[rid] = run
+                fingerprints[sha] = rid
+                added.add(rid)
+        attempts.extend(t for t in trace.attempts if t.run_id in added)
+    return History(sorted(runs.values(), key=lambda r: r["started_at"]),
+                   sorted(attempts, key=lambda t: t.started_at))
 
 
 def last_event(log: Path | None) -> str | None:
@@ -145,6 +184,7 @@ def describe(attempt: Attempt) -> dict:
     timings["cleanup_seconds"] = end - interrupted if None not in (end, interrupted) else None
     return {
         "run_id": attempt.run_id, "task": attempt.task, "attempt": attempt.number,
+        "started_at": attempt.started_at,
         "state": result.get("state", "unknown"), "error": result.get("error"),
         "failure_stage": failure_stage(result, event), "last_cli_event": event,
         "duration_seconds": result.get("duration_seconds"), "timings": timings,
@@ -152,20 +192,21 @@ def describe(attempt: Attempt) -> dict:
     }
 
 
-def diagnose(path: Path) -> dict:
-    path = path.resolve()
-    summary = verify(path)
-    spec = RunSpec.model_validate(parse_json((path / "run.json").read_text("utf-8")))
-    trace = history(path, summary)
-    attempts = [describe(attempt) for attempt in trace.attempts]
+def diagnose(path: Path, *others: Path) -> dict:
+    paths = [p.resolve() for p in (path, *others)]
+    trace = combined_history(paths)
+    ids = {p.name for p in paths}
+    selected = History([run for run in trace.runs if run["run_id"] in ids],
+                       [t for t in trace.attempts if t.run_id in ids])
+    fields = ("run_id", "backend", "agent_mode", "workflow", "status", "reason")
+    details = {k: selected.runs[0][k] for k in fields} if len(ids) == 1 else {}
     return {
-        "run_id": path.name, "backend": spec.backend, "agent_mode": spec.config.agent_mode,
-        "workflow": spec.workflow, "status": summary["status"], "reason": summary.get("reason"),
-        **trace.metrics(), "timeouts": sum(t["error"] == "timeout" for t in attempts),
-        "missing_usage": sum(t["usage"] is None for t in attempts),
-        "runs": trace.runs, "attempts": attempts,
+        **details, **trace.totals(), "selected_only": selected.totals(),
+        "runs": [dict(run, selected=run["run_id"] in ids) for run in trace.runs],
+        "attempts": [describe(attempt) for attempt in trace.attempts],
         "limitations": [
-            "仅计本次和前序运行实际启动的尝试。各运行耗时含暂停，不含运行之间的间隔。",
+            "总计包含前序运行，共同前序只计一次。selected_only 只统计选定目录实际启动的尝试。",
+            "耗时为各运行耗时之和，包含暂停。并行运行的重叠时间会分别累计。",
             "用量只统计已报告值。空值表示没有记录，或该步骤不适用。",
             "事件和时间只反映本地观测。首次输出不代表模型开始作答，无法据此推断服务端原因。",
         ],
