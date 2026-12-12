@@ -1,7 +1,9 @@
 """Deterministic comparison schedules and replay. Scores allocate attention only."""
 
 import itertools
+import math
 import random
+import re
 import unicodedata
 from collections import Counter
 
@@ -32,6 +34,34 @@ def similarities(pool: list[dict], idea: dict) -> tuple[str | None, list[str]]:
         if signature[1] == other_key[1] or len(terms & overlap) >= 0.65 * max(1, len(terms | overlap)):
             related.append(other["id"])
     return None, related
+
+
+def neighbors(ideas: list[dict]) -> list[list[str]]:
+    """Mutual nearest texts within one generation. A hint, never a merge."""
+    vectors = {}
+    frequency = Counter()
+    for idea in ideas:
+        text = normalized(idea["statement"] + " " + idea["mechanism"])
+        words = set(re.findall(r"[a-z]{3,}", text))
+        words.update(re.findall(r"(?=([\u3400-\u9fff]{2}))", text))
+        vectors[idea["id"]] = words
+        frequency.update(words)
+    # Reduce the influence of phrases repeated across the whole research goal.
+    weights = {
+        token: (1 + math.log((1 + len(ideas)) / (1 + count))) ** 2
+        for token, count in frequency.items()
+    }
+    norms = {key: math.sqrt(math.fsum(weights[t] for t in words)) for key, words in vectors.items()}
+    best = {}
+    for a, b in itertools.combinations(vectors, 2):
+        shared = vectors[a] & vectors[b]
+        if len(shared) < 3:
+            continue
+        score = math.fsum(weights[t] for t in shared) / (norms[a] * norms[b])
+        for source, target in ((a, b), (b, a)):
+            if source not in best or score > best[source][0]:
+                best[source] = (score, target)
+    return [[a, b] for a, (_, b) in best.items() if a < b and best[b][1] == a]
 
 
 def update(a: float, b: float, winner: Winner, k: int = 24) -> tuple[float, float]:

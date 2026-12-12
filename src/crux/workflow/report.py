@@ -3,6 +3,7 @@
 import html
 import re
 
+from ..ranking import neighbors
 from ..storage import Run
 
 ROLES = {"domain": "领域证据", "method": "技术方法", "experiment": "实验设计"}
@@ -15,11 +16,17 @@ def plain(text: str) -> str:
 
 
 def items(values: list[str]) -> str:
-    return "、".join(plain(value) for value in values) or "无记录"
+    parts = [plain(value) for value in values]
+    separator = " " if any(part.endswith(("。", "！", "？", ".")) for part in parts) else "、"
+    return separator.join(parts) or "无记录"
 
 
 def candidate_lines(summary: dict) -> list[str]:
     lines = ["## 待验证假设", ""]
+    initial = [h for h in summary["hypotheses"] if not h["parent_ids"]]
+    for a, b in neighbors(initial):
+        lines += [f"- {a} 与 {b} 的主张和机制用词互为最接近，需复核能否用不同的观测区分。"]
+    lines += [""]
     for idea in summary["hypotheses"]:
         key = idea["id"]
         parent = items(idea["parent_ids"]) if idea["parent_ids"] else "初始候选"

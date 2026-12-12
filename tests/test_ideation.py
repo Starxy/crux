@@ -6,7 +6,7 @@ from crux.adapters.base import Response
 from crux.adapters.fake import FakeAdapter
 from crux.config import Ranking
 from crux.files import encode, parse_json, read_json
-from crux.ranking import replay, schedule, similarities, update
+from crux.ranking import neighbors, replay, schedule, similarities, update
 from crux.workflow.runner import start
 from tests.test_assessment import spec
 
@@ -41,6 +41,15 @@ class RankingTests(unittest.TestCase):
         original = dict(id="H1", statement="One Idea", mechanism="same")
         self.assertEqual(similarities([original], dict(original, statement="one  IDEA")), ("H1", []))
         self.assertEqual(similarities([original], dict(original, statement="different")), (None, ["H1"]))
+
+    def test_mutual_neighbors_do_not_merge(self):
+        data = [
+            dict(id="H1", statement="分组误差增加", mechanism="分组测量误差变化"),
+            dict(id="H2", statement="训练步数不同", mechanism="不同随机种子影响比较"),
+            dict(id="H3", statement="测量误差可能升高", mechanism="存在分组测量误差"),
+        ]
+        self.assertEqual(neighbors(data), [["H1", "H3"]])
+        self.assertEqual(len(data), 3)
 
 
 class DuplicateFake(FakeAdapter):

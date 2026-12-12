@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import sqlite3
 import sys
 from importlib.metadata import version
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from .adapters.fake import FakeAdapter
 from .adapters.codex import CodexAdapter
+from .comparison import compare
 from .config import Config
 from .files import load_inputs, read_json
 from .storage import RunSpec, now, verify
@@ -38,6 +40,9 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="crux", description="本地科研工作流")
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
+    comparison = commands.add_parser("compare", help="校验同题同预算的单 Agent 和结构化运行")
+    comparison.add_argument("baseline", type=Path)
+    comparison.add_argument("ideate", type=Path)
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
@@ -68,6 +73,9 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "compare":
+            print(json.dumps(compare(args.baseline, args.ideate), ensure_ascii=False, indent=2))
+            return 0
         if args.command == "verify":
             result = verify(args.run)
             print(f"校验通过 · {result['status']} · {args.run}")
