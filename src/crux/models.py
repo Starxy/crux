@@ -3,9 +3,21 @@
 from datetime import date
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Identifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")]
+
+def portable_name(name: str) -> str:
+    # IDs also become file names on Windows.
+    if name.upper() in {"CON", "PRN", "AUX", "NUL"} or (
+        len(name) == 4 and name[:3].upper() in {"COM", "LPT"} and name[3] in "123456789"
+    ):
+        raise ValueError("reserved file name")
+    return name
+
+
+Identifier = Annotated[
+    str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"), AfterValidator(portable_name)
+]
 Nonempty = Annotated[list[str], Field(min_length=1)]
 Verdict = Literal["eligible", "revise", "reject", "blocked"]
 Winner = Literal["a", "b", "tie", "abstain"]
@@ -24,16 +36,6 @@ class ResearchQuestion(Record):
     statement: str
     scope: list[str] = Field(default_factory=list)
     acceptance_criteria: list[str] = Field(default_factory=list)
-
-    @field_validator("project_id")
-    @classmethod
-    def portable_project(cls, name: str) -> str:
-        # IDs are also directory names on Windows.
-        if name.upper() in {"CON", "PRN", "AUX", "NUL"} or (
-            len(name) == 4 and name[:3].upper() in {"COM", "LPT"} and name[3] in "123456789"
-        ):
-            raise ValueError("reserved project name")
-        return name
 
 
 class Evidence(Record):
@@ -59,7 +61,7 @@ class Inputs(Record):
 
     @model_validator(mode="after")
     def distinct_evidence(self) -> Self:
-        if len(self.evidence_ids) != len(self.evidence):
+        if len({item.id.lower() for item in self.evidence}) != len(self.evidence):
             raise ValueError("duplicate evidence ID")
         return self
 
