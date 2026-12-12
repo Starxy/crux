@@ -20,15 +20,39 @@ uv run --no-sync python -m unittest discover
 
 命令会打印报告路径。打开 `report.md` 阅读结论和局限，或查看同目录的 `summary.json`。**Fake 生成的候选和裁决仅验证程序行为。** 没有输入证据时仍可运行，但缺少正文或主张核查依据的候选无法进入比较。
 
+## 选择单智能体或多智能体
+
+在工作流配置的顶层设置 `"agent_mode": "single"` 或 `"agent_mode": "multi"`。可以直接用 [single.json](templates/single.json) 和 [multi.json](templates/multi.json)。命令行的 `--mode`（也可写 `--agent-mode`）优先于配置文件，只影响本次新运行。未指定时沿用多智能体模式。
+
+```powershell
+$goal = "examples/review-transfer/research-goal.md"
+$evidence = "examples/review-transfer/evidence.json"
+uv run --no-sync crux check $goal --config templates/single.json --evidence $evidence
+uv run --no-sync crux assess $goal --config templates/single.json --evidence $evidence
+uv run --no-sync crux ideate $goal --mode single --evidence $evidence
+uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
+```
+
+| 工作流 | 单智能体 `single` | 多智能体 `multi` |
+|---|---|---|
+| `assess` | 一位审查者综合领域证据、技术方法、实验设计，给一份意见 | 三个角色各自审查相同输入，保留分歧，再由程序汇总 |
+| `ideate` | 一个任务自主构思、比较和修订，按返回顺序保存候选 | 多路生成，独立审查，合格候选可进入成对比较、演化与复审 |
+
+两种模式的初始候选数均为 `generation.workers × generation.ideas_per_worker`，默认 4 个。单智能体模式只使用这个乘积，不分派多路任务。它没有独立审查决定、Elo 或子版本，不能直接把候选交给 `design` 冻结。原 `baseline` 仍固定为单智能体，沿用同一构思逻辑。
+
+模式、并发与后端分别设置。`limits.max_concurrent_agents: 1` 只让多个角色依次执行。两种模式都默认使用 Fake，均执行证据引用校验、调用与时间上限。一个任务如果失败，仍可能按 `max_retries` 重试，每次尝试计入预算。`check` 可在启动前查看设置。实际模式写入 `run.json`、`summary.json` 和报告，`resume` 和 `retry` 自动沿用。切换模式请新建运行。
+
+要比较两种模式，把同一工作流的单智能体和多智能体报告目录分别赋给 `$single`、`$multi`，运行 `uv run --no-sync crux compare $single $multi`。两边的题目、证据、后端和除 `agent_mode` 外的配置应一致。输出按 `single` 和 `multi` 分组，方案审查列出每个视角的意见与汇总结果，假设探索列出候选数、比较次数和子版本数。旧的 `baseline` 对 `ideate` 命令保留原输出键。
+
 ### 选择工作流
 
 | 命令 | 作用 |
 |---|---|
 | `check` | 校验 UTF-8 研究目标、证据数组、配置和权限边界，不调用模型 |
-| `assess` | 领域、方法、实验三份独立审查，汇总阻塞项和行动建议 |
-| `ideate` | 默认 2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
+| `assess` | 综合或分角色审查，汇总阻塞项和行动建议 |
+| `ideate` | 默认多智能体，2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
-| `compare` | 检查两组的研究输入、配置和后端是否一致，重放排序，汇总实际消耗与可核查指标 |
+| `compare` | 检查两组的研究输入、模式以外的配置和后端是否一致，按需重放排序，汇总消耗与可核查指标 |
 | `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 
