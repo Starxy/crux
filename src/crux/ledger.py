@@ -134,13 +134,14 @@ class Ledger:
                     raise ValueError(f"unsatisfied dependency: {dep}")
             if self.calls >= limit:
                 raise ValueError("invocation limit reached")
+            number = attempts + 1
             if self.budget:
-                reserve(self.db, self.budget, self.run_id, task.id, attempts + 1)
-            task.attempts, task.state = attempts + 1, "running"
+                reserve(self.db, self.budget, self.run_id, task.id, number)
             self.db.execute("""
                 INSERT INTO tasks VALUES(?,?, 'running', ?,NULL)
                 ON CONFLICT(id) DO UPDATE SET state='running', attempts=excluded.attempts, ended_at=NULL
-            """, (task.id, task.idempotency_key, task.attempts))
+            """, (task.id, task.idempotency_key, number))
+        task.attempts, task.state = number, "running"
 
     def complete(self, task: Task, ended_at: str) -> None:
         with self.transaction():

@@ -144,8 +144,13 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         """)
         with self.assertRaisesRegex(sqlite3.Error, "fixture rejects"):
             run.ledger.claim(task, 1)
+        self.assertEqual((task.state, task.attempts), ("pending", 0))
         self.assertEqual(run.ledger.calls, 0)
         self.assertEqual(self.status()["reserved"], 0)
+        run.ledger.db.execute("DROP TRIGGER fail_claim")
+        run.ledger.claim(task, 1)
+        self.assertEqual((task.state, task.attempts), ("running", 1))
+        self.assertEqual(self.status()["reserved"], 1)
 
     def test_create_and_show_never_enable_the_online_backend(self):
         common = ["--workspace", str(self.root)]
