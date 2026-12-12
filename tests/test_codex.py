@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from crux.adapters.base import Request, Response
 from crux.adapters.codex import CodexAdapter, environment, invoke_process, parse_events
-from crux.files import encode
+from crux.files import encode, read_json
 
 
 class EventTests(unittest.TestCase):
@@ -59,6 +59,10 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"diagnostic", result.stderr)
         self.assertEqual(result.usage, {"input_tokens": 3})
         self.assertEqual(result.session_id, "test")
+        timing = read_json(self.root / "timings.json")
+        self.assertLessEqual(timing["spawn_seconds"], timing["first_stdout_seconds"])
+        self.assertLessEqual(timing["first_stdout_seconds"], timing["process_end_seconds"])
+        self.assertNotIn("interrupted_seconds", timing)
 
     async def test_timeout_reaps_child_and_keeps_diagnostics(self):
         program = (
@@ -71,6 +75,9 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             async with asyncio.timeout(1):
                 await invoke_process([sys.executable, "-c", program], self.root, b"", self.root)
         self.assertIn(b"started", (self.root / "partial.stdout").read_bytes())
+        timing = read_json(self.root / "timings.json")
+        self.assertLessEqual(timing["first_stdout_seconds"], timing["interrupted_seconds"])
+        self.assertLessEqual(timing["interrupted_seconds"], timing["process_end_seconds"])
 
     async def test_log_limit(self):
         with patch("crux.adapters.codex.MAX_LOG", 128):

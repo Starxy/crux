@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Generic, TypeVar
 
 from .adapters.base import Adapter, Request, Response
-from .files import digest, encode, parse_json
+from .files import digest, encode, parse_json, read_json
 from .models import Record, Task
 from .storage import Run, artifact_path, now
 
@@ -52,13 +52,14 @@ class Engine:
     async def batch(self, jobs: list[Job[T]]) -> list[T]:
         # A failed sibling cannot discard another agent's already started work.
         stopped = asyncio.Event()
+        submitted = time.monotonic()
 
         async def bounded(job):
             async with self.slots:
                 if stopped.is_set():
                     return None
                 try:
-                    return await self.execute(job)
+                    return await self.execute(job, queued=time.monotonic() - submitted)
                 except Exception:
                     stopped.set()
                     raise
@@ -100,7 +101,7 @@ class Engine:
         self.run.event("reused", task=task.id, attempt=task.attempts)
         return value
 
-    async def execute(self, job: Job[T]) -> T:
+    async def execute(self, job: Job[T], *, queued: float = 0.0) -> T:
         req = job.request
         source = encode(req.model_dump())
         schema = encode(job.output.model_json_schema())
@@ -144,6 +145,11 @@ class Engine:
             workdir = self.run.path / prefix
             if (workdir / "prompt.txt").exists():
                 self.run.save(f"{prefix}/prompt.txt", (workdir / "prompt.txt").read_bytes())
+            timings = {"queue_seconds": queued}
+            timing_file = workdir / "timings.json"
+            if timing_file.is_file():
+                self.run.save(f"{prefix}/timings.json", timing_file.read_bytes())
+                timings.update(read_json(timing_file))
             for stream in ("stdout", "stderr"):
                 partial = workdir / f"partial.{stream}"
                 if partial.is_file():
@@ -174,6 +180,7 @@ class Engine:
                 **task.model_dump(), "backend": self.adapter.name, "cli_version": self.adapter.version,
                 "model": result.model, "session_id": result.session_id, "usage": result.usage,
                 "started_at": timestamp, "ended_at": ended, "duration_seconds": time.monotonic() - start,
+                "timings": timings,
                 "exit_code": result.exit_code, "error": error, "output_sha256": digest(result.body),
             })
             self.run.ledger.complete(task, ended)
@@ -181,6 +188,7 @@ class Engine:
             if cancelled:
                 raise asyncio.CancelledError
             if retry:
+                queued = 0.0
                 continue
             if error:
                 raise Halt("failed", f"{task.id}: {error}")

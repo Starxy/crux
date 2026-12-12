@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 from ..files import encode, parse_json
@@ -98,16 +99,21 @@ async def invoke_process(command: list[str], directory: Path, data: bytes, workd
         {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
         if os.name == "nt" else {"start_new_session": True}
     )
+    start = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
         *command, cwd=directory, env=environment(), stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **options,
     )
+    timings = {"spawn_seconds": time.monotonic() - start}
     stdout, stderr = bytearray(), bytearray()
 
     async def drain(reader, buffer):
         while chunk := await reader.read(65536):
             if len(buffer) + len(chunk) > MAX_LOG:
                 raise OverflowError("Codex log limit exceeded")
+            if not buffer:
+                name = "stdout" if buffer is stdout else "stderr"
+                timings[f"first_{name}_seconds"] = time.monotonic() - start
             buffer.extend(chunk)
 
     async def send():
@@ -126,6 +132,7 @@ async def invoke_process(command: list[str], directory: Path, data: bytes, workd
         await asyncio.gather(*streams)
         code = await proc.wait()
     except BaseException as exc:
+        timings["interrupted_seconds"] = time.monotonic() - start
         for task in streams:
             task.cancel()
         await asyncio.gather(*streams, return_exceptions=True)
@@ -136,6 +143,9 @@ async def invoke_process(command: list[str], directory: Path, data: bytes, workd
         (workdir / "partial.stdout").write_bytes(stdout)
         (workdir / "partial.stderr").write_bytes(stderr)
         raise
+    finally:
+        timings["process_end_seconds"] = time.monotonic() - start
+        (workdir / "timings.json").write_bytes(encode(timings))
     output = directory / "last.json"
     result = Response(exit_code=code, stdout=bytes(stdout), stderr=bytes(stderr))
     if output.is_file() and not output.is_symlink():
