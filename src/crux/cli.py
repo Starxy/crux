@@ -13,6 +13,7 @@ from .adapters.codex import CodexAdapter
 from .comparison import compare
 from .config import Config
 from .files import load_inputs, read_json
+from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
 from .workflow.runner import resume, retry, start
 
@@ -42,6 +43,13 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="crux", description="本地科研工作流")
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
+    for name, help_text in [("design", "冻结实验计划，不执行代码"), ("verify-plan", "复核实验协议及文件")]:
+        plan = commands.add_parser(name, help=help_text)
+        plan.add_argument("run", type=Path, help="通过核验的 ideate 运行目录")
+        plan.add_argument("plan", type=Path, help="计划 JSON")
+        plan.add_argument("lock", type=Path, help="冻结记录路径")
+        if name == "verify-plan":
+            plan.add_argument("--sha256", required=True, help="冻结时独立保存的 SHA256")
     comparison = commands.add_parser("compare", help="校验同题同预算的单 Agent 和结构化运行")
     comparison.add_argument("baseline", type=Path)
     comparison.add_argument("ideate", type=Path)
@@ -78,6 +86,13 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "design":
+            print(freeze(args.run, args.plan, args.lock))
+            return 0
+        if args.command == "verify-plan":
+            verify_plan(args.run, args.plan, args.lock, args.sha256)
+            print("核验通过。实验仍待人工批准。")
+            return 0
         if args.command == "compare":
             print(json.dumps(compare(args.baseline, args.ideate), ensure_ascii=False, indent=2))
             return 0
