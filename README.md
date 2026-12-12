@@ -54,6 +54,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
 | `compare` | 检查两组的研究输入、模式以外的配置和后端是否一致，按需重放排序，汇总消耗与可核查指标 |
 | `diagnose` | 离线核对每次尝试的耗时、失败阶段、用量和前序运行的复用情况 |
+| `blind`、`score-blind` | [导出候选盲评材料](docs/07-候选盲评.md)，用人工标注复查文本相似提示的漏报与误报 |
 | `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 
@@ -115,6 +116,7 @@ Crux 通过 [Codex 非交互接口](https://learn.chatgpt.com/docs/non-interacti
 | `docs/04-本地启动与验收.md` | 验证现成方案、开发顺序、对照评价 |
 | `docs/05-持续实现规划.md` | 上游走查、实现顺序、后续进入条件 |
 | `docs/06-冻结实验协议.md` | 实验计划字段和完整性检查 |
+| `docs/07-候选盲评.md` | 混合两组候选、分发匿名材料、标注和复查文本近邻 |
 | `src/crux/`、`tests/` | CLI、调度、工作流、适配器和离线回归 |
 | `examples/review-transfer/` | 公开科研方法试题和提供给两组的同一份摘记 |
 | `references/README.md` | 原始论文、官方补充资料、项目、协议及阅读优先级 |

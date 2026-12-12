@@ -67,6 +67,16 @@ def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
     return spec, metrics
 
 
+def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
+    # Storage labels may differ. Question text, scope, criteria and evidence must match.
+    exclude = {"question": {"project_id"}}
+    data = a.inputs.model_dump(exclude=exclude)
+    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend
+            or a.config.with_mode("multi") != b.config.with_mode("multi")):
+        raise ValueError("comparison requires identical inputs, configuration and backend")
+    return data
+
+
 def compare(baseline: Path, ideate: Path) -> dict:
     a, solo = measure(baseline, "single")
     b, structured = measure(ideate, "multi")
@@ -74,12 +84,7 @@ def compare(baseline: Path, ideate: Path) -> dict:
     legacy = a.workflow == "baseline" and b.workflow == "ideate"
     if not legacy and a.workflow != b.workflow:
         raise ValueError("comparison requires the same workflow")
-    # Storage labels may differ. Question text, scope, criteria and evidence must match.
-    exclude = {"question": {"project_id"}}
-    data = a.inputs.model_dump(exclude=exclude)
-    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend
-            or a.config.with_mode("multi") != b.config):
-        raise ValueError("comparison requires identical inputs, configuration and backend")
+    data = shared_inputs(a, b)
     output = {
         "inputs_sha256": digest(encode(data)), "backend": a.backend,
         "limits": a.config.limits.model_dump(),

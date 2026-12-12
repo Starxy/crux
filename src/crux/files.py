@@ -8,12 +8,16 @@ from typing import Any
 from .models import Inputs, ResearchQuestion
 
 
-def read_text(path: Path) -> str:
+def read_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
         data = stream.read(1_048_577)
     if len(data) > 1_048_576:
         raise ValueError(f"input exceeds 1 MiB: {path.name}")
-    return data.decode("utf-8-sig").replace("\r\n", "\n")
+    return data
+
+
+def read_text(path: Path) -> str:
+    return read_bytes(path).decode("utf-8-sig").replace("\r\n", "\n")
 
 
 def _unique(pairs: list[tuple[str, Any]]) -> dict:

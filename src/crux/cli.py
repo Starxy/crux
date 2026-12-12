@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .adapters.codex import CodexAdapter
 from .adapters.fake import FakeAdapter
+from .blind import export_blind, score_blind
 from .comparison import compare
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
@@ -76,6 +77,15 @@ def parser() -> argparse.ArgumentParser:
     comparison = commands.add_parser("compare", help="对照同一工作流的单智能体与多智能体运行")
     comparison.add_argument("single", type=Path, help="单智能体运行目录，也接受原 baseline")
     comparison.add_argument("multi", type=Path, help="同题、同预算的多智能体运行目录")
+    for name, description in [("blind", "导出打乱顺序的初始候选和空白复核表"),
+                              ("score-blind", "核对人工标注和原运行的文本近邻提示")]:
+        cmd = commands.add_parser(name, help=description)
+        cmd.add_argument("run", type=Path, help="已完成的 ideate 或 baseline 运行目录")
+        cmd.add_argument("directory", type=Path, help="复核材料目录，导出时须为新目录")
+        cmd.add_argument("--other", type=Path, help="混入另一组同题同配置的初始候选")
+        if name == "score-blind":
+            cmd.add_argument("--labels", type=Path, help="收到的标注 JSON，默认用 review/labels.json")
+            cmd.add_argument("--sha256", help="独立保存的导出校验值")
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
     diagnostic = commands.add_parser("diagnose", help="离线核验运行和前序重试，输出耗时、失败阶段与用量 JSON")
@@ -125,6 +135,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "compare":
             print(json.dumps(compare(args.single, args.multi), ensure_ascii=False, indent=2))
+            return 0
+        if args.command in ("blind", "score-blind"):
+            runs = [args.run, args.other] if args.other else [args.run]
+            if args.command == "blind":
+                print(export_blind(runs, args.directory))
+            else:
+                report = score_blind(runs, args.directory, args.labels, args.sha256)
+                print(json.dumps(report, ensure_ascii=False, indent=2))
             return 0
         if args.command == "diagnose":
             print(json.dumps(diagnose(args.run), ensure_ascii=False, indent=2))
