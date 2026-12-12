@@ -7,11 +7,13 @@ from typing import Any
 
 from .models import Inputs, ResearchQuestion
 
+MAX_INPUT = 1_048_576
+
 
 def read_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
-        data = stream.read(1_048_577)
-    if len(data) > 1_048_576:
+        data = stream.read(MAX_INPUT + 1)
+    if len(data) > MAX_INPUT:
         raise ValueError(f"input exceeds 1 MiB: {path.name}")
     return data
 

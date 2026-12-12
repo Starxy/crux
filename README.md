@@ -54,7 +54,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
 | `compare` | 检查两组的研究输入、模式以外的配置和后端是否一致，按需重放排序，汇总消耗与可核查指标 |
 | `diagnose` | 离线核对每次尝试的耗时、失败阶段、用量和前序运行的复用情况 |
-| `blind`、`score-blind` | [导出候选盲评材料](docs/07-候选盲评.md)，用人工标注复查文本相似提示的漏报与误报 |
+| `blind`、`label`、`score-blind` | [导出候选盲评材料](docs/07-候选盲评.md)，在终端逐对标注，复查文本相似提示的漏报与误报 |
 | `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 

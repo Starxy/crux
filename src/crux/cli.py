@@ -15,6 +15,7 @@ from .comparison import compare
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
 from .files import load_inputs, read_json
+from .labeling import label_pairs
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
 from .workflow.assessment import FOCUS
@@ -86,6 +87,10 @@ def parser() -> argparse.ArgumentParser:
         if name == "score-blind":
             cmd.add_argument("--labels", type=Path, help="收到的标注 JSON，默认用 review/labels.json")
             cmd.add_argument("--sha256", help="独立保存的导出校验值")
+    labeling = commands.add_parser("label", help="在终端逐对复核匿名材料，自动保存并可继续")
+    labeling.add_argument("review", type=Path, help="只需公开的 review 目录")
+    labeling.add_argument("output", type=Path, help="个人标注 JSON，重复使用同一路径可继续")
+    labeling.add_argument("--reviewer", required=True, help="个人代号，例如 R01")
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
     diagnostic = commands.add_parser("diagnose", help="离线核验运行和前序重试，输出耗时、失败阶段与用量 JSON")
@@ -146,6 +151,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "diagnose":
             print(json.dumps(diagnose(args.run), ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "label":
+            try:
+                label_pairs(args.review, args.output, args.reviewer)
+            except KeyboardInterrupt:
+                print("已中断，已保存的判断仍可继续。", file=sys.stderr)
+                return 130
             return 0
         if args.command == "verify":
             result = verify(args.run)

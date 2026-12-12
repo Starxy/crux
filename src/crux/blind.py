@@ -4,6 +4,7 @@ import itertools
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Collection
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -36,6 +37,17 @@ class Labels(Record):
     materials_sha256: str
     reviewer: Identifier | None = None
     pairs: list[PairLabel]
+
+    def by_pair(self, codes: Collection[str]) -> dict[tuple[str, str], PairLabel]:
+        supplied = {}
+        for item in self.pairs:
+            identity = (item.a, item.b)
+            if item.a not in codes or item.b not in codes or item.a >= item.b or identity in supplied:
+                raise ValueError("unknown, reversed or repeated pair")
+            if item.label is not None and not self.reviewer:
+                raise ValueError("supply a reviewer identifier for recorded judgments")
+            supplied[identity] = item
+        return supplied
 
 
 def source(path: Path) -> tuple[RunSpec, dict, list[dict]]:
@@ -180,14 +192,7 @@ def score_blind(runs: list[Path], directory: Path, labels: Path | None = None,
         raise ValueError("labels belong to a different packet")
     mapping = key["mapping"]
     hints = {s["run_id"]: {tuple(sorted(pair)) for pair in s["hints"]} for s in key["sources"]}
-    supplied = {}
-    for item in data.pairs:
-        identity = (item.a, item.b)
-        if item.a not in mapping or item.b not in mapping or item.a >= item.b or identity in supplied:
-            raise ValueError("unknown, reversed or repeated pair")
-        if item.label is not None and not data.reviewer:
-            raise ValueError("supply a reviewer identifier for recorded judgments")
-        supplied[identity] = item
+    supplied = data.by_pair(mapping)
     results = []
     for a, b in itertools.combinations(mapping, 2):
         left, right = mapping[a], mapping[b]
