@@ -113,7 +113,9 @@ def select(summary: dict, count: int) -> list[str]:
 async def ideate(engine: Engine, summary: dict) -> None:
     spec = engine.run.spec
     gen, evo, rank = spec.config.generation, spec.config.evolution, spec.config.ranking
-    summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={})
+    summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={},
+                   skipped_matches=[])
+    omissions = summary.get("parent", {}).get("omitted_matches", {})
     if spec.workflow == "baseline":
         job = propose(engine, "solo", gen.workers * gen.ideas_per_worker, "solo")
         accept_proposals(engine, summary, job, await engine.execute(job))
@@ -136,16 +138,23 @@ async def ideate(engine: Engine, summary: dict) -> None:
         )
         pool = {idea["id"]: idea for idea in summary["hypotheses"]}
         ids = [d["target_id"] for d in summary["decisions"] if d["outcome"] == "eligible"]
-        remaining = rank.max_matches - len(summary["matches"])
+        offset = len(summary["matches"]) + len(summary["skipped_matches"])
+        remaining = rank.max_matches - offset
         quota = (remaining + evo.max_rounds - step) // (evo.max_rounds - step + 1)
         pairs = schedule(ids, set(fresh), quota, rank, step)
-        offset = len(summary["matches"])
-        judges = [
-            pair_job(engine, f"M{offset + i:03d}", pool[a], pool[b], reviews)
-            for i, (a, b) in enumerate(pairs, start=1)
-        ]
+        judges, active = [], []
+        for i, (a, b) in enumerate(pairs, start=1):
+            key = f"M{offset + i:03d}"
+            judge = pair_job(engine, key, pool[a], pool[b], reviews)
+            if key in omissions:
+                if omissions[key] != judge.key():
+                    raise ValueError(f"cannot omit changed match: {key}")
+                summary["skipped_matches"].append({"id": key, "candidate_a": a, "candidate_b": b})
+                continue
+            judges.append(judge)
+            active.append((a, b))
         results = await engine.batch(judges)
-        for job, (a, b), result in zip(judges, pairs, results, strict=True):
+        for job, (a, b), result in zip(judges, active, results, strict=True):
             match = dict(result.judgment.model_dump(), id=job.request.id, round=step,
                          candidate_a=a, candidate_b=b)
             engine.run.record(f"matches/{job.request.id}.json", match)

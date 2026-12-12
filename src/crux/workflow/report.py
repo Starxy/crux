@@ -94,6 +94,9 @@ def render(run: Run, summary: dict) -> str:
         lines += [items(spec.inputs.question.scope), ""]
     if summary.get("stop"):
         lines += [plain(summary["stop"]), ""]
+    if summary.get("skipped_matches"):
+        skipped = items([m["id"] for m in summary["skipped_matches"]])
+        lines += [f"> **排名不完整**。已跳过失败比较 {skipped}，没有据此更新分数。", ""]
     lines += ranking_lines(summary)
     if "hypotheses" in summary:
         lines += candidate_lines(summary)

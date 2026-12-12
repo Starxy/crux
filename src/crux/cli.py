@@ -34,6 +34,8 @@ def show(path: Path, summary: dict) -> int:
     print(f"{summary['status']} · {summary['calls']} 次调用 · {path / 'report.md'}")
     if "parent" in summary:
         print(f"其中 {summary['parent']['inherited_calls']} 次沿用原运行结果")
+    if summary.get("skipped_matches"):
+        print("排名不完整，已跳过失败比较。", file=sys.stderr)
     if summary.get("reason"):
         print(summary["reason"], file=sys.stderr)
     return {"succeeded": 0, "paused": 0, "cancelled": 130}.get(summary["status"], 1)
@@ -60,6 +62,8 @@ def parser() -> argparse.ArgumentParser:
     execution_options(resume_cmd)
     retry_cmd = commands.add_parser("retry", help="从失败运行新建一次试跑，复用已校验的成功任务")
     retry_cmd.add_argument("run", type=Path)
+    retry_cmd.add_argument("--skip-failed-matches", action="store_true",
+                           help="明确跳过失败的成对比较并标记排名不完整。审查仍为必需")
     execution_options(retry_cmd)
     for name, description in {
         "check": "校验研究目标、证据和预算，不调用模型",
@@ -102,8 +106,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command in ("resume", "retry"):
             adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
-            operation = resume if args.command == "resume" else retry
-            return show(*asyncio.run(operation(args.run, adapter, args.pause_after)))
+            if args.command == "retry":
+                return show(*asyncio.run(retry(args.run, adapter, args.pause_after,
+                                               skip_failed_matches=args.skip_failed_matches)))
+            return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if args.command == "check":

@@ -77,6 +77,7 @@ def measure(path: Path, expected: str) -> tuple[RunSpec, dict]:
         "initial_text_neighbors": neighbors(initial),
         "children": len(result["hypotheses"]) - len(initial),
         "reviews": len(result["reviews"]), "comparisons": len(result["matches"]),
+        "skipped_matches": result.get("skipped_matches", []),
         "eligible": len(result["ranking"].get("standings", [])) if expected == "ideate" else None,
     }
 

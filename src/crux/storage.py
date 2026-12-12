@@ -101,7 +101,7 @@ class Run:
             raise
 
     @classmethod
-    def retry(cls, directory: Path, backend: str) -> "Run":
+    def retry(cls, directory: Path, backend: str, skip_failed_matches: bool = False) -> "Run":
         """Explicit new run after failure. Keep successful task histories and their cost."""
         parent = directory.resolve()
         summary = verify(parent)
@@ -114,6 +114,7 @@ class Run:
             raise ValueError("unexpected source run location or backend")
         manifest = (parent / "manifest.json").read_bytes()
         hashes = parse_json(manifest.decode())
+        omitted = dict(summary.get("parent", {}).get("omitted_matches", {}))
         run = cls.create(parent.parents[3], spec.model_copy(update={"created_at": now()}))
         try:
             for name in hashes:
@@ -121,6 +122,8 @@ class Run:
                     continue
                 result = parse_json((parent / name).read_text("utf-8"))
                 if result["state"] != "succeeded":
+                    if skip_failed_matches and result["state"] == "failed" and result["type"] == "pairwise":
+                        omitted[result["id"]] = result["idempotency_key"]
                     continue
                 prefix = f"tasks/{result['id']}/"
                 for file in hashes:
@@ -133,6 +136,7 @@ class Run:
             run.record("parent.json", {
                 "run_id": parent.name, "manifest_sha256": digest(manifest),
                 "inherited_calls": run.ledger.calls, "parent_calls": summary["calls"],
+                "omitted_matches": omitted,
             })
             run.event("inherited", run_id=parent.name, calls=run.ledger.calls)
             return run

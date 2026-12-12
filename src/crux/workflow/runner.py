@@ -24,8 +24,10 @@ async def resume(path: Path, adapter: Adapter, pause_after: int | None = None) -
     return await run_workflow(run, adapter, pause_after)
 
 
-async def retry(path: Path, adapter: Adapter, pause_after: int | None = None) -> tuple[Path, dict]:
-    return await run_workflow(Run.retry(path, adapter.name), adapter, pause_after)
+async def retry(path: Path, adapter: Adapter, pause_after: int | None = None, *,
+                skip_failed_matches: bool = False) -> tuple[Path, dict]:
+    run = Run.retry(path, adapter.name, skip_failed_matches)
+    return await run_workflow(run, adapter, pause_after)
 
 
 async def renew(run: Run) -> None:
@@ -51,6 +53,8 @@ async def execute(engine: Engine) -> tuple[Path, dict]:
     run = engine.run
     spec = run.spec
     summary = {"workflow": spec.workflow, "backend": spec.backend, "reviews": [], "decisions": []}
+    if "parent.json" in run.hashes:
+        summary["parent"] = read_json(run.path / "parent.json")
     try:
         await {"assess": assess, "ideate": ideate, "baseline": ideate}[spec.workflow](engine, summary)
         summary["status"] = "succeeded"
@@ -59,7 +63,5 @@ async def execute(engine: Engine) -> tuple[Path, dict]:
     except asyncio.CancelledError:
         summary.update(status="cancelled", reason="用户中断")
     summary["calls"] = engine.calls
-    if "parent.json" in run.hashes:
-        summary["parent"] = read_json(run.path / "parent.json")
     run.finish(summary, render(run, summary))
     return run.path, summary

@@ -7,7 +7,7 @@ from crux.adapters.fake import FakeAdapter
 from crux.config import Ranking
 from crux.files import encode, parse_json, read_json
 from crux.ranking import neighbors, replay, schedule, similarities, update
-from crux.workflow.runner import start
+from crux.workflow.runner import retry, start
 from tests.test_assessment import spec
 
 
@@ -113,6 +113,23 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("pair labels", result["reason"])
         self.assertEqual(result["matches"], [])
+
+    async def test_skipping_failed_match_never_fakes_a_vote_or_skips_reviews(self):
+        class MissingReverse(FakeAdapter):
+            async def invoke(self, request, *, workdir):
+                if request.id == "M002":
+                    return Response(exit_code=1)
+                return await super().invoke(request, workdir=workdir)
+
+        setup = spec("ideate", generation={"workers": 1})
+        path, original = await start(self.root, setup, MissingReverse())
+        self.assertEqual(original["status"], "failed")
+        child, result = await retry(path, FakeAdapter(), skip_failed_matches=True)
+        self.assertEqual([m["id"] for m in result["skipped_matches"]], ["M002"])
+        self.assertEqual([m["id"] for m in result["matches"]], ["M001", "M003", "M004"])
+        self.assertIn("排名不完整", (child / "report.md").read_text("utf-8"))
+        self.assertEqual(len(result["reviews"]), 6)
+        self.assertEqual(sum(row["played"] for row in result["ranking"]["standings"]), 6)
 
     async def test_no_ranking_when_blocked(self):
         _, result = await start(self.root, spec("ideate", with_evidence=False), FakeAdapter())

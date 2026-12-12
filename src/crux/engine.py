@@ -21,6 +21,10 @@ class Job(Generic[T]):
     check: Callable[[T], None]
     dependencies: tuple[str, ...] = ()
 
+    def key(self) -> str:
+        return digest(encode(self.request.model_dump()) + encode(self.output.model_json_schema())
+                      + encode(self.dependencies))
+
 
 class Halt(Exception):
     """Expected early stop that must appear in the report."""
@@ -104,7 +108,7 @@ class Engine:
             id=req.id, type=req.kind, inputs=list(req.data.get("targets", {})),
             dependencies=list(job.dependencies), output_schema="schema.json",
             deadline_seconds=self.limits.per_task_timeout_seconds,
-            idempotency_key=digest(source + schema + encode(job.dependencies)), attempts=0, state="pending",
+            idempotency_key=job.key(), attempts=0, state="pending",
         )
         if not set(job.dependencies) <= self.completed.keys():
             raise Halt("blocked", f"{task.id}: 前置任务未完成")
