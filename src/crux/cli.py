@@ -11,6 +11,7 @@ from pathlib import Path
 from .adapters.codex import CodexAdapter
 from .adapters.fake import FakeAdapter
 from .blind import export_blind, score_blind
+from .budget import budget_status, create_budget, load_budget
 from .comparison import compare
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
@@ -68,6 +69,16 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="crux", description="本地科研工作流")
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
+    budget = commands.add_parser("budget", help="创建或查看工作区内共享的调用上限")
+    actions = budget.add_subparsers(required=True, dest="action")
+    for action, title in [("create", "新建额度，不能覆盖已有记录"), ("show", "查看已占用和剩余额度")]:
+        item = actions.add_parser(action, help=title)
+        item.add_argument("name", help="同一工作区内唯一的预算名称")
+        item.add_argument("--workspace", type=Path, default=Path("workspace"))
+        if action == "create":
+            item.add_argument("--max-calls", type=positive, required=True, help="跨运行的调用上限")
+            item.add_argument("--backend", choices=["fake", "codex"], default="fake",
+                              help="仅指定适用的后端，创建时不发起调用")
     for name, help_text in [("design", "冻结实验计划，不执行代码"), ("verify-plan", "复核实验协议及文件")]:
         plan = commands.add_parser(name, help=help_text)
         plan.add_argument("run", type=Path, help="通过核验的 ideate 运行目录")
@@ -100,6 +111,7 @@ def parser() -> argparse.ArgumentParser:
     execution_options(resume_cmd)
     retry_cmd = commands.add_parser("retry", help="从失败运行新建一次试跑，复用已校验的成功任务")
     retry_cmd.add_argument("run", type=Path)
+    retry_cmd.add_argument("--budget", help="为原先未绑定共享预算的运行指定本次重试预算")
     retry_cmd.add_argument("--skip-failed-matches", action="store_true",
                            help="明确跳过失败的成对比较并标记排名不完整。审查仍为必需")
     execution_options(retry_cmd)
@@ -120,6 +132,7 @@ def parser() -> argparse.ArgumentParser:
                              help="本次智能体模式，覆盖配置文件中的 agent_mode，默认 multi")
         if name != "check":
             cmd.add_argument("--workspace", type=Path, default=Path("workspace"))
+            cmd.add_argument("--budget", help="同时受已创建的共享调用预算约束")
             execution_options(cmd)
     return root
 
@@ -131,6 +144,11 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "budget":
+            if args.action == "create":
+                create_budget(args.workspace, args.name, args.backend, args.max_calls)
+            print(json.dumps(budget_status(args.workspace, args.name), ensure_ascii=False, indent=2))
+            return 0
         if args.command == "design":
             print(freeze(args.run, args.plan, args.lock))
             return 0
@@ -167,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
             adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
             if args.command == "retry":
                 return show(*asyncio.run(retry(args.run, adapter, args.pause_after,
-                                               skip_failed_matches=args.skip_failed_matches)))
+                                               skip_failed_matches=args.skip_failed_matches,
+                                               budget=args.budget)))
             return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
@@ -178,8 +197,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{len(inputs.evidence)} 条证据")
             print(preview(config))
             return 0
+        budget = load_budget(args.workspace, args.budget, args.backend) if args.budget is not None else None
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
-                       backend=args.backend, created_at=now())
+                       backend=args.backend, created_at=now(), budget=budget)
         adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
         return show(*asyncio.run(start(args.workspace, spec, adapter, args.pause_after)))
     except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:

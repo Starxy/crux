@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from pydantic import model_validator
 
+from .budget import Budget, load_budget
 from .config import Config
 from .files import digest, encode, parse_json
 from .ledger import Ledger
@@ -39,9 +40,12 @@ class RunSpec(Record):
     inputs: Inputs
     config: Config
     created_at: str
+    budget: Budget | None = None
 
     @model_validator(mode="after")
     def baseline_is_single(self) -> Self:
+        if self.budget and self.budget.backend != self.backend:
+            raise ValueError("budget backend does not match the run")
         # This also gives pre-mode baseline snapshots their original semantics.
         if self.workflow == "baseline" and self.config.agent_mode != "single":
             self.config = self.config.with_mode("single")
@@ -98,10 +102,14 @@ class Run:
         path = root / "projects" / project / "runs" / uuid4().hex
         if not path.resolve().is_relative_to(root):
             raise ValueError("run path escapes workspace")
+        if spec.budget and load_budget(root, spec.budget.name, spec.backend) != spec.budget:
+            raise ValueError("shared budget identity or limit changed")
         path.mkdir(parents=True, exist_ok=False)
         run = cls(path.resolve(), spec, Ledger(path, create=True))
         try:
-            run.record("run.json", spec.model_dump())
+            if spec.budget:
+                run.ledger.bind(root, spec.budget)
+            run.record("run.json", spec.model_dump(exclude_none=True))
             run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
             for item in spec.inputs.evidence:
                 run.record(f"evidence/{item.id}.json", item.model_dump())
@@ -113,7 +121,8 @@ class Run:
             raise
 
     @classmethod
-    def retry(cls, directory: Path, backend: str, skip_failed_matches: bool = False) -> "Run":
+    def retry(cls, directory: Path, backend: str, skip_failed_matches: bool = False,
+              budget: str | None = None) -> "Run":
         """Explicit new run after failure. Keep successful task histories and their cost."""
         parent = directory.resolve()
         summary = verify(parent)
@@ -124,6 +133,11 @@ class Run:
                 or parent.parents[1].name != spec.inputs.question.project_id
                 or parent.parents[2].name != "projects"):
             raise ValueError("unexpected source run location or backend")
+        if budget is not None:
+            selected = load_budget(parent.parents[3], budget, backend)
+            if spec.budget and spec.budget != selected:
+                raise ValueError("cannot replace the original shared budget")
+            spec = spec.model_copy(update={"budget": selected})
         manifest = (parent / "manifest.json").read_bytes()
         hashes = parse_json(manifest.decode())
         omitted = dict(summary.get("parent", {}).get("omitted_matches", {}))
@@ -170,6 +184,11 @@ class Run:
             verify_files(path, run.hashes)
             if ledger.manifest_hash:
                 verify(path)
+            if spec.budget:
+                if (path.parent.name != "runs" or path.parents[1].name != spec.inputs.question.project_id
+                        or path.parents[2].name != "projects"):
+                    raise ValueError("unexpected location for a budgeted run")
+                ledger.bind(path.parents[3], spec.budget)
             previous = ledger.acquire()
             if previous not in {"running", "paused", "cancelled"}:
                 result = verify(path)

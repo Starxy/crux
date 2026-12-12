@@ -82,6 +82,9 @@ def render(run: Run, summary: dict) -> str:
     ]
     if spec.backend == "fake":
         lines += ["> **离线模拟**。仅用于验证流程，不能用作科研判断。", ""]
+    if spec.budget:
+        lines += [f"共享预算 {plain(spec.budget.name)} 的总上限为 {spec.budget.max_calls} 次。"
+                  "上方计数仅说明本次运行占用的任务额度。", ""]
     if "parent" in summary:
         source = summary["parent"]
         lines += [f"由失败运行 {source['run_id']} 重新启动。上方计数包含复用的 "

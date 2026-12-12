@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Generic, TypeVar
 
 from .adapters.base import Adapter, Request, Response
+from .budget import BudgetExhausted
 from .files import digest, encode, parse_json, read_json
 from .models import Record, Task
 from .storage import Run, artifact_path, now
@@ -122,7 +123,10 @@ class Engine:
                 raise Halt("incomplete", f"{task.id}: 已达时间或调用上限")
             if self.pause_at is not None and self.calls >= self.pause_at:
                 raise Halt("paused", f"{task.id}: 到达指定暂停点")
-            self.run.ledger.claim(task, self.limits.max_agent_invocations)
+            try:
+                self.run.ledger.claim(task, self.limits.max_agent_invocations)
+            except BudgetExhausted as exc:
+                raise Halt("incomplete", f"{task.id}: 共享预算 {exc} 已用尽，未启动新调用") from exc
             prefix = f"tasks/{task.id}/{task.attempts}"
             self.run.save(f"{prefix}/request.json", source)
             self.run.save(f"{prefix}/schema.json", schema)

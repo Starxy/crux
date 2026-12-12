@@ -98,6 +98,7 @@ def history(path: Path, summary: dict) -> History:
             "run_id": path.name, "status": summary["status"], "wall_seconds": elapsed,
             "manifest_sha256": digest(raw), "started_at": events[0]["time"],
             "backend": spec.backend, "workflow": spec.workflow, "agent_mode": spec.config.agent_mode,
+            "budget": spec.budget.model_dump() if spec.budget else None,
             "reason": summary.get("reason"), "parent_run_id": parent["run_id"] if parent else None,
             "calls": len(batch), "slots": summary["calls"], "reused_tasks": sorted(reused),
             "inherited_slots": parent["inherited_calls"] if parent else 0,

@@ -25,8 +25,8 @@ async def resume(path: Path, adapter: Adapter, pause_after: int | None = None) -
 
 
 async def retry(path: Path, adapter: Adapter, pause_after: int | None = None, *,
-                skip_failed_matches: bool = False) -> tuple[Path, dict]:
-    run = Run.retry(path, adapter.name, skip_failed_matches)
+                skip_failed_matches: bool = False, budget: str | None = None) -> tuple[Path, dict]:
+    run = Run.retry(path, adapter.name, skip_failed_matches, budget)
     return await run_workflow(run, adapter, pause_after)
 
 
@@ -58,6 +58,8 @@ async def execute(engine: Engine) -> tuple[Path, dict]:
     }
     if "parent.json" in run.hashes:
         summary["parent"] = read_json(run.path / "parent.json")
+    if spec.budget:
+        summary["budget"] = spec.budget.model_dump()
     try:
         await {"assess": assess, "ideate": ideate, "baseline": ideate}[spec.workflow](engine, summary)
         summary["status"] = "succeeded"

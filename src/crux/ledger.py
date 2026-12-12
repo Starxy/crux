@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
+from .budget import Budget, attach, reserve
 from .models import Task
 
 LEASE_SECONDS = 30
@@ -18,7 +19,9 @@ class Ledger:
             raise ValueError("invalid ledger path")
         if not create and not path.is_file():
             raise ValueError("missing state.sqlite3")
-        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db = sqlite3.connect(path, isolation_level=None, uri=True)
+        self.run_id = directory.name
+        self.budget: Budget | None = None
         self.owner = uuid4().hex
         self.db.execute("PRAGMA trusted_schema=OFF")
         if create:
@@ -34,6 +37,10 @@ class Ledger:
                 CREATE TABLE artifacts (name TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
             """)
             self.db.execute("INSERT INTO run VALUES(1,'running',?,?,NULL)", self._lease())
+
+    def bind(self, workspace: Path, budget: Budget) -> None:
+        attach(self.db, workspace, budget)
+        self.budget = budget
 
     def _lease(self):
         return self.owner, time.time() + LEASE_SECONDS
@@ -127,6 +134,8 @@ class Ledger:
                     raise ValueError(f"unsatisfied dependency: {dep}")
             if self.calls >= limit:
                 raise ValueError("invocation limit reached")
+            if self.budget:
+                reserve(self.db, self.budget, self.run_id, task.id, attempts + 1)
             task.attempts, task.state = attempts + 1, "running"
             self.db.execute("""
                 INSERT INTO tasks VALUES(?,?, 'running', ?,NULL)

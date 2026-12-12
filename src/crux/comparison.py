@@ -38,6 +38,8 @@ def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
         "agent_mode": expected, "workflow": spec.workflow, "reviews": len(result["reviews"]),
         "final_run_slots": result["calls"], "parent": result.get("parent"),
     }
+    if spec.budget:
+        metrics["budget"] = spec.budget.model_dump()
     if spec.workflow == "assess":
         metrics.update({
             "review_verdicts": {r["role"]: r["verdict"] for r in result["reviews"]},
@@ -98,4 +100,8 @@ def compare(baseline: Path, ideate: Path) -> dict:
         output.update(baseline=solo, ideate=structured)
     else:
         output.update(workflow=b.workflow, single=solo, multi=structured)
+    if a.budget or b.budget:
+        output["limitations"].append(
+            "共享预算可能受其他运行占用。请核对各组预算及开始时的余额，再解释成本差异。"
+        )
     return output

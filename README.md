@@ -53,12 +53,33 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `ideate` | 默认多智能体，2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
 | `compare` | 检查两组的研究输入、模式以外的配置和后端是否一致，按需重放排序，汇总消耗与可核查指标 |
+| `budget create`、`budget show` | 为多次运行设置一个共享调用上限，查看各运行已占用和剩余的次数 |
 | `diagnose` | 离线核对每次尝试的耗时、失败阶段、用量和前序运行的复用情况 |
 | `blind`、`label`、`score-blind` | [导出候选盲评材料](docs/07-候选盲评.md)，在终端逐对标注，复查文本相似提示的漏报与误报 |
 | `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 
 输入自己的研究目标时，可用 `--project` 指定项目名，`--context` 附加方案或约束，`--evidence` 提供[摘记数组](examples/review-transfer/evidence.json)，`--config` 选择[小预算配置](examples/review-transfer/pilot.json)，`--workspace` 指定本地存储目录。每个输入文本文件最多 1 MiB。项目名和证据 ID 以英文字母或数字开头，最多 64 个字符，可包含下划线和连字符。证据必须带来源、定位、主张和核查状态，程序检查 ID 和归属，内容仍需人工复核。
+
+### 给多次运行设置一个总上限
+
+例如想给单智能体和多智能体审查总共 4 次调用，可以在同一个工作区创建一份预算，再让两次运行都指定 `--budget`。以下示例使用 Fake，创建和查看预算均不调用模型。
+
+```powershell
+$goal = "examples/review-transfer/research-goal.md"
+$evidence = "examples/review-transfer/evidence.json"
+uv run --no-sync crux budget create demo-four --max-calls 4
+uv run --no-sync crux assess $goal --evidence $evidence --project solo-demo --mode single --budget demo-four
+uv run --no-sync crux assess $goal --evidence $evidence --project team-demo --mode multi --budget demo-four
+uv run --no-sync crux budget show demo-four
+```
+
+预算保存在 `workspace/budgets/`。同名预算不能覆盖，重复演示请换新名称。用 `--workspace` 时，创建、查看和各次新运行须指定同一工作区。
+
+- `reserved` 是已经领取的次数，`remaining` 是可再领取的次数，`by_run` 按运行 ID 列出占用。每次新尝试先在同一笔 SQLite 事务中领取任务和额度。失败、超时和取消都消耗次数，读取已有结果不消耗。领取后意外中断可能没有启动事件，程序保留占用以免重复使用。
+- 每次运行仍受原有配置限制，共享预算用尽后不再启动新调用。还需继续调用的运行标记为 `incomplete`。不传 `--budget` 的新运行只受原来的单次运行限制。
+- `resume` 和 `retry` 沿用已绑定的预算，不能改绑。之前没有绑定的失败运行可在 `retry` 时指定 `--budget`，只约束这次重试和后续分支的新调用。
+- 要约束在线试跑，需在创建预算及每次实际执行时分别指定 `--backend codex`。该上限只约束显式绑定它的本机 Crux 任务，无法显示或限制账号的总 token 和费用。做同预算对照时，建议给每组分别创建相同大小的独立预算，避免先运行的一组消耗另一组的额度。
 
 ### 中断与恢复
 
@@ -72,7 +93,7 @@ uv run --no-sync crux resume $run
 - 每次运行位于 `workspace/projects/<项目>/runs/<运行ID>/`。输入在 `run.json`，各尝试的请求、契约、日志、响应、退出状态和用量在 `tasks/`，研究对象按类型分目录保存。SQLite 记录领取和预算，`events.jsonl` 记录时间线，`manifest.json` 记录文件哈希。完整性检查用于发现缺失或变化，不提供外部签名。
 - 排查超时时，可查看尝试目录内 `result.json` 的 `timings`。本地排队时间单列，进程启动、首次标准输出、首次错误输出、中断和结束均相对启动请求计时，单位为秒。CLI 首次输出可能只是会话事件，不能推断模型已开始生成答案。
 - `--pause-after N` 在本次新增 N 次调用后停止领取。Ctrl+C 取消运行。进程异常退出后，原运行租约最长约 30 秒。恢复沿用原预算和截止时间，核验并复用成功产物。结果不明的在线任务会阻塞，需先核对，不自动重发。
-- `retry <运行目录>` 仅用于已失败的运行。它新建目录，复用完整成功任务并计入上限，保留旧记录。显式加 `--skip-failed-matches` 可跳过已失败的成对比较，报告标记排名不完整。跳过的比较不计胜负，审查不可跳过。重试会新增成本，必须另行核算整个任务的剩余额度。
+- `retry <运行目录>` 仅用于已失败的运行。它新建目录，复用完整成功任务并计入单次运行上限，保留旧记录。显式加 `--skip-failed-matches` 可跳过已失败的成对比较，报告标记排名不完整。跳过的比较不计胜负，审查不可跳过。未使用共享预算时需自行核对整个任务的剩余额度。
 - 返回码 0 表示运行完成或按要求暂停，1 表示失败、受阻或预算不足，2 表示输入或校验错误，130 表示取消。运行完成时仍可能有研究候选被拒绝或要求修订。
 
 ### 离线排查超时和重试
