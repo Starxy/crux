@@ -114,3 +114,19 @@ class WorkflowModeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(final["agent_mode"], "single")
         self.assertEqual(final["calls"], 1)
         self.assertEqual(final["status"], "succeeded")
+
+    async def test_paused_retry_keeps_single_mode_and_consumed_budget(self):
+        class FailOnce(FakeAdapter):
+            async def invoke(self, request, *, workdir):
+                return Response(b"{}")
+
+        config = spec(agent_mode="single", limits={"max_agent_invocations": 2})
+        path, first = await start(self.root, config, FailOnce(), pause_after=1)
+        self.assertEqual(first["status"], "paused")
+        self.assertEqual(first["calls"], 1)
+        _, result = await resume(path, FakeAdapter())
+        self.assertEqual(result["agent_mode"], "single")
+        self.assertEqual(result["calls"], 2)
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(len(result["reviews"]), 1)
+        self.assertEqual(result["reviews"][0]["role"], "solo")

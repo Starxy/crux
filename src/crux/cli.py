@@ -8,13 +8,14 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-from .adapters.fake import FakeAdapter
 from .adapters.codex import CodexAdapter
+from .adapters.fake import FakeAdapter
 from .comparison import compare
 from .config import MODE_NAMES, Config
 from .files import load_inputs, read_json
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
+from .workflow.assessment import FOCUS
 from .workflow.runner import resume, retry, start
 
 
@@ -33,6 +34,20 @@ def execution_options(cmd: argparse.ArgumentParser) -> None:
 def mode_name(summary: dict) -> str:
     legacy = "single" if summary["workflow"] == "baseline" else "multi"
     return MODE_NAMES[summary.get("agent_mode", legacy)]
+
+
+def preview(config: Config) -> str:
+    """Describe how the selected mode uses a budget, without invoking an adapter."""
+    limits = config.limits
+    count = config.generation.initial_count
+    if config.agent_mode == "single":
+        cap = min(limits.max_agent_invocations, limits.max_retries + 1)
+        return (f"assess 综合审查，ideate 一次生成 {count} 个候选。"
+                f"每个工作流 1 个任务，含重试最多调用 {cap} 次。")
+    return (f"assess 分 {len(FOCUS)} 个视角审查，ideate 用 {config.generation.workers} 路生成 "
+            f"{count} 个初始候选，最多比较 {config.ranking.max_matches} 场、演化 "
+            f"{config.evolution.max_rounds} 轮。每次运行含重试最多调用 "
+            f"{limits.max_agent_invocations} 次。")
 
 
 def show(path: Path, summary: dict) -> int:
@@ -124,8 +139,8 @@ def main(argv: list[str] | None = None) -> int:
             config = config.with_mode(args.mode)
         if args.command == "check":
             print(f"{inputs.question.project_id} · {MODE_NAMES[config.agent_mode]} · "
-                  f"{len(inputs.evidence)} 条证据 · 初始候选 {config.generation.initial_count} 个 · "
-                  f"最多调用 {config.limits.max_agent_invocations} 次")
+                  f"{len(inputs.evidence)} 条证据")
+            print(preview(config))
             return 0
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
                        backend=args.backend, created_at=now())

@@ -34,7 +34,10 @@ class CommandTests(unittest.TestCase):
             config = root / "config.json"
             original = '{"agent_mode":"single"}'
             config.write_text(original, encoding="utf-8")
-            self.assertIn("单智能体", cli("check", *inputs, "--config", config))
+            preview = cli("check", *inputs, "--config", config)
+            self.assertIn("单智能体", preview)
+            self.assertIn("含重试最多调用 2 次", preview)
+            self.assertIn("3 个视角", default)
             self.assertIn("多智能体", cli("check", *inputs, "--config", config, "--agent-mode", "multi"))
             cli("check", *inputs, "--mode", "unknown", expected=2)
             cli("check", *inputs, "--project", "../outside", expected=2)
