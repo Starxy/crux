@@ -1,0 +1,13 @@
+{
+  "profile": "review-transfer-pilot",
+  "generation": {"workers": 2, "ideas_per_worker": 2},
+  "evolution": {"max_rounds": 1, "survivors": 1, "children_per_survivor": 1},
+  "ranking": {"max_matches": 4, "seed": 42},
+  "limits": {
+    "max_concurrent_agents": 2,
+    "max_agent_invocations": 12,
+    "per_task_timeout_seconds": 180,
+    "max_wall_clock_seconds": 1800,
+    "max_retries": 0
+  }
+}

@@ -8,6 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from .adapters.fake import FakeAdapter
+from .adapters.codex import CodexAdapter
 from .config import Config
 from .files import load_inputs, read_json
 from .storage import RunSpec, now, verify
@@ -21,7 +22,8 @@ def positive(value: str) -> int:
 
 
 def execution_options(cmd: argparse.ArgumentParser) -> None:
-    cmd.add_argument("--backend", choices=["fake"], default="fake")
+    cmd.add_argument("--backend", choices=["fake", "codex"], default="fake",
+                     help="默认 fake。显式指定 codex 将发送输入并消耗账号额度")
     cmd.add_argument("--pause-after", type=positive, help="本次新增调用 N 次后在下一次领取前暂停")
 
 
@@ -71,7 +73,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"校验通过 · {result['status']} · {args.run}")
             return 0
         if args.command == "resume":
-            return show(*asyncio.run(resume(args.run, FakeAdapter(), args.pause_after)))
+            adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
+            return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if args.command == "check":
@@ -80,7 +83,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
                        backend=args.backend, created_at=now())
-        return show(*asyncio.run(start(args.workspace, spec, FakeAdapter(), args.pause_after)))
+        adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
+        return show(*asyncio.run(start(args.workspace, spec, adapter, args.pause_after)))
     except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:
         print(f"crux: {exc}", file=sys.stderr)
         return 2

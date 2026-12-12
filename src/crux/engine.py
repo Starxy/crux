@@ -137,6 +137,14 @@ class Engine:
                 result = Response(exit_code=None, error="cancelled")
                 cancelled = True
 
+            workdir = self.run.path / prefix
+            if (workdir / "prompt.txt").exists():
+                self.run.save(f"{prefix}/prompt.txt", (workdir / "prompt.txt").read_bytes())
+            for stream in ("stdout", "stderr"):
+                partial = workdir / f"partial.{stream}"
+                if partial.is_file():
+                    setattr(result, stream, partial.read_bytes())
+                    partial.unlink()
             error = result.error
             if result.exit_code != 0:
                 error = error or f"exit {result.exit_code}"
