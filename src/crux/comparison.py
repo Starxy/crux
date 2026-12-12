@@ -1,45 +1,23 @@
 """Compare observables only. Never infer research quality from schema validity."""
 
-from collections import Counter
-from datetime import datetime
 from pathlib import Path
 
 from .config import AgentMode
+from .diagnostics import history
 from .files import digest, encode, parse_json
 from .ranking import neighbors, replay
 from .storage import RunSpec, verify
 
 
 def accounting(path: Path, summary: dict) -> tuple[list[dict], int, float]:
-    """Walk verified parents. Count each started attempt only in its original run."""
-    visited = set()
-    attempts = []
-    started = 0
-    elapsed = 0.0
-    while True:
-        if path in visited:
-            raise ValueError("cyclic run history")
-        visited.add(path)
-        events = [parse_json(line) for line in (path / "events.jsonl").read_text("utf-8").splitlines()]
-        elapsed += (datetime.fromisoformat(events[-1]["time"])
-                    - datetime.fromisoformat(events[0]["time"])).total_seconds()
-        manifest = parse_json((path / "manifest.json").read_text("utf-8"))
-        for event in events:
-            if event["event"] != "started":
-                continue
-            started += 1
-            name = f"tasks/{event['task']}/{event['attempt']}/result.json"
-            if name in manifest:
-                attempts.append(parse_json((path / name).read_text("utf-8")))
-        parent = summary.get("parent")
-        if not parent:
-            return attempts, started, round(elapsed, 2)
-        if not parent["run_id"].isalnum():
-            raise ValueError("invalid parent run ID")
-        path = path.parent / parent["run_id"]
-        summary = verify(path)
-        if digest((path / "manifest.json").read_bytes()) != parent["manifest_sha256"]:
-            raise ValueError("parent manifest changed")
+    """Retain the original return order, newest run first, for callers of accounting."""
+    trace = history(path, summary)
+    by_run = {run["run_id"]: [] for run in trace.runs}
+    for attempt in trace.attempts:
+        if attempt.result is not None:
+            by_run[attempt.run_id].append(attempt.result)
+    results = [result for batch in reversed(by_run.values()) for result in batch]
+    return results, len(trace.attempts), trace.metrics()["wall_seconds"]
 
 
 def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
@@ -54,20 +32,11 @@ def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
         eligible = [d["target_id"] for d in result["decisions"] if d["outcome"] == "eligible"]
         if result["ranking"] != replay(eligible, result["matches"], spec.config.ranking):
             raise ValueError("ranking does not match saved decisions")
-    attempts, started, elapsed = accounting(path, result)
-    usage = Counter()
-    for task in attempts:
-        usage.update(task["usage"])
     metrics = {
+        **history(path, result).metrics(),
         "run_id": path.name, "project_id": spec.inputs.question.project_id,
         "agent_mode": expected, "workflow": spec.workflow, "reviews": len(result["reviews"]),
-        "calls": started, "wall_seconds": elapsed, "final_run_slots": result["calls"],
-        "missing_results": started - len(attempts),
-        "parent": result.get("parent"),
-        "failed_attempts": sum(t["state"] != "succeeded" for t in attempts),
-        "usage": dict(usage), "usage_reports": sum(bool(t["usage"]) for t in attempts),
-        "models_reported": sorted({t["model"] for t in attempts if t["model"]}),
-        "cli_versions": sorted({t["cli_version"] for t in attempts}),
+        "final_run_slots": result["calls"], "parent": result.get("parent"),
     }
     if spec.workflow == "assess":
         metrics.update({

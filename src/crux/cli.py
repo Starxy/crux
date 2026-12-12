@@ -12,6 +12,7 @@ from .adapters.codex import CodexAdapter
 from .adapters.fake import FakeAdapter
 from .comparison import compare
 from .config import MODE_NAMES, Config
+from .diagnostics import diagnose
 from .files import load_inputs, read_json
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
@@ -77,6 +78,8 @@ def parser() -> argparse.ArgumentParser:
     comparison.add_argument("multi", type=Path, help="同题、同预算的多智能体运行目录")
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
+    diagnostic = commands.add_parser("diagnose", help="离线核验运行和前序重试，输出耗时、失败阶段与用量 JSON")
+    diagnostic.add_argument("run", type=Path)
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
     resume_cmd.add_argument("run", type=Path)
     execution_options(resume_cmd)
@@ -122,6 +125,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "compare":
             print(json.dumps(compare(args.single, args.multi), ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "diagnose":
+            print(json.dumps(diagnose(args.run), ensure_ascii=False, indent=2))
             return 0
         if args.command == "verify":
             result = verify(args.run)

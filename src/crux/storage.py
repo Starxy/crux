@@ -71,6 +71,8 @@ def verify(path: Path) -> dict:
         if ledger.manifest_hash != digest(manifest):
             raise ValueError("manifest does not match the ledger")
         hashes = parse_json(manifest.decode())
+        if not {"run.json", "summary.json", "events.jsonl", "report.md"} <= hashes.keys():
+            raise ValueError("incomplete run manifest")
         if not ledger.artifacts.items() <= hashes.items():
             raise ValueError("missing ledger entries in manifest")
         verify_files(path, hashes)

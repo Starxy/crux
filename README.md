@@ -53,6 +53,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `ideate` | 默认多智能体，2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
 | `compare` | 检查两组的研究输入、模式以外的配置和后端是否一致，按需重放排序，汇总消耗与可核查指标 |
+| `diagnose` | 离线核对每次尝试的耗时、失败阶段、用量和前序运行的复用情况 |
 | `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 
@@ -72,6 +73,21 @@ uv run --no-sync crux resume $run
 - `--pause-after N` 在本次新增 N 次调用后停止领取。Ctrl+C 取消运行。进程异常退出后，原运行租约最长约 30 秒。恢复沿用原预算和截止时间，核验并复用成功产物。结果不明的在线任务会阻塞，需先核对，不自动重发。
 - `retry <运行目录>` 仅用于已失败的运行。它新建目录，复用完整成功任务并计入上限，保留旧记录。显式加 `--skip-failed-matches` 可跳过已失败的成对比较，报告标记排名不完整。跳过的比较不计胜负，审查不可跳过。重试会新增成本，必须另行核算整个任务的剩余额度。
 - 返回码 0 表示运行完成或按要求暂停，1 表示失败、受阻或预算不足，2 表示输入或校验错误，130 表示取消。运行完成时仍可能有研究候选被拒绝或要求修订。
+
+### 离线排查超时和重试
+
+把 `$run` 设为一次运行的报告目录。即使运行暂停或失败，也可以查看已保存的记录。诊断会先核对本次和前序运行的文件哈希，缺少前序目录或检测到修改就停止。它不会恢复运行或调用模型。
+
+```powershell
+$diagnosis = uv run --no-sync crux diagnose $run | ConvertFrom-Json
+$diagnosis.runs | Format-Table run_id, status, calls, inherited_slots, reused_tasks
+$diagnosis.attempts | Format-Table task, attempt, state, duration_seconds, failure_stage, last_cli_event
+$diagnosis.attempts[-1].timings
+```
+
+- `calls` 只计实际启动的尝试。运行内的 `slots` 包括继承的预算占用，`reused_tasks` 列出恢复或重试时读过的成功结果。总耗时 `wall_seconds` 包含每次运行内的暂停，不含两次运行之间的间隔。多份诊断有共同前序时，不能直接相加。
+- `missing_results` 和 `missing_usage` 分别表示未保存最终记录和未报告用量的次数。缺失值保留为 `null`。旧记录没有分段计时，仍可查已记录的总时长和最后一条可解析的 CLI 事件。
+- 例如 `error=timeout`、`failure_stage=after_cli_event`、`last_cli_event=turn.started` 表示收到回合开始事件后超时。它不能定位服务端原因。`cleanup_seconds` 是中断到本地进程结束的时间。诊断命令成功只表示记录可读，原运行状态见 `status`。
 
 ### 选择在线后端
 
