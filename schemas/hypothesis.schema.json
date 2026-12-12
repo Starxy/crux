@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "id": {"type":"string"},
+    "question_id": {"type":"string"},
+    "parent_ids": {"type":"array","items":{"type":"string"}},
+    "statement": {"type":"string"},
+    "mechanism": {"type":"string"},
+    "assumptions": {"type":"array","items":{"type":"string"}},
+    "supporting_evidence": {"type":"array","items":{"type":"string"}},
+    "contradicting_evidence": {"type":"array","items":{"type":"string"}},
+    "testable_predictions": {"type":"array","items":{"type":"string"}},
+    "falsification_conditions": {"type":"array","items":{"type":"string"}},
+    "status": {"type":"string","enum":["proposed","reviewing","eligible","prioritized","planned","experimenting","supported","refuted","inconclusive","blocked","rejected"]}
+  },
+  "required":["id","question_id","parent_ids","statement","mechanism","assumptions","supporting_evidence","contradicting_evidence","testable_predictions","falsification_conditions","status"],
+  "additionalProperties":false
+}

@@ -1,0 +1,11 @@
+{
+  "id": "T001",
+  "type": "review_hypothesis",
+  "inputs": ["H001"],
+  "dependencies": [],
+  "output_schema": "schemas/review.schema.json",
+  "deadline_seconds": 900,
+  "idempotency_key": "pilot:T001:v1",
+  "attempts": 0,
+  "state": "pending"
+}

@@ -1,0 +1,13 @@
+{
+  "type":"object",
+  "properties":{
+    "candidate_a":{"type":"string"},
+    "candidate_b":{"type":"string"},
+    "winner":{"type":"string","enum":["a","b","tie","abstain"]},
+    "rationale":{"type":"string"},
+    "evidence_ids":{"type":"array","items":{"type":"string"}},
+    "uncertainty":{"type":"array","items":{"type":"string"}}
+  },
+  "required":["candidate_a","candidate_b","winner","rationale","evidence_ids","uncertainty"],
+  "additionalProperties":false
+}

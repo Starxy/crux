@@ -1,0 +1,16 @@
+{
+  "type":"object",
+  "properties":{
+    "target_id":{"type":"string"},
+    "verdict":{"type":"string","enum":["eligible","revise","reject","blocked"]},
+    "strengths":{"type":"array","items":{"type":"string"}},
+    "weaknesses":{"type":"array","items":{"type":"string"}},
+    "supporting_evidence":{"type":"array","items":{"type":"string"}},
+    "contradicting_evidence":{"type":"array","items":{"type":"string"}},
+    "nearest_work":{"type":"array","items":{"type":"string"}},
+    "uncertainty":{"type":"array","items":{"type":"string"}},
+    "next_actions":{"type":"array","items":{"type":"string"}}
+  },
+  "required":["target_id","verdict","strengths","weaknesses","supporting_evidence","contradicting_evidence","nearest_work","uncertainty","next_actions"],
+  "additionalProperties":false
+}
