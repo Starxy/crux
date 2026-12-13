@@ -13,7 +13,7 @@ from .sources import PROVIDERS
 
 
 class Packet(Record):
-    version: Literal[1] = 1
+    version: Literal[1, 2] = 2
     search: search.Search
     collection: Collection | None = None
     checks: list[audit.Check] | None = None
@@ -29,7 +29,14 @@ def render(packet: Packet):
     summary = {k: v for k, v in report.items() if k not in ("queries", "timestamp")}
     if packet.collection is not None:
         texts = extract(works, packet.collection)
-        files["documents.json"] = encode(texts)
+        if packet.version == 1:
+            # Original packets predate HTML region labels. Still apply current audit restrictions.
+            legacy = {k: dict(doc, passages={pid: {"locator": row["locator"], "text": row["text"]}
+                                            for pid, row in doc["passages"].items()})
+                      for k, doc in texts.items()}
+            files["documents.json"] = encode(legacy)
+        else:
+            files["documents.json"] = encode(texts)
         files["screen.json"] = encode([c.model_dump() for c in packet.collection.choices])
         summary.update(included=len(texts), full_texts=sum(t["access"] == "body" for t in texts.values()),
                        unavailable={k: t["error"] for k, t in texts.items() if t["error"]})
@@ -116,7 +123,7 @@ def command(args):
         matches = [{"work": key, "access": doc["access"], "passage": pid, **block}
                    for key, doc in texts.items() if not args.work or args.work == key
                    for pid, block in doc["passages"].items()
-                   if args.term.casefold() in block["text"].casefold()]
+                   if block.get("access") != "metadata" and args.term.casefold() in block["text"].casefold()]
         print(json.dumps({"count": len(matches), "matches": matches[:args.limit]}, ensure_ascii=False))
         return 0
     if args.out.exists() or args.out.is_symlink():
@@ -153,6 +160,7 @@ def command(args):
         works, _ = search.index(packet.search)
         choices = forms.read_rows(args.screen, sha, "choices")
         packet.collection = collect(works, choices, args.documents, args.online)
+    packet.version = 2
     files, summary = render(packet)
     sha = publish(args.out, files)
     print(json.dumps(dict(summary, sha256=sha), ensure_ascii=False))

@@ -135,6 +135,8 @@ def collect(works: list[Work], rows: list[dict], root: Path | None, online: bool
 
 class Article(HTMLParser):
     """Capture one block at a time, separating adjacent table cells."""
+    containers = {"article", "section", "div", "aside", "nav", "footer", "header", "form", "dialog"}
+
     def __init__(self):
         super().__init__()
         self.rows, self.parts = [], []
@@ -142,10 +144,26 @@ class Article(HTMLParser):
         self.heading = "article"
         self.title = ""
         self.identifiers = []
+        self.frames, self.regions = [], []
+        self.region = self.block_region = "outside"
+        self.has_article = False
 
     def handle_starttag(self, tag, attrs):
         if self.skip:
             return
+        if tag in self.containers:
+            self.frames.append((tag, self.region))
+            props = dict(attrs)
+            classes = (props.get("class") or "").split()
+            if tag == "article":
+                self.has_article = True
+                self.region = "body"
+            elif (tag in {"aside", "nav", "footer", "header", "form", "dialog"}
+                  or "hidden" in props or "ltx_bibliography" in classes):
+                self.region = "metadata"
+            elif ("ltx_abstract" in classes or "abstract" in classes
+                  or (props.get("id") or "").lower().startswith("abstract")):
+                self.region = "abstract"
         # Only the page's own identity hints, never ordinary citation links.
         if tag in {"a", "link", "meta"}:
             props = dict(attrs)
@@ -161,6 +179,7 @@ class Article(HTMLParser):
         elif tag in {"title", "tr", "h1", "h2", "h3", "h4", "h5", "p", "figcaption", "caption"}:
             if not self.block:
                 self.block = tag
+                self.block_region = "metadata" if "hidden" in dict(attrs) else self.region
         elif tag in {"td", "th", "br"} and self.block:
             self.parts.append(" ")
 
@@ -172,6 +191,8 @@ class Article(HTMLParser):
         if self.skip:
             if self.skip == tag:
                 self.skip = ""
+        elif self.frames and self.frames[-1][0] == tag:
+            _, self.region = self.frames.pop()
         elif tag == self.block:
             text = words("".join(self.parts))
             if tag == "title":
@@ -180,7 +201,17 @@ class Article(HTMLParser):
                 self.heading = text[:160]
             elif text:
                 self.rows.append((self.heading + " · " + tag, text))
+                region = self.block_region
+                if self.heading.casefold() in {"abstract", "摘要"}:
+                    region = "abstract"
+                if self.heading.casefold() in {"references", "bibliography", "参考文献"}:
+                    region = "metadata"
+                self.regions.append(region)
             self.block, self.parts = "", []
+
+    def levels(self):
+        outside = "metadata" if self.has_article else "body"
+        return [outside if r == "outside" else r for r in self.regions]
 
 
 def jats(raw: str, paper: Paper):
@@ -249,7 +280,7 @@ def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
     elif doc.origin != origin or doc.kind not in {kind, "unavailable"}:
         raise ValueError("wrong remote document")
     error, raw = doc.error, doc.raw or ""
-    rows = []
+    rows, levels = [], []
     if doc.kind != "unavailable" and not error:
         try:
             if doc.kind == "arxiv_html":
@@ -258,6 +289,7 @@ def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
                 article.close()
                 check_arxiv(paper, article.identifiers)
                 title, rows = article.title, article.rows
+                levels = article.levels()
             elif doc.kind == "pmc_xml":
                 title, rows = jats(raw, paper)
             else:
@@ -267,6 +299,8 @@ def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
             title_key = compact(paper.title)
             if not title_key or title_key not in compact(title):
                 error = "title_mismatch"
+            elif levels and "body" not in levels:
+                error = "no_readable_body"
             else:
                 text = compact(" ".join(body for _, body in rows))
                 if choice.file:
@@ -282,13 +316,16 @@ def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
         raise ValueError("missing document access status")
     if error:
         rows = [("abstract", paper.abstract)] if paper.abstract else []
+        levels = []
     items = {}
-    for location, body in rows:
+    for number, (location, body) in enumerate(rows):
         for start in range(0, len(body), 3000):
             text = words(body[start:start+3000])
             if text:
                 key = f"P{len(items)+1:04d}"
                 items[key] = {"locator": location, "text": text}
+                if levels and levels[number] != "body":
+                    items[key]["access"] = levels[number]
     return {"source": paper.url(), "origin": doc.origin, "accessed_at": doc.accessed_at,
             "file_sha256": doc.file_sha256, "content_sha256": digest(raw.encode()) if raw else None,
             "access": "body" if not error else "abstract" if items else "metadata",

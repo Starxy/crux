@@ -68,13 +68,17 @@ def evaluate(checks: list[Check], collection: Collection, works: list[Work], doc
             raise ValueError("claim check was for another document")
         if c.checked_at < doc["accessed_at"] and not c.source_sha256:
             raise ValueError("older checks require the original document digest")
-        locations = []
+        locations, access = [], doc["access"]
         for anchor in c.anchors:
             block = doc["passages"].get(anchor.passage)
             if not block or words(anchor.excerpt) not in block["text"]:
                 raise ValueError(f"{c.id}: excerpt absent at {anchor.passage}")
+            if block.get("access") == "metadata":
+                raise ValueError(f"{c.id}: navigation and reference listings are not article passages")
+            if block.get("access") == "abstract":
+                access = "abstract"
             locations.append(f'{anchor.passage} ({block["locator"]})')
-        anchored = bool(locations) and doc["access"] == "body"
+        anchored = bool(locations) and access == "body"
         notices = sorted({n for hit in work.hits for n in hit.paper.notices})
         if c.relation in {"support", "contradict"} and (not anchored or notices):
             raise ValueError(f"{c.id}: inspect the body and resolve publication notices first")
@@ -92,7 +96,7 @@ def evaluate(checks: list[Check], collection: Collection, works: list[Work], doc
             **c.model_dump(), "source": doc["source"], "hit": choice.hit, "title": paper.title,
             "origin": doc["origin"], "screen_reason": choice.reason, "study": choice.study or work.id,
             "related": work.related, "notices": notices, "content_sha256": doc["content_sha256"],
-            "file_sha256": doc["file_sha256"], "access": doc["access"], "access_error": doc["error"],
+            "file_sha256": doc["file_sha256"], "access": access, "access_error": doc["error"],
             "locator": record.locator, "verification_status": status,
             "queries": [queries[key] for key in dict.fromkeys(hit.query for hit in work.hits)],
         }

@@ -204,6 +204,52 @@ class EvidenceTests(TestCase):
             result = parse_json(self.collect("--online", expected=1))
         self.assertEqual(result["unavailable"], {"S001": "wrong_arxiv", "S002": "wrong_doi"})
 
+    def test_html_abstract_navigation_and_references_do_not_support_body_claims(self):
+        page = """<html><title>Fixture A</title><body>
+        <p>Page widget.</p><article><div class="ltx_abstract"><p>Short summary</p></div>
+        <h2>Results</h2><p>One strong result.</p>
+        <section class="ltx_bibliography"><p>Related citation.</p></section></article></body></html>"""
+        with patch.object(documents, "fetch", side_effect=[page, XML]):
+            self.collect("--online")
+        blocks = read_json(self.collection/"documents.json")["S001"]["passages"]
+        self.assertEqual([row.get("access", "body") for row in blocks.values()],
+                         ["metadata", "abstract", "body", "metadata"])
+        self.assertEqual(parse_json(invoke("literature", "find", self.collection, "widget"))["count"], 0)
+        match = parse_json(invoke("literature", "find", self.collection, "Short summary"))["matches"][0]
+        self.assertEqual(match["access"], "abstract")
+        abstract = {"passage":"P0002", "excerpt":"Short summary"}
+        body = {"passage":"P0003", "excerpt":"One strong"}
+        for anchors in [[dict(passage="P0001", excerpt="widget")], [abstract], [abstract, body],
+                        [dict(passage="P0004", excerpt="citation")]]:
+            self.check_rows([check(anchors=anchors)], expected=2)
+        self.check_rows([check(anchors=[body]),
+                         check(id="E03", relation="context", anchors=[abstract])])
+        result = read_json(self.audit/"audit.json")["trace"]
+        self.assertEqual(result["E01"]["verification_status"], "fulltext_checked")
+        self.assertEqual(result["E03"]["access"], "abstract")
+        self.assertNotEqual(result["E03"]["verification_status"], "fulltext_checked")
+
+    def test_abstract_only_html_falls_back_and_v1_packets_replay(self):
+        from crux.bundles import publish
+        from crux.literature.cli import render
+
+        page = """<title>Fixture A</title><article><h2>Abstract</h2><p>Only an abstract</p></article>"""
+        with patch.object(documents, "fetch", side_effect=[page, XML]):
+            result = parse_json(self.collect("--online", expected=1))
+        self.assertEqual(result["unavailable"], {"S001": "no_readable_body"})
+        packet = read(self.collection)[0]
+        self.assertEqual(packet.version, 2)
+        packet.version = 1
+        packet.collection.documents["S001"].raw = page.replace("</article>", "<h2>Body</h2><p>Text.</p></article>")
+        legacy = self.root / "legacy"
+        publish(legacy, render(packet)[0])
+        self.assertEqual(read(legacy)[0].version, 1)
+        self.assertNotIn("access", read_json(legacy / "documents.json")["S001"]["passages"]["P0001"])
+        self.collection = legacy
+        self.check_rows([check(anchors=[dict(passage="P0001", excerpt="Only an abstract")])], expected=2)
+        self.check_rows([check(anchors=[dict(passage="P0002", excerpt="Text.")])])
+        self.assertEqual(read(self.audit)[0].version, 2)
+
     def test_recompute_even_if_manifest_rewritten(self):
         self.remote()
         self.check_rows([check()])
