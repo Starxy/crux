@@ -1,0 +1,18 @@
+[
+  {
+    "work": "S001",
+    "hit": "R001",
+    "decision": "include",
+    "file": "ScientistTwo-arXiv-2609.19644v1.pdf",
+    "reason": "核对表 5 中的评分和回应阶段的修改内容。",
+    "study": "ScientistTwo-v1"
+  },
+  {
+    "work": "S002",
+    "hit": "R002",
+    "decision": "include",
+    "file": "Co-Scientist-Nature-2026.pdf",
+    "reason": "区分内部相对评价和独立专家评价。",
+    "study": "Co-Scientist"
+  }
+]

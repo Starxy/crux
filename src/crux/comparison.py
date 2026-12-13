@@ -74,6 +74,7 @@ def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
     exclude = {"question": {"project_id"}}
     data = a.inputs.model_dump(exclude=exclude)
     if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend or a.skills != b.skills
+            or a.literature != b.literature
             or a.config.with_mode("multi") != b.config.with_mode("multi")):
         raise ValueError("comparison requires identical inputs, configuration and backend")
     return data

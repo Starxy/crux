@@ -43,6 +43,7 @@ class RunSpec(Record):
     created_at: str
     budget: Budget | None = None
     skills: dict[str, str] | None = None
+    literature: dict | None = None
 
     @model_validator(mode="after")
     def baseline_is_single(self) -> Self:
@@ -114,6 +115,8 @@ class Run:
             if spec.budget:
                 run.ledger.bind(root, spec.budget)
             run.record("run.json", spec.model_dump(exclude_none=True))
+            if spec.literature is not None:
+                run.record("literature.json", spec.literature)
             for name in spec.skills or {}:
                 run.save(f"skills/{name}/SKILL.md", read_skill(name)[1].encode())
             run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())

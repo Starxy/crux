@@ -15,7 +15,8 @@ from .budget import budget_status, create_budget, load_budget
 from .comparison import compare
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
-from .files import load_inputs, read_json
+from .files import read_json
+from .literature.inputs import research_inputs
 from .labeling import label_pairs
 from .literature import cli as literature
 from . import skill_cli
@@ -130,7 +131,8 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("goal", type=Path, help="UTF-8 研究目标")
         cmd.add_argument("--project", default="pilot")
         cmd.add_argument("--context", type=Path, help="附加约束或方案正文")
-        cmd.add_argument("--evidence", type=Path, help="证据 JSON 数组")
+        cmd.add_argument("--evidence", type=Path, help="证据 JSON 数组或 literature audit 目录")
+        cmd.add_argument("--evidence-sha256", help="核对文献核查目录的独立清单哈希")
         cmd.add_argument("--skills", action="store_true", help="使用本包的科研方法，记录版本和原文")
         cmd.add_argument("--config", type=Path, help="工作流配置 JSON")
         if name != "baseline":
@@ -199,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
                                                skip_failed_matches=args.skip_failed_matches,
                                                budget=args.budget)))
             return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
-        inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
+        inputs, literature_audit = research_inputs(args.goal, args.project, args.evidence, args.context,
+                                                  args.evidence_sha256)
         skills = versions() if args.skills else None
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if getattr(args, "mode", None):
@@ -208,12 +211,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{inputs.question.project_id} · {MODE_NAMES[config.agent_mode]} · "
                   f"{len(inputs.evidence)} 条证据")
             print(preview(config))
+            if literature_audit:
+                print("文献核查", literature_audit["manifest_sha256"], literature_audit["metrics"])
             if skills:
                 print("科研方法包", json.dumps(skills, ensure_ascii=False))
             return 0
         budget = load_budget(args.workspace, args.budget, args.backend) if args.budget is not None else None
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
-                       backend=args.backend, created_at=now(), budget=budget, skills=skills)
+                       backend=args.backend, created_at=now(), budget=budget, skills=skills,
+                       literature=literature_audit)
         adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
         return show(*asyncio.run(start(args.workspace, spec, adapter, args.pause_after)))
     except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:

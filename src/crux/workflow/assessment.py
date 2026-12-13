@@ -45,7 +45,7 @@ def review_job(inputs: Inputs, task_id: str, role: str, targets: dict, deps: tup
     return Job(guided(request, skills), ReviewBatch, check, deps)
 
 
-def verdict_for(inputs: Inputs, reviews: list[dict]) -> tuple[str, list[str]]:
+def verdict_for(inputs: Inputs, reviews: list[dict], literature: dict | None = None) -> tuple[str, list[str]]:
     outcomes = {review["verdict"] for review in reviews}
     outcome = next(v for v in ("reject", "blocked", "revise", "eligible") if v in outcomes)
     reasons = [f"{item['role']}={item['verdict']}" for item in reviews]
@@ -53,17 +53,24 @@ def verdict_for(inputs: Inputs, reviews: list[dict]) -> tuple[str, list[str]]:
         item.id for item in inputs.evidence
         if item.verification_status in ("fulltext_checked", "claim_verified")
     }
+    if literature is not None:
+        conflicted = {eid for p in literature["propositions"].values() if p["outcome"] == "conflict"
+                      for eid in p["evidence_ids"]}
+        checked -= conflicted
+        checked &= {e.id for e in inputs.evidence if e.polarity in {"support", "contradict"}}
     if outcome == "eligible" and not any(
         checked.intersection(review["supporting_evidence"] + review["contradicting_evidence"])
         for review in reviews
     ):
         outcome = "blocked"
         reasons.append("缺少审查引用的已核对正文或主张的证据")
+        if literature:
+            reasons.append("冲突、背景和未知条目不能单独满足核查条件")
     return outcome, reasons
 
 
 def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
-    outcome, reasons = verdict_for(engine.run.spec.inputs, reviews)
+    outcome, reasons = verdict_for(engine.run.spec.inputs, reviews, engine.run.spec.literature)
     return Decision(
         id=f"D-{target}", target_id=target, inputs=[r["id"] for r in reviews],
         outcome=outcome, rationale="，".join(reasons), actor="crux",

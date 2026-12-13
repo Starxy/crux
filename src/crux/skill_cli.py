@@ -4,7 +4,8 @@ import argparse
 import json
 from pathlib import Path
 
-from .files import digest, encode, load_inputs, read_json
+from .files import digest, encode, read_json
+from .literature.inputs import research_inputs
 from .methods import NAMES, export, read_skill, versions
 from .workflow.assessment import FOCUS, review_job, verdict_for
 
@@ -23,6 +24,7 @@ def register(commands) -> None:
     review.add_argument("--project", default="pilot")
     review.add_argument("--context", type=Path)
     review.add_argument("--evidence", type=Path)
+    review.add_argument("--evidence-sha256")
     review.add_argument("--role", choices=("solo", *FOCUS), default="solo")
     review.add_argument("--response", type=Path, help="读取独立审查 JSON 并核对引用和目标")
 
@@ -38,7 +40,8 @@ def command(args: argparse.Namespace) -> None:
     if args.action == "list":
         result = [read_skill(name)[0] for name in NAMES]
     else:
-        inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
+        inputs, audit = research_inputs(args.goal, args.project, args.evidence, args.context,
+                                        args.evidence_sha256)
         targets = {inputs.question.id: inputs.question.model_dump()}
         job = review_job(inputs, f"assess-{args.role}", args.role, targets, (), versions())
         result = {"skill": read_skill("crux-review")[0], "task_sha256": job.key(),
@@ -47,7 +50,7 @@ def command(args: argparse.Namespace) -> None:
             answer = job.output.model_validate(read_json(args.response))
             job.check(answer)
             reviews = answer.model_dump()["reviews"]
-            outcome, reasons = verdict_for(inputs, [dict(r, role=args.role) for r in reviews])
+            outcome, reasons = verdict_for(inputs, [dict(r, role=args.role) for r in reviews], audit)
             result.update(outcome=outcome, reasons=reasons, reviews=reviews)
         else:
             result.update(request=job.request.model_dump(), schema=job.output.model_json_schema())

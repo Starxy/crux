@@ -5,15 +5,19 @@ from pathlib import Path
 from typing import Literal
 
 from ..bundles import load, publish, snapshot
-from ..files import encode
+from ..files import encode, read_json
 from ..models import Record
 from . import search
+from . import audit
+from .documents import Collection, collect, extract
 from .sources import PROVIDERS
 
 
 class Packet(Record):
     version: Literal[1] = 1
     search: search.Search
+    collection: Collection | None = None
+    checks: list[audit.Check] | None = None
 
 
 def render(packet: Packet):
@@ -21,6 +25,19 @@ def render(packet: Packet):
     files = {"snapshot.json": encode(packet.model_dump(exclude_none=True))}
     files.update(search.output(packet.search, works, report))
     summary = {k: v for k, v in report.items() if k not in ("queries", "timestamp")}
+    if packet.collection is not None:
+        texts = extract(works, packet.collection)
+        files["documents.json"] = encode(texts)
+        files["screen.json"] = encode([c.model_dump() for c in packet.collection.choices])
+        summary.update(included=len(texts), full_texts=sum(t["access"] == "body" for t in texts.values()),
+                       unavailable={k: t["error"] for k, t in texts.items() if t["error"]})
+        if packet.checks is not None:
+            records, result = audit.evaluate(packet.checks, packet.collection, works, texts, report)
+            summary.update(result["metrics"])
+            files.update({"evidence.json": encode(records), "audit.json": encode(result),
+                          "report.md": audit.report(result)})
+    elif packet.checks is not None:
+        raise ValueError("audit requires screened sources")
     return files, summary
 
 
@@ -49,6 +66,23 @@ def register(commands):
     verify = actions.add_parser("verify", help="本地重放并核对全部派生产物")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--sha256", help="独立保留的清单哈希")
+    for action, title in [("collect", "筛选并定位原文"), ("find", "离线查找原文片段"),
+                          ("audit", "核对逐条主张、原文定位与反证，导出摘记")]:
+        step = actions.add_parser(action, help=title)
+        step.add_argument("directory", type=Path)
+        step.add_argument("--sha256", help="核对上一步清单哈希")
+        if action == "collect":
+            step.add_argument("screen", type=Path, help="已填写的筛选记录 JSON")
+            step.add_argument("out", type=Path, help="新目录")
+            step.add_argument("--documents", type=Path, help="允许读取筛选表引用的本地文本或 PDF 的根目录")
+            step.add_argument("--online", action="store_true", help="按 arXiv 或 PMC 标识请求公开正文")
+        elif action == "audit":
+            step.add_argument("checks", type=Path, help="逐项核查记录 JSON 数组")
+            step.add_argument("out", type=Path, help="新目录")
+        else:
+            step.add_argument("term")
+            step.add_argument("--work", help="限定来源编号")
+            step.add_argument("--limit", type=int, default=10, choices=range(1, 51), metavar="1..50")
 
 
 def command(args):
@@ -56,10 +90,40 @@ def command(args):
         _, summary, sha = read(args.directory, args.sha256)
         print(json.dumps(dict(summary, verified=True, sha256=sha), ensure_ascii=False))
         return 0
+    if args.action == "find":
+        packet, _, _ = read(args.directory, args.sha256)
+        if packet.collection is None:
+            raise ValueError("collect documents before searching passages")
+        works, _ = search.index(packet.search)
+        texts = extract(works, packet.collection)
+        if args.work and args.work not in texts:
+            raise ValueError("unknown work")
+        matches = [{"work": key, "access": doc["access"], "passage": pid, **block}
+                   for key, doc in texts.items() if not args.work or args.work == key
+                   for pid, block in doc["passages"].items()
+                   if args.term.casefold() in block["text"].casefold()]
+        print(json.dumps({"count": len(matches), "matches": matches[:args.limit]}, ensure_ascii=False))
+        return 0
     if args.out.exists() or args.out.is_symlink():
         raise ValueError("choose a new output directory")
-    result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog, args.expect)
-    files, summary = render(Packet(search=result))
+    if args.action == "search":
+        result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog, args.expect)
+        packet = Packet(search=result)
+    elif args.action == "audit":
+        packet, _, _ = read(args.directory, args.sha256)
+        if packet.collection is None or packet.checks is not None:
+            raise ValueError("audit from a collection snapshot")
+        data = read_json(args.checks)
+        if not isinstance(data, list):
+            raise ValueError("checks must be an array")
+        packet.checks = [audit.Check.model_validate(c) for c in data]
+    else:
+        packet, _, _ = read(args.directory, args.sha256)
+        if packet.collection is not None:
+            raise ValueError("collect from a search snapshot")
+        works, _ = search.index(packet.search)
+        packet.collection = collect(works, args.screen, args.documents, args.online)
+    files, summary = render(packet)
     sha = publish(args.out, files)
     print(json.dumps(dict(summary, sha256=sha), ensure_ascii=False))
-    return 1 if summary["status"] in ("partial", "failed") else 0
+    return 1 if summary["status"] in ("partial", "failed") or summary.get("unavailable") else 0

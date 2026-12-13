@@ -143,11 +143,19 @@ def render(run: Run, summary: dict) -> str:
             f"- 下一步　{items(entry['next_actions'])}", "",
         ]
     lines += ["## 证据与待确认事项", ""]
+    if spec.literature:
+        audit = spec.literature
+        lines += [f'[原文定位、查询与核查理由](literature.json) · {audit["manifest_sha256"]}',
+                  f'检索状态 {audit["search_status"]}，冲突 {audit["metrics"]["conflicts"]} 项，'
+                  f'未解决 {audit["metrics"]["unresolved"]} 项。片段命中不能证明推论。', ""]
     for evidence in spec.inputs.evidence:
         lines += [
             f"- **{evidence.id}** · {evidence.verification_status} · {plain(evidence.source_id)} "
             f"({plain(evidence.locator)})。{plain(evidence.claim)}",
         ]
+        if spec.literature:
+            row = spec.literature["trace"][evidence.id]
+            lines.append(f'  - {row["relation"]} · {row["reviewer_kind"]} · {plain(row["rationale"])}')
     if not spec.inputs.evidence:
         lines += ["没有提供证据，不能据此断言先前工作不存在。"]
     lines += [
