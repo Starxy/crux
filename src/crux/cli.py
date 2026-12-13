@@ -17,6 +17,7 @@ from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
 from .files import load_inputs, read_json
 from .labeling import label_pairs
+from .literature import cli as literature
 from . import skill_cli
 from .methods import versions
 from .protocol import freeze, verify_plan
@@ -72,6 +73,7 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
     skill_cli.register(commands)
+    literature.register(commands)
     budget = commands.add_parser("budget", help="创建或查看工作区内共享的调用上限")
     actions = budget.add_subparsers(required=True, dest="action")
     for action, title in [("create", "新建额度，不能覆盖已有记录"), ("show", "查看已占用和剩余额度")]:
@@ -148,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "literature":
+            return literature.command(args)
         if args.command == "skills":
             skill_cli.command(args)
             return 0
