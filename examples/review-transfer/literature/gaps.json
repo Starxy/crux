@@ -1,0 +1,39 @@
+[
+  {
+    "id": "G01",
+    "limitation": "两轮接受率的变化方向不同。回应同时涉及补实验和修稿，汇总表不能识别每篇稿件的改进来源。",
+    "origin": "inferred",
+    "basis": ["E01", "E02", "E04"],
+    "scope": "模拟审稿，两轮均有记录的同一稿件",
+    "contribution": "只根据固定审稿器的反馈修订，可能扩大它与独立评价者之间的评分差。",
+    "comparisons": [
+      {"evidence": "E01", "relation": "partial", "rationale": "报告了评价者之间的汇总差异，待查逐稿结果。"},
+      {"evidence": "E02", "relation": "partial", "rationale": "补实验机会也是干预因素，需另设对照。"},
+      {"evidence": "E03", "relation": "different", "rationale": "评价的是假设而非同一稿件的两个版本。"},
+      {"evidence": "E04", "relation": "unclear", "rationale": "尚不能排除评分器噪声和其他机制。"}
+    ],
+    "question": "同一稿件在两位评价者处的修订增益是否取决于反馈来源？",
+    "test": "在固定补实验机会和修订时间的前提下，比较逐稿配对的评分变化，独立评价者不知道反馈来源。",
+    "falsifier": "反馈来源互换后，针对特定审稿器的额外增益消失且区间排除了预设最小效应。",
+    "follow_up": ["检索审稿器过拟合的直接对照及反例", "核对逐稿数据可得性、评价者独立性与样本选择"],
+    "reviewer": "crux-session",
+    "reviewer_kind": "agent"
+  },
+  {
+    "id": "G02",
+    "limitation": "把表中的接受率变化单独写作新发现会重复已有描述。",
+    "origin": "inferred",
+    "basis": ["E01"],
+    "scope": "原表汇总数值",
+    "contribution": "从第一轮到第二轮，ScholarPeer 接受率从 79.6% 升到 93.9%，Stanford Agentic Reviewer 从 73.5% 降到 69.4%。",
+    "comparisons": [
+      {"evidence": "E01", "relation": "covered", "rationale": "同一组数字已在表 5 中报告。"}
+    ],
+    "question": "能否从逐稿记录复算原来的两轮接受率？",
+    "test": "获取授权后核对分母、阈值和缺失项，独立复算。",
+    "falsifier": "复算结果超出原表舍入误差。",
+    "follow_up": ["仅在获得逐稿数据和许可后考虑复现"],
+    "reviewer": "crux-session",
+    "reviewer_kind": "agent"
+  }
+]

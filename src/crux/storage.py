@@ -22,6 +22,11 @@ def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def compatible(skills: dict[str, str]) -> bool:
+    # New, unused methods may be added without invalidating old snapshots.
+    return bool(skills) and skills.items() <= versions().items()
+
+
 def atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
@@ -100,7 +105,7 @@ class Run:
 
     @classmethod
     def create(cls, workspace: Path, spec: RunSpec) -> "Run":
-        if spec.skills is not None and spec.skills != versions():
+        if spec.skills is not None and not compatible(spec.skills):
             raise ValueError("skill versions differ from the package")
         root = workspace.resolve()
         project = spec.inputs.question.project_id
@@ -187,7 +192,7 @@ class Run:
             spec = RunSpec.model_validate(parse_json(artifact_path(path, "run.json").read_text("utf-8")))
             if backend != spec.backend:
                 raise ValueError(f"resume requires explicit matching backend: {spec.backend}")
-            if spec.skills is not None and spec.skills != versions():
+            if spec.skills is not None and not compatible(spec.skills):
                 raise ValueError("skill versions differ from the original run")
             run = cls(path, spec, ledger)
             if "run.json" not in run.hashes:

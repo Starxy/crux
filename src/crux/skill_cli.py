@@ -25,6 +25,7 @@ def register(commands) -> None:
     review.add_argument("--context", type=Path)
     review.add_argument("--evidence", type=Path)
     review.add_argument("--evidence-sha256")
+    review.add_argument("--gap")
     review.add_argument("--role", choices=("solo", *FOCUS), default="solo")
     review.add_argument("--response", type=Path, help="读取独立审查 JSON 并核对引用和目标")
 
@@ -41,7 +42,7 @@ def command(args: argparse.Namespace) -> None:
         result = [read_skill(name)[0] for name in NAMES]
     else:
         inputs, audit = research_inputs(args.goal, args.project, args.evidence, args.context,
-                                        args.evidence_sha256)
+                                        args.evidence_sha256, args.gap)
         targets = {inputs.question.id: inputs.question.model_dump()}
         job = review_job(inputs, f"assess-{args.role}", args.role, targets, (), versions())
         result = {"skill": read_skill("crux-review")[0], "task_sha256": job.key(),

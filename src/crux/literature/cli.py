@@ -7,8 +7,7 @@ from typing import Literal
 from ..bundles import load, publish, snapshot
 from ..files import encode, read_json
 from ..models import Record
-from . import search
-from . import audit
+from . import audit, gaps, search
 from .documents import Collection, collect, extract
 from .sources import PROVIDERS
 
@@ -18,9 +17,12 @@ class Packet(Record):
     search: search.Search
     collection: Collection | None = None
     checks: list[audit.Check] | None = None
+    questions: list[gaps.Question] | None = None
 
 
 def render(packet: Packet):
+    if packet.questions is not None and not packet.checks:
+        raise ValueError("gap analysis requires audited claims")
     works, report = search.index(packet.search)
     files = {"snapshot.json": encode(packet.model_dump(exclude_none=True))}
     files.update(search.output(packet.search, works, report))
@@ -36,6 +38,10 @@ def render(packet: Packet):
             summary.update(result["metrics"])
             files.update({"evidence.json": encode(records), "audit.json": encode(result),
                           "report.md": audit.report(result)})
+            if packet.questions is not None:
+                analysis = gaps.analyze(packet.questions, result, packet.collection, texts, report)
+                files.update({"gaps.json": encode(analysis), "gaps.md": gaps.report(analysis)})
+                summary["gaps"] = {k: v["disposition"] for k, v in analysis["questions"].items()}
     elif packet.checks is not None:
         raise ValueError("audit requires screened sources")
     return files, summary
@@ -67,7 +73,8 @@ def register(commands):
     verify.add_argument("directory", type=Path)
     verify.add_argument("--sha256", help="独立保留的清单哈希")
     for action, title in [("collect", "筛选并定位原文"), ("find", "离线查找原文片段"),
-                          ("audit", "核对逐条主张、原文定位与反证，导出摘记")]:
+                          ("audit", "核对逐条主张、原文定位与反证，导出摘记"),
+                          ("gaps", "对照局限、已覆盖主张与反例，保留检索缺口")]:
         step = actions.add_parser(action, help=title)
         step.add_argument("directory", type=Path)
         step.add_argument("--sha256", help="核对上一步清单哈希")
@@ -78,6 +85,9 @@ def register(commands):
             step.add_argument("--online", action="store_true", help="按 arXiv 或 PMC 标识请求公开正文")
         elif action == "audit":
             step.add_argument("checks", type=Path, help="逐项核查记录 JSON 数组")
+            step.add_argument("out", type=Path, help="新目录")
+        elif action == "gaps":
+            step.add_argument("questions", type=Path, help="局限和最近工作对照 JSON 数组")
             step.add_argument("out", type=Path, help="新目录")
         else:
             step.add_argument("term")
@@ -109,6 +119,14 @@ def command(args):
     if args.action == "search":
         result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog, args.expect)
         packet = Packet(search=result)
+    elif args.action == "gaps":
+        packet, _, _ = read(args.directory, args.sha256)
+        if not packet.checks or packet.questions is not None:
+            raise ValueError("start from a completed audit")
+        data = read_json(args.questions)
+        if not isinstance(data, list):
+            raise ValueError("gap analyses must be an array")
+        packet.questions = [gaps.Question.model_validate(row) for row in data]
     elif args.action == "audit":
         packet, _, _ = read(args.directory, args.sha256)
         if packet.collection is None or packet.checks is not None:

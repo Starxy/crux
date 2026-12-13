@@ -10,6 +10,7 @@
 | [crux-revise](../src/crux/skills/crux-revise/SKILL.md) | 父假设及反馈 → 可复审的新版本 |
 | [crux-literature](../src/crux/skills/crux-literature/SKILL.md) | 研究问题 → 检索策略、来源、筛选与覆盖缺口 |
 | [crux-evidence](../src/crux/skills/crux-evidence/SKILL.md) | 主张与原文 → 逐条定位、支持程度和反证 |
+| [crux-gap](../src/crux/skills/crux-gap/SKILL.md) | 已查正文和筛选记录 → 局限、最近工作对照与可检验的问题 |
 
 ## 单独使用
 

@@ -133,6 +133,7 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--context", type=Path, help="附加约束或方案正文")
         cmd.add_argument("--evidence", type=Path, help="证据 JSON 数组或 literature audit 目录")
         cmd.add_argument("--evidence-sha256", help="核对文献核查目录的独立清单哈希")
+        cmd.add_argument("--gap", help="从 literature gaps 目录选取待研究问题和对照依据")
         cmd.add_argument("--skills", action="store_true", help="使用本包的科研方法，记录版本和原文")
         cmd.add_argument("--config", type=Path, help="工作流配置 JSON")
         if name != "baseline":
@@ -202,7 +203,7 @@ def main(argv: list[str] | None = None) -> int:
                                                budget=args.budget)))
             return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs, literature_audit = research_inputs(args.goal, args.project, args.evidence, args.context,
-                                                  args.evidence_sha256)
+                                                  args.evidence_sha256, args.gap)
         skills = versions() if args.skills else None
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if getattr(args, "mode", None):
@@ -213,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
             print(preview(config))
             if literature_audit:
                 print("文献核查", literature_audit["manifest_sha256"], literature_audit["metrics"])
+                if args.gap:
+                    print("待查问题", args.gap, literature_audit["gap"]["disposition"])
             if skills:
                 print("科研方法包", json.dumps(skills, ensure_ascii=False))
             return 0
