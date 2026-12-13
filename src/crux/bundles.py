@@ -8,13 +8,17 @@ from .files import digest, encode, parse_json
 MAX_BYTES = 64 * 1024 * 1024
 
 
+def manifest_bytes(artifacts: dict[str, bytes]) -> bytes:
+    return encode({name: digest(data) for name, data in artifacts.items()})
+
+
 def publish(directory: Path, artifacts: dict[str, bytes]) -> str:
     if directory.exists() or directory.is_symlink():
         raise FileExistsError(f"choose a new output directory: {directory}")
     if sum(map(len, artifacts.values())) > MAX_BYTES:
         raise ValueError("snapshot exceeds 64 MiB, reduce the batch size")
     directory.parent.mkdir(parents=True, exist_ok=True)
-    manifest = encode({name: digest(data) for name, data in artifacts.items()})
+    manifest = manifest_bytes(artifacts)
     with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
         stage = Path(temp) / "snapshot"
         stage.mkdir()

@@ -15,7 +15,7 @@ from .budget import budget_status, create_budget, load_budget
 from .comparison import FACTORS, compare, contrast
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
-from .experiments import cli as experiment
+from .experiments import cli as experiment, paper_cli
 from .files import read_json
 from .literature.inputs import research_inputs
 from .labeling import label_pairs
@@ -78,6 +78,7 @@ def parser() -> argparse.ArgumentParser:
     skill_cli.register(commands)
     literature.register(commands)
     experiment.register(commands)
+    paper_cli.register(commands)
     budget = commands.add_parser("budget", help="创建或查看工作区内共享的调用上限")
     actions = budget.add_subparsers(required=True, dest="action")
     for action, title in [("create", "新建额度，不能覆盖已有记录"), ("show", "查看已占用和剩余额度")]:
@@ -163,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
             return literature.command(args)
         if args.command == "experiment":
             return experiment.command(args)
+        if args.command == "paper":
+            return paper_cli.command(args)
         if args.command == "skills":
             skill_cli.command(args)
             return 0

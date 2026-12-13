@@ -1,0 +1,18 @@
+{
+  "kind": "respond",
+  "actor": "fixture-author",
+  "actor_kind": "fixture",
+  "replies": [
+    {
+      "id": "R1",
+      "action": "amend",
+      "reason": "已在作者修订说明中明确抽样单位和种子的作用。",
+      "addition": "每个被预测的坐标对构成一条观测。两个种子使用同样的训练和评价记录，只改变等距近邻的选择顺序，不能把样本数乘以二。"
+    },
+    {
+      "id": "R2",
+      "action": "defer",
+      "reason": "没有另一批独立数据和相应实验审批。保留迁移性问题，不推广到其他任务。"
+    }
+  ]
+}

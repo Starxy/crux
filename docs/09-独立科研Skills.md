@@ -15,6 +15,9 @@
 | [crux-proximity](../src/crux/skills/crux-proximity/SKILL.md) | 机制和预测 → 近邻与区分观测 |
 | [crux-debate](../src/crux/skills/crux-debate/SKILL.md) | 匿名候选和证据 → 成对质疑或答辩 |
 | [crux-cpu-plan](../src/crux/skills/crux-cpu-plan/SKILL.md) | 数值预测问题与资源边界 → 候选参数和对照建议 |
+| [crux-manuscript](../src/crux/skills/crux-manuscript/SKILL.md) | 已核查的记录 → 有证据边界的稿件 |
+| [crux-peer-review](../src/crux/skills/crux-peer-review/SKILL.md) | 稿件、依据及回应 → 模拟审稿或逐条复核 |
+| [crux-respond](../src/crux/skills/crux-respond/SKILL.md) | 审稿意见和新证据 → 回应与待办 |
 
 ## 单独使用
 

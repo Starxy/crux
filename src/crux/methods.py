@@ -13,7 +13,7 @@ ROUTES = {
     "meta": "meta-review",
     "proximity": "proximity", "challenge": "debate", "reply": "debate",
 }
-STANDALONE = ("literature", "evidence", "gap", "cpu-plan")
+STANDALONE = ("literature", "evidence", "gap", "cpu-plan", "manuscript", "peer-review", "respond")
 NAMES = tuple(sorted({"crux-" + name for name in (*ROUTES.values(), *STANDALONE)}))
 FRONT = re.compile(
     r'---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\nmetadata:\n  version: "(\d+\.\d+\.\d+)"\n---\n'

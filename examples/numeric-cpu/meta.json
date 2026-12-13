@@ -1,0 +1,17 @@
+{
+  "kind": "meta",
+  "actor": "fixture-review",
+  "actor_kind": "fixture",
+  "rulings": [
+    {
+      "id": "R1",
+      "disposition": "addressed",
+      "reason": "修订说明已限定种子的作用和样本数。"
+    },
+    {
+      "id": "R2",
+      "disposition": "revalidate",
+      "reason": "只有原数据上的复跑。若要讨论迁移性，需先回到实验准备，另行取得独立数据与批准。"
+    }
+  ]
+}

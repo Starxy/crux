@@ -2,7 +2,7 @@
 
 Crux 0.1.0 可以独立审查一份研究方案，也可以根据问题和已有证据生成、比较、修订假设。它将每次输入、判断、失败和用量保存在本地。默认使用离线替身，只有显式指定 `--backend codex` 才会调用在线模型。
 
-这是单机 CLI 原型。支持[独立科研 Skills](docs/09-独立科研Skills.md)，可以冻结和复查实验协议，并可通过[合成数据样例](docs/12-受控数值实验.md)验证受限 CPU 执行。跨模型联调和研究质量增益仍待验证。
+这是单机 CLI 原型。可用[独立科研 Skills](docs/09-独立科研Skills.md)和[文献检索与证据核查](docs/10-文献检索与证据核查.md)提出问题，再进行[分轮探索和对照](docs/11-探索反馈与比较.md)。[固定数值样例](docs/12-受控数值实验.md)可从冻结计划一路走到实际 CPU 评价、消融、独立复算和[模拟评审](docs/13-稿件与模拟评审.md)。跨模型联调和研究质量增益仍待验证。
 
 [Co-Scientist 与 ScientistTwo 实现进度](docs/08-Co-Scientist与ScientistTwo实现进度.md) · [持续实现规划](docs/05-持续实现规划.md) · [验证记录](VERIFICATION.md)
 
@@ -63,6 +63,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `verify`、`replay`、`resume`、`retry` | 校验产物、从原答复[离线重放](docs/11-探索反馈与比较.md)、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 | `experiment request/baseline/screen/final/audit/feedback/verify/claim/check-claim` | [受控数值实验](docs/12-受控数值实验.md)，仅支持固定近邻程序和明确授权的输入 |
+| `paper draft/review/respond/meta/verify` | [生成有依据的稿件、处理模拟意见与核验修订](docs/13-稿件与模拟评审.md)，不投稿 |
 
 输入自己的研究目标时，可用 `--project` 指定项目名，`--context` 附加方案或约束，`--evidence` 提供[摘记数组](examples/review-transfer/evidence.json)，`--config` 选择[小预算配置](examples/review-transfer/pilot.json)，`--workspace` 指定本地存储目录。每个输入文本文件最多 1 MiB。项目名和证据 ID 以英文字母或数字开头，最多 64 个字符，可包含下划线和连字符。证据必须带来源、定位、主张和核查状态，程序检查 ID 和归属，内容仍需人工复核。
 
