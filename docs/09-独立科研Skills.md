@@ -14,6 +14,7 @@
 | [crux-meta-review](../src/crux/skills/crux-meta-review/SKILL.md) | 历次审查、分歧和失败 → 有来源的改进建议和复查方法 |
 | [crux-proximity](../src/crux/skills/crux-proximity/SKILL.md) | 机制和预测 → 近邻与区分观测 |
 | [crux-debate](../src/crux/skills/crux-debate/SKILL.md) | 匿名候选和证据 → 成对质疑或答辩 |
+| [crux-cpu-plan](../src/crux/skills/crux-cpu-plan/SKILL.md) | 数值预测问题与资源边界 → 候选参数和对照建议 |
 
 ## 单独使用
 

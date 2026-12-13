@@ -1,0 +1,30 @@
+{
+  "version": "knn-mae-v1",
+  "subset_train": [
+    "T01",
+    "T02",
+    "T03",
+    "T04",
+    "T05",
+    "T06",
+    "T07",
+    "T08"
+  ],
+  "subset_validation": [
+    "V01",
+    "V02",
+    "V03",
+    "V04"
+  ],
+  "baseline_k": 3,
+  "expected_mae": [
+    15,
+    15
+  ],
+  "neighbors": [
+    1,
+    3,
+    5
+  ],
+  "min_gain": 1
+}

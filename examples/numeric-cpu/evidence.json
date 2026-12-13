@@ -1,0 +1,11 @@
+[
+  {
+    "id": "E01",
+    "source_id": "fixture:data.json",
+    "locator": "T01–T08，合成训练子集",
+    "claim": "本地合成训练子集包括相同 x、不同 z 的成对样本。这个人为设置只用于测试评价流程。",
+    "polarity": "context",
+    "accessed_at": "2026-12-13",
+    "verification_status": "fulltext_checked"
+  }
+]

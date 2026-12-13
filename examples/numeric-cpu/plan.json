@@ -1,0 +1,28 @@
+{
+  "id": "KNN01",
+  "hypothesis_id": "H001",
+  "baseline_commit": "1dbca6754243f86bfec0f8ddb1066b9e4cee9ed6",
+  "dataset": "data.json",
+  "data_license": "Crux 合成程序测试数据，允许本机 CPU 验证",
+  "splits": "split.json",
+  "evaluator": "rules.json",
+  "seeds": [
+    7,
+    17
+  ],
+  "budget": {
+    "seconds_per_trial": 3,
+    "trials_per_method": 6
+  },
+  "primary_metric": "mae",
+  "acceptance_criteria": [
+    "min_gain_each_seed"
+  ],
+  "controls": [
+    "tuned_x"
+  ],
+  "ablations": [
+    "remove_z"
+  ],
+  "final_test_policy": "one_locked_batch_and_one_independent_rerun"
+}
