@@ -169,3 +169,31 @@ class LiteratureTests(TestCase):
         result = read_json(dest / "search.json")
         self.assertEqual((result["status"], result["works"]), ("partial", 1))
         self.assertEqual(result["queries"][-1]["error"], "repeated_page")
+
+    def test_merge_is_offline_keeps_failures_and_reconstructs_each_parent(self):
+        from crux.literature.cli import render
+
+        first, second, dest = [self.root / name for name in ("a", "b", "merged")]
+        with patch.object(search, "fetch", side_effect=[ATOM, ValueError("timeout"), ATOM]):
+            a = json.loads(invoke("literature", "search", first, "--query", "title", "--query", "second",
+                                  "--source", "arxiv", "--online", "--expect", "2501.01234", expected=1))
+            b = json.loads(invoke("literature", "search", second, "--arxiv", "2501.01234v1", "--online",
+                                  "--expect", "10.1234/unknown"))
+        inputs = ("--input", first, a["sha256"], "--input", second, b["sha256"])
+        with patch.object(search, "fetch", side_effect=AssertionError):
+            result = json.loads(invoke("literature", "merge", dest, *inputs, expected=1))
+            self.assertEqual((result["status"], result["works"], result["hits"]), ("partial", 1, 2))
+            self.assertEqual(result["known_recall"], 0.5)
+            rows = read_json(dest/"search.json")["queries"]
+            self.assertEqual([q["original_query"] for q in rows], ["Q001", "Q002", "Q001"])
+            self.assertEqual([q["search_sha256"] for q in rows], [a["sha256"], a["sha256"], b["sha256"]])
+            self.assertEqual(rows[1]["error"], "timeout")
+            self.assertEqual(rows[2]["searched_at"], read_json(second/"search.json")["timestamp"])
+            packet = read(dest, result["sha256"])[0]
+            packet.origins[0].timestamp = "altered"
+            with self.assertRaisesRegex(ValueError, "reconstruct"):
+                render(packet)
+            for bad in [inputs[:3], inputs[:3]*2, (*inputs[:-1], "0"*64),
+                        (*inputs[:3], "--input", dest, result["sha256"])]:
+                invoke("literature", "merge", self.root/"never", *bad, expected=2)
+            self.assertFalse((self.root/"never").exists())

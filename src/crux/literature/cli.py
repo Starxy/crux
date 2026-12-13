@@ -1,29 +1,81 @@
 """The online flag is a command-line capability, never read from a source file."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from ..bundles import load, publish, snapshot
-from ..files import encode, read_json
+from pydantic import Field
+
+from ..bundles import load, manifest_bytes, publish, snapshot
+from ..files import digest, encode, read_json
 from ..models import Record
 from . import audit, forms, gaps, search
 from .documents import Collection, collect, extract
-from .sources import PROVIDERS
+from .sources import PROVIDERS, normalize
+
+
+class Origin(Record):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    version: Literal[1, 2]
+    timestamp: str
+    expected: list[str]
+    count: int = Field(ge=1, le=12)
 
 
 class Packet(Record):
     version: Literal[1, 2] = 2
     search: search.Search
+    origins: list[Origin] | None = Field(default=None, min_length=2, max_length=12)
     collection: Collection | None = None
     checks: list[audit.Check] | None = None
     questions: list[gaps.Question] | None = None
+
+
+def merge(inputs: list[list[str]], expected: list[str]) -> Packet:
+    if not 2 <= len(inputs) <= 12 or len({sha for _, sha in inputs}) != len(inputs):
+        raise ValueError("merge 2 to 12 distinct original search snapshots")
+    origins, results, known = [], [], []
+    for path, sha in inputs:
+        source, _, _ = read(Path(path), sha)
+        if source.collection is not None or source.origins:
+            raise ValueError("merge original searches before screening")
+        batch = source.search
+        results.extend(batch.results)
+        if len(results) > 12:
+            raise ValueError("a merged search supports at most 12 provider requests, including failures")
+        origins.append(Origin(sha256=sha, version=source.version, timestamp=batch.timestamp,
+                              expected=batch.expected, count=len(batch.results)))
+        known.extend(batch.expected)
+    keys = [normalize(e) for e in expected] if expected else known
+    return Packet(search=search.Search(timestamp=datetime.now(UTC).isoformat(), results=results,
+                                       expected=list(dict.fromkeys(keys))), origins=origins)
+
+
+def bind_origins(packet: Packet, report: dict):
+    origins = packet.origins
+    if (sum(b.count for b in origins) != len(packet.search.results)
+            or len({b.sha256 for b in origins}) != len(origins)):
+        raise ValueError("invalid merged search history")
+    offset = 0
+    for batch in origins:
+        source = search.Search(timestamp=batch.timestamp, expected=batch.expected,
+                               results=packet.search.results[offset:offset + batch.count])
+        original, _ = render(Packet(version=batch.version, search=source))
+        if digest(manifest_bytes(original)) != batch.sha256:
+            raise ValueError("merged records do not reconstruct the source search")
+        for i in range(batch.count):
+            report["queries"][offset+i].update(search_sha256=batch.sha256, searched_at=batch.timestamp,
+                                               original_query=f"Q{i+1:03d}")
+        offset += batch.count
 
 
 def render(packet: Packet):
     if packet.questions is not None and not packet.checks:
         raise ValueError("gap analysis requires audited claims")
     works, report = search.index(packet.search)
+    if packet.origins:
+        bind_origins(packet, report)
     files = {"snapshot.json": encode(packet.model_dump(exclude_none=True))}
     files.update(search.output(packet.search, works, report))
     summary = {k: v for k, v in report.items() if k not in ("queries", "timestamp")}
@@ -77,6 +129,11 @@ def register(commands):
     cmd.add_argument("--source", choices=PROVIDERS, action="append", default=[], help="默认所有适用来源")
     cmd.add_argument("--limit", type=int, default=5, help="每个来源每次取回条数上限，1 至 25")
     cmd.add_argument("--pages", type=int, default=1, help="每个关键词与来源的页数上限，合计不超过 12 次请求")
+    combine = actions.add_parser("merge", help="离线合并初查和补检，保留原批次与失败记录")
+    combine.add_argument("out", type=Path)
+    combine.add_argument("--input", nargs=2, metavar=("SEARCH", "SHA256"), action="append", required=True,
+                         help="原始检索目录与清单哈希，重复指定至少两次")
+    combine.add_argument("--expect", action="append", default=[], help="覆盖各批次的已知标识并集，可重复")
     verify = actions.add_parser("verify", help="本地重放并核对全部派生产物")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--sha256", help="独立保留的清单哈希")
@@ -139,6 +196,8 @@ def command(args):
         result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog,
                             args.expect, args.pages)
         packet = Packet(search=result)
+    elif args.action == "merge":
+        packet = merge(args.input, args.expect)
     elif args.action == "gaps":
         packet, _, _ = read(args.directory, args.sha256)
         if not packet.checks or packet.questions is not None:

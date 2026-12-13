@@ -91,3 +91,26 @@ class FormTests(TestCase):
         rows = read_json(self.checks / "checks.json")["checks"]
         self.assertEqual(len({c["id"] for c in rows}), 4)
         self.assertEqual([c["proposition"] for c in rows], ["C001", "C001", "C002", "C002"])
+
+    def test_merged_query_origins_survive_screening_and_audit_without_parent_directories(self):
+        f = self.fixture
+        first = parse_json(invoke("literature", "verify", f.search))
+        second = parse_json(invoke("literature", "search", f.root/"more", "--query", "Only",
+                                   "--catalog", f.catalog))
+        merged = f.root / "merged"
+        report = parse_json(invoke("literature", "merge", merged, "--input", f.search, first["sha256"],
+                                   "--input", f.root/"more", second["sha256"], "--expect", "2501.01234v1"))
+        self.assertEqual((report["works"], report["hits"], report["known_recall"]), (2, 3, 1.0))
+        f.search.rename(f.root/"archived-first")
+        (f.root/"more").rename(f.root/"archived-second")
+        f.search = merged
+        self.prepare(merged, self.screen, "--sha256", report["sha256"])
+        f.choices = read_json(self.screen/"screen.json")["choices"]
+        for choice in f.choices:
+            choice.update(decision="include", reason="test")
+        f.remote()
+        result = parse_json(f.check_rows([evidence.check()]))
+        invoke("literature", "verify", f.audit, "--sha256", result["sha256"])
+        queries = read_json(f.audit/"audit.json")["trace"]["E01"]["queries"]
+        self.assertEqual([q["search_sha256"] for q in queries], [first["sha256"], second["sha256"]])
+        self.assertEqual([q["id"] for q in queries], ["Q001", "Q002"])
