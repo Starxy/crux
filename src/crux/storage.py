@@ -14,6 +14,7 @@ from .budget import Budget, load_budget
 from .config import Config
 from .files import digest, encode, parse_json
 from .ledger import Ledger
+from .methods import read_skill, versions
 from .models import Inputs, Record
 
 
@@ -41,6 +42,7 @@ class RunSpec(Record):
     config: Config
     created_at: str
     budget: Budget | None = None
+    skills: dict[str, str] | None = None
 
     @model_validator(mode="after")
     def baseline_is_single(self) -> Self:
@@ -97,6 +99,8 @@ class Run:
 
     @classmethod
     def create(cls, workspace: Path, spec: RunSpec) -> "Run":
+        if spec.skills is not None and spec.skills != versions():
+            raise ValueError("skill versions differ from the package")
         root = workspace.resolve()
         project = spec.inputs.question.project_id
         path = root / "projects" / project / "runs" / uuid4().hex
@@ -110,6 +114,8 @@ class Run:
             if spec.budget:
                 run.ledger.bind(root, spec.budget)
             run.record("run.json", spec.model_dump(exclude_none=True))
+            for name in spec.skills or {}:
+                run.save(f"skills/{name}/SKILL.md", read_skill(name)[1].encode())
             run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
             for item in spec.inputs.evidence:
                 run.record(f"evidence/{item.id}.json", item.model_dump())
@@ -178,6 +184,8 @@ class Run:
             spec = RunSpec.model_validate(parse_json(artifact_path(path, "run.json").read_text("utf-8")))
             if backend != spec.backend:
                 raise ValueError(f"resume requires explicit matching backend: {spec.backend}")
+            if spec.skills is not None and spec.skills != versions():
+                raise ValueError("skill versions differ from the original run")
             run = cls(path, spec, ledger)
             if "run.json" not in run.hashes:
                 raise ValueError("missing input snapshot")

@@ -73,7 +73,7 @@ def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
     # Storage labels may differ. Question text, scope, criteria and evidence must match.
     exclude = {"question": {"project_id"}}
     data = a.inputs.model_dump(exclude=exclude)
-    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend
+    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend or a.skills != b.skills
             or a.config.with_mode("multi") != b.config.with_mode("multi")):
         raise ValueError("comparison requires identical inputs, configuration and backend")
     return data

@@ -2,7 +2,7 @@
 
 Crux 0.1.0 可以独立审查一份研究方案，也可以根据问题和已有证据生成、比较、修订假设。它将每次输入、判断、失败和用量保存在本地。默认使用离线替身，只有显式指定 `--backend codex` 才会调用在线模型。
 
-这是单机 CLI 原型。当前可冻结和复查实验协议，尚未实现实验执行。跨模型联调和研究质量增益仍待验证。下一步将整理独立科研 Skills，接入文献检索与证据核查。
+这是单机 CLI 原型。支持[独立科研 Skills](docs/09-独立科研Skills.md)，可以冻结和复查实验协议。跨模型联调和研究质量增益仍待验证。
 
 [Co-Scientist 与 ScientistTwo 实现进度](docs/08-Co-Scientist与ScientistTwo实现进度.md) · [持续实现规划](docs/05-持续实现规划.md) · [验证记录](VERIFICATION.md)
 
@@ -51,6 +51,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | 命令 | 作用 |
 |---|---|
 | `check` | 校验 UTF-8 研究目标、证据数组、配置和权限边界，不调用模型 |
+| `skills list/show/export/review` | 查看、导出科研方法或独立审查。给 `check`、`assess`、`ideate`、`baseline` 加 `--skills` 可按任务使用包内方法 |
 | `assess` | 综合或分角色审查，汇总阻塞项和行动建议 |
 | `ideate` | 默认多智能体，2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |
@@ -142,6 +143,7 @@ Crux 通过 [Codex 非交互接口](https://learn.chatgpt.com/docs/non-interacti
 | `docs/06-冻结实验协议.md` | 实验计划字段和完整性检查 |
 | `docs/07-候选盲评.md` | 混合两组候选、分发匿名材料、标注和复查文本近邻 |
 | `docs/08-Co-Scientist与ScientistTwo实现进度.md` | 两套系统的逐项对照、验证边界与下一阶段验收条件 |
+| `docs/09-独立科研Skills.md` | 导出独立方法、核对答复和在运行中启用 |
 | `VERIFICATION.md` | 离线测试、Codex 试跑、失败分支和复核命令 |
 | `src/crux/`、`tests/` | CLI、调度、工作流、适配器和离线回归 |
 | `examples/review-transfer/` | 公开科研方法试题和提供给两组的同一份摘记 |

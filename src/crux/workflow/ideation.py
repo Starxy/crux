@@ -2,6 +2,7 @@
 
 from ..adapters.base import Request
 from ..engine import Engine, Job
+from ..methods import guided
 from ..models import Hypothesis, Pairwise, Proposal, Record, check_references
 from ..ranking import normalized, replay, schedule, similarities
 from .assessment import review_targets
@@ -45,7 +46,7 @@ def propose(engine: Engine, task_id: str, count: int, role: str, *, parent: dict
         "支持与反对的证据列表仅填给定 ID，无对应证据留空；区分动机与已验证的结论。"
         "使用精炼中文，每个列表优先保留最关键的一两项。",
     )
-    return Job(request, Proposals, check, deps)
+    return Job(guided(request, engine.run.spec.skills), Proposals, check, deps)
 
 
 def accept_proposals(engine: Engine, summary: dict, job: Job, batch: Proposals) -> dict:
@@ -95,7 +96,7 @@ def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) 
         ),
         data={**inputs.model_dump(), "targets": targets},
     )
-    return Job(request, Comparison, check, deps)
+    return Job(guided(request, engine.run.spec.skills), Comparison, check, deps)
 
 
 def select(summary: dict, count: int) -> list[str]:

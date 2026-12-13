@@ -2,7 +2,8 @@
 
 from ..adapters.base import Request
 from ..engine import Engine, Job
-from ..models import Decision, Record, Review, check_references
+from ..methods import guided
+from ..models import Decision, Inputs, Record, Review, check_references
 
 FOCUS = {
     "domain": "核查事实前提、研究空白、已有工作的接近程度和证据边界。",
@@ -15,8 +16,8 @@ class ReviewBatch(Record):
     reviews: list[Review]
 
 
-def review_job(engine: Engine, task_id: str, role: str, targets: dict, deps: tuple[str, ...]):
-    inputs = engine.run.spec.inputs
+def review_job(inputs: Inputs, task_id: str, role: str, targets: dict, deps: tuple[str, ...],
+               skills: dict[str, str] | None):
     focus = (
         "综合领域证据、技术方法和实验设计，提出一份审查意见，说明各方面的依据与局限。"
         + "".join(FOCUS.values())
@@ -41,15 +42,15 @@ def review_job(engine: Engine, task_id: str, role: str, targets: dict, deps: tup
         ),
         data={**inputs.model_dump(), "targets": targets},
     )
-    return Job(request, ReviewBatch, check, deps)
+    return Job(guided(request, skills), ReviewBatch, check, deps)
 
 
-def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
+def verdict_for(inputs: Inputs, reviews: list[dict]) -> tuple[str, list[str]]:
     outcomes = {review["verdict"] for review in reviews}
     outcome = next(v for v in ("reject", "blocked", "revise", "eligible") if v in outcomes)
     reasons = [f"{item['role']}={item['verdict']}" for item in reviews]
     checked = {
-        item.id for item in engine.run.spec.inputs.evidence
+        item.id for item in inputs.evidence
         if item.verification_status in ("fulltext_checked", "claim_verified")
     }
     if outcome == "eligible" and not any(
@@ -58,6 +59,11 @@ def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
     ):
         outcome = "blocked"
         reasons.append("缺少审查引用的已核对正文或主张的证据")
+    return outcome, reasons
+
+
+def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
+    outcome, reasons = verdict_for(engine.run.spec.inputs, reviews)
     return Decision(
         id=f"D-{target}", target_id=target, inputs=[r["id"] for r in reviews],
         outcome=outcome, rationale="，".join(reasons), actor="crux",
@@ -70,7 +76,8 @@ async def review_targets(
     dependencies: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     jobs = [
-        review_job(engine, f"{stage}-{role}", role, targets, dependencies) for role in roles
+        review_job(engine.run.spec.inputs, f"{stage}-{role}", role, targets,
+                   dependencies, engine.run.spec.skills) for role in roles
     ]
     batches = await engine.batch(jobs)
     by_target = {key: [] for key in targets}

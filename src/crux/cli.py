@@ -17,6 +17,8 @@ from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
 from .files import load_inputs, read_json
 from .labeling import label_pairs
+from . import skill_cli
+from .methods import versions
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
 from .workflow.assessment import FOCUS
@@ -69,6 +71,7 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="crux", description="本地科研工作流")
     root.add_argument("--version", action="version", version=f"crux {version('crux')}")
     commands = root.add_subparsers(required=True, dest="command")
+    skill_cli.register(commands)
     budget = commands.add_parser("budget", help="创建或查看工作区内共享的调用上限")
     actions = budget.add_subparsers(required=True, dest="action")
     for action, title in [("create", "新建额度，不能覆盖已有记录"), ("show", "查看已占用和剩余额度")]:
@@ -126,6 +129,7 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--project", default="pilot")
         cmd.add_argument("--context", type=Path, help="附加约束或方案正文")
         cmd.add_argument("--evidence", type=Path, help="证据 JSON 数组")
+        cmd.add_argument("--skills", action="store_true", help="使用本包的科研方法，记录版本和原文")
         cmd.add_argument("--config", type=Path, help="工作流配置 JSON")
         if name != "baseline":
             cmd.add_argument("--mode", "--agent-mode", choices=tuple(MODE_NAMES),
@@ -144,6 +148,9 @@ def main(argv: list[str] | None = None) -> int:
                 stream.reconfigure(encoding="utf-8")
     args = parser().parse_args(argv)
     try:
+        if args.command == "skills":
+            skill_cli.command(args)
+            return 0
         if args.command == "budget":
             if args.action == "create":
                 create_budget(args.workspace, args.name, args.backend, args.max_calls)
@@ -189,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
                                                budget=args.budget)))
             return show(*asyncio.run(resume(args.run, adapter, args.pause_after)))
         inputs = load_inputs(args.goal, args.project, args.evidence, args.context)
+        skills = versions() if args.skills else None
         config = Config.model_validate(read_json(args.config)) if args.config else Config()
         if getattr(args, "mode", None):
             config = config.with_mode(args.mode)
@@ -196,10 +204,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{inputs.question.project_id} · {MODE_NAMES[config.agent_mode]} · "
                   f"{len(inputs.evidence)} 条证据")
             print(preview(config))
+            if skills:
+                print("科研方法包", json.dumps(skills, ensure_ascii=False))
             return 0
         budget = load_budget(args.workspace, args.budget, args.backend) if args.budget is not None else None
         spec = RunSpec(workflow=args.command, inputs=inputs, config=config,
-                       backend=args.backend, created_at=now(), budget=budget)
+                       backend=args.backend, created_at=now(), budget=budget, skills=skills)
         adapter = CodexAdapter() if args.backend == "codex" else FakeAdapter()
         return show(*asyncio.run(start(args.workspace, spec, adapter, args.pause_after)))
     except (OSError, ValueError, sqlite3.Error, RecursionError) as exc:
