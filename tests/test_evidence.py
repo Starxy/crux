@@ -148,6 +148,51 @@ class EvidenceTests(TestCase):
             result = json.loads(self.collect("--online", expected=1))
         self.assertEqual(result["unavailable"], {"S001": "title_mismatch", "S002": "wrong_pmcid"})
 
+    def test_conflicting_assessments_cannot_be_split_by_renaming_claim(self):
+        self.remote()
+        for other in [check(2, proposition="C02"), check(2, proposition="c01"),
+                      check(2, proposition="C02", claim="A  SYNTHETIC effect。")]:
+            self.check_rows([check(reviewer_kind="human"), other], expected=2)
+            self.assertFalse(self.audit.exists())
+
+    def test_unreadable_local_file_preserves_remaining_sources(self):
+        for choice, name in zip(self.choices, ["broken.pdf", "valid.md"], strict=True):
+            choice["file"] = name
+        (self.root / "broken.pdf").write_bytes(b"incorrect format")
+        (self.root / "valid.md").write_text("Fixture B\n\nContrary result.")
+        result = parse_json(self.collect("--documents", self.root, expected=1))
+        self.assertEqual(result["full_texts"], 1)
+        docs = read_json(self.collection / "documents.json")
+        self.assertEqual(docs["S001"]["file_sha256"], digest(b"incorrect format"))
+        self.assertEqual(docs["S001"]["access"], "abstract")
+        self.check_rows([check(2, anchors=[dict(passage="P0002", excerpt="Contrary")])], expected=1)
+        self.assertEqual(read(self.audit)[1]["source_access_rate"], 0.5)
+
+    def test_local_abstract_or_wrong_arxiv_version_not_body(self):
+        self.choices[0]["file"] = "paper.md"
+        self.choices[1].update(decision="exclude")
+        for i, (body, error) in enumerate([
+            ("Fixture A", "no_readable_body"),
+            ("Fixture A\n\nAbstract\n\nOnly the abstract.", "no_readable_body"),
+            ("Fixture A\narXiv:2501.01234v2\n\nDifferent run.", "wrong_arxiv"),
+        ]):
+            self.collection = self.root / f"local-{i}"
+            (self.root / "paper.md").write_text(body)
+            result = parse_json(self.collect("--documents", self.root, expected=1))
+            self.assertEqual(result["unavailable"], {"S001": error})
+
+    def test_html_version_and_jats_doi_must_match_when_present(self):
+        self.catalog.write_bytes(encode([CATALOG[0], dict(CATALOG[1], doi="10.1234/one")]))
+        self.search = self.root / "with-doi"
+        invoke("literature", "search", self.search, "--query", "fixture", "--catalog", self.catalog)
+        wrong = '<a href="/abs/2501.01234v2" title="Back to abstract page">Abstract</a>'
+        jats_id = '<article-id pub-id-type="doi">10.1234/two</article-id>'
+        with patch.object(documents, "fetch", side_effect=[
+            HTML.replace("<body>", "<body>" + wrong), XML.replace("<front>", "<front>" + jats_id)
+        ]):
+            result = parse_json(self.collect("--online", expected=1))
+        self.assertEqual(result["unavailable"], {"S001": "wrong_arxiv", "S002": "wrong_doi"})
+
     def test_recompute_even_if_manifest_rewritten(self):
         self.remote()
         self.check_rows([check()])

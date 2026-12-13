@@ -1,11 +1,11 @@
 """Trace proposed limitations and prior art to checked passages. Never certify novelty."""
 
-import re
 from typing import Literal
 
 from pydantic import Field
 
 from ..models import Identifier, Nonempty, Record, check_references
+from .audit import claim_key
 from .documents import Collection
 
 
@@ -35,10 +35,6 @@ def anchored(row: dict) -> bool:
     return bool(row["anchors"]) and row["access"] == "body" and not row["notices"]
 
 
-def normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text.casefold()).rstrip("。.")
-
-
 def analyze(proposals: list[Question], audit: dict, collection: Collection,
             documents: dict, search: dict) -> dict:
     if not proposals or len({p.id.casefold() for p in proposals}) != len(proposals):
@@ -60,7 +56,7 @@ def analyze(proposals: list[Question], audit: dict, collection: Collection,
         if not all(anchored(trace[k]) for k in p.basis):
             raise ValueError(f"{p.id}: limitation requires checked body passages")
         covered = {k for k, r in trace.items() if r["relation"] == "support"
-                   and normalize(r["claim"]) == normalize(p.contribution)}
+                   and claim_key(r["claim"]) == claim_key(p.contribution)}
         counter = set()
         for c in p.comparisons:
             row = trace[c.evidence]
@@ -75,7 +71,7 @@ def analyze(proposals: list[Question], audit: dict, collection: Collection,
                     raise ValueError("counterexample requires checked results")
                 counter.add(c.evidence)
         for k, r in trace.items():
-            if r["relation"] == "contradict" and normalize(r["claim"]) == normalize(p.contribution):
+            if r["relation"] == "contradict" and claim_key(r["claim"]) == claim_key(p.contribution):
                 counter.add(k)
         keys = sorted(set(p.basis + compared) | covered | counter)
         groups = {trace[k]["proposition"] for k in keys}

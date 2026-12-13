@@ -18,6 +18,10 @@ class Anchor(Record):
     excerpt: str = Field(max_length=500)
 
 
+def claim_key(text: str) -> str:
+    return words(text.casefold()).rstrip("。.")
+
+
 class Check(Record):
     id: Identifier
     proposition: Identifier
@@ -48,13 +52,16 @@ def evaluate(checks: list[Check], collection: Collection, works: list[Work], doc
     included = {c.work: c for c in collection.choices if c.decision == "include"}
     by_id = {w.id: w for w in works}
     queries = {q["id"]: q for q in search["queries"]}
-    records, trace, statements = [], {}, {}
+    records, trace, statements, labels = [], {}, {}, {}
     groups = defaultdict(list)
     for c in checks:
         if c.work not in included:
             raise ValueError(f"{c.id}: work must have been included")
-        if statements.setdefault(c.proposition, c.claim) != c.claim:
-            raise ValueError("use the same claim text for a proposition")
+        key = claim_key(c.claim)
+        if not key or labels.setdefault(key, c.proposition) != c.proposition:
+            raise ValueError("use one proposition ID for the same claim, including counterevidence")
+        if statements.setdefault(c.proposition.lower(), (c.proposition, c.claim)) != (c.proposition, c.claim):
+            raise ValueError("use the same proposition ID and claim text across checks")
         choice, doc, work = included[c.work], docs[c.work], by_id[c.work]
         paper = work.paper(choice.hit)
         if c.source_sha256 and c.source_sha256 != (doc["file_sha256"] or doc["content_sha256"]):
@@ -98,7 +105,7 @@ def evaluate(checks: list[Check], collection: Collection, works: list[Work], doc
         outcome = ("conflict" if {"support", "contradict"} <= sides else
                    "supported" if "support" in signed else "contradicted" if "contradict" in signed
                    else "unresolved")
-        decisions[key] = {"claim": statements[key], "outcome": outcome,
+        decisions[key] = {"claim": rows[0]["claim"], "outcome": outcome,
                           "evidence_ids": [r["id"] for r in rows],
                           "study_groups": sorted(set(r["study"] for r in rows))}
     if len(encode(records)) > 1_048_576:

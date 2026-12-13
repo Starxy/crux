@@ -15,7 +15,7 @@ from ..files import digest, read_json
 from ..models import Record
 from ..protocol import local_file
 from .search import Choice, Work
-from .sources import PMC, Paper, fetch, words, xml
+from .sources import ARXIV_PATTERN, PMC, Paper, family, fetch, normalize, words, xml
 
 MAX_TEXT = 8 * 1024 * 1024
 MAX_LOCAL = 32 * 1024 * 1024
@@ -45,8 +45,10 @@ def source_for(paper: Paper):
 
 def extract_pdf(data: bytes):
     tool = shutil.which("pdftotext")
-    if not tool or not data.startswith(b"%PDF-"):
-        raise ValueError("PDF requires a local pdftotext executable and valid PDF")
+    if not data.startswith(b"%PDF-"):
+        raise ValueError("invalid_pdf")
+    if not tool:
+        raise ValueError("missing_pdftotext")
     with TemporaryFile() as tmp:
         try:
             result = subprocess.run([tool, "-layout", "-enc", "UTF-8", "-eol", "unix", "-", "-"],
@@ -70,11 +72,18 @@ def acquire(choice: Choice, paper: Paper, root: Path | None, online: bool):
         if ext not in {".txt", ".md", ".pdf"} or path.stat().st_size > MAX_LOCAL:
             raise ValueError("expected a local .txt, .md or .pdf up to 32 MiB")
         data = path.read_bytes()
-        body = extract_pdf(data) if ext == ".pdf" else data.decode("utf-8-sig")
-        if not body.strip() or len(body.encode()) > MAX_TEXT:
-            raise ValueError("empty or oversize local text")
-        return Document(kind="pdf_text" if ext == ".pdf" else "text", origin=choice.file,
-                        accessed_at=stamp, raw=body, file_sha256=digest(data))
+        info = dict(origin=choice.file, accessed_at=stamp, file_sha256=digest(data))
+        try:
+            body = extract_pdf(data) if ext == ".pdf" else data.decode("utf-8-sig")
+            if not body.strip() or len(body.encode()) > MAX_TEXT:
+                raise ValueError("empty_or_oversize_text")
+        except UnicodeError:
+            return Document(kind="unavailable", error="invalid_encoding", **info)
+        except OSError:
+            return Document(kind="unavailable", error="extraction_error", **info)
+        except ValueError as exc:
+            return Document(kind="unavailable", error=str(exc), **info)
+        return Document(kind="pdf_text" if ext == ".pdf" else "text", raw=body, **info)
     kind, origin = source_for(paper)
     if online and kind:
         try:
@@ -130,10 +139,21 @@ class Article(HTMLParser):
         self.block = self.skip = ""
         self.heading = "article"
         self.title = ""
+        self.identifiers = []
 
     def handle_starttag(self, tag, attrs):
         if self.skip:
             return
+        # Only the page's own identity hints, never ordinary citation links.
+        if tag in {"a", "link", "meta"}:
+            props = dict(attrs)
+            if tag == "a" and props.get("title") == "Back to abstract page":
+                self.identifiers.append((props.get("href") or "").removeprefix("/abs/"))
+            elif tag == "link" and props.get("rel") == "canonical":
+                link = props.get("href") or ""
+                self.identifiers.append(link.replace("/html/", "/abs/"))
+            elif tag == "meta" and props.get("name") == "citation_arxiv_id":
+                self.identifiers.append(props.get("content") or "")
         if tag in {"style", "script", "noscript", "svg", "annotation", "annotation-xml"}:
             self.skip = tag
         elif tag in {"title", "tr", "h1", "h2", "h3", "h4", "h5", "p", "figcaption", "caption"}:
@@ -163,10 +183,16 @@ class Article(HTMLParser):
 
 def jats(raw: str, paper: Paper):
     root = xml(raw)
-    ids = {e.text for e in root.findall(".//{*}article-id") if
-           e.get("pub-id-type") in {"pmc", "pmcid", "pmcaid"}}
-    if ids and paper.pmcid not in ids and paper.pmcid[3:] not in ids:
-        raise ValueError("wrong_pmcid")
+    for entry in root.findall("./{*}front//{*}article-id"):
+        kind, value = entry.get("pub-id-type"), (entry.text or "").strip()
+        if not value:
+            continue
+        if kind in {"pmc", "pmcid", "pmcaid"} and value.upper().removeprefix("PMC") != paper.pmcid[3:]:
+            raise ValueError("wrong_pmcid")
+        if kind == "doi" and paper.doi and normalize(value) != paper.doi:
+            raise ValueError("wrong_doi")
+        if kind == "pmid" and paper.pmid and value != paper.pmid:
+            raise ValueError("wrong_pmid")
     body = root.find(".//{*}body")
     if body is None:
         raise ValueError("missing_article_body")
@@ -188,10 +214,35 @@ def compact(s: str):
     return re.sub(r"[\W_]+", "", s.casefold())
 
 
+def check_arxiv(paper: Paper, hints: list[str]):
+    if paper.arxiv:
+        for hint in hints:
+            key = normalize(hint)
+            if not re.fullmatch(ARXIV_PATTERN, key):
+                continue
+            if family(key) != family(paper.arxiv) or (
+                key != family(key) and paper.arxiv != family(paper.arxiv) and key != paper.arxiv
+            ):
+                raise ValueError("wrong_arxiv")
+
+
+def local_header(raw: str, paper: Paper) -> str:
+    header = raw[:6000].split("\f", 1)[0]
+    hints = re.findall(rf"^\s*arxiv:\s*({ARXIV_PATTERN})\b", header, re.I | re.M)
+    check_arxiv(paper, hints)
+    if paper.doi:
+        # A labelled DOI in the document header, not a DOI in its references.
+        doi = re.search(r"^\s*(?:doi:\s*|https?://doi\.org/)(10\.\d{4,9}/\S+)", header[:1000], re.I | re.M)
+        if doi and normalize(doi[1]).rstrip(".,") != paper.doi.rstrip(".,"):
+            raise ValueError("wrong_doi")
+    return header
+
+
 def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
     kind, origin = source_for(paper)
     if choice.file:
-        if doc.origin != choice.file or doc.kind not in {"pdf_text", "text"} or not doc.file_sha256:
+        local_kind = "pdf_text" if Path(choice.file).suffix.lower() == ".pdf" else "text"
+        if doc.origin != choice.file or doc.kind not in {local_kind, "unavailable"} or not doc.file_sha256:
             raise ValueError("wrong local document")
     elif doc.origin != origin or doc.kind not in {kind, "unavailable"}:
         raise ValueError("wrong remote document")
@@ -203,20 +254,26 @@ def passages(doc: Document, paper: Paper, choice: Choice) -> dict:
                 article = Article()
                 article.feed(raw)
                 article.close()
+                check_arxiv(paper, article.identifiers)
                 title, rows = article.title, article.rows
             elif doc.kind == "pmc_xml":
                 title, rows = jats(raw, paper)
             else:
-                title = raw[:6000]
+                title = local_header(raw, paper)
                 for page, data in enumerate(raw.split("\f"), 1):
                     rows.extend((f"p.{page}", words(t)) for t in re.split(r"\n\s*\n", data) if words(t))
             title_key = compact(paper.title)
             if not title_key or title_key not in compact(title):
                 error = "title_mismatch"
-            elif not rows:
-                error = "no_readable_body"
+            else:
+                text = compact(" ".join(body for _, body in rows))
+                if choice.file:
+                    text = text.partition(title_key)[2]
+                if text.removeprefix("abstract").removeprefix("摘要") in {"", compact(paper.abstract or "")}:
+                    error = "no_readable_body"
         except ValueError as exc:
-            error = str(exc) if str(exc) in {"wrong_pmcid", "missing_article_body"} else "unreadable_body"
+            known = {"wrong_pmcid", "wrong_pmid", "wrong_doi", "wrong_arxiv", "missing_article_body"}
+            error = str(exc) if str(exc) in known else "unreadable_body"
         except (SyntaxError, RecursionError, AssertionError):
             error = "unreadable_body"
     elif not error:
