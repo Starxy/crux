@@ -16,6 +16,8 @@
 
 ## 科研项目源码（推荐按需克隆）
 
+阶段 12–13 另对 R03、R11–R18 做了[九个科研智能体项目的源码走查](research-skills-review.md)，包含提交号、源文件链接、许可声明和集成取舍。
+
 | ID | 上游仓库 | 重点与限制 |
 |---|---|---|
 | R01 | [EvoScientist/EvoSkills](https://github.com/EvoScientist/EvoSkills) · [技能清单](https://github.com/EvoScientist/EvoSkills/tree/main/skills) · [experiment-pipeline](https://github.com/EvoScientist/EvoSkills/blob/main/skills/experiment-pipeline/SKILL.md) | 最先测试通用 Agent Skill 路线；research-ideation、paper-planning、experiment-pipeline、experiment-craft、experiment-iterative-coder、paper-review；核对专属工具依赖 |

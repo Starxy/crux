@@ -119,6 +119,62 @@
       "path": "upstream/SakanaAI--AI-Scientist-v2"
     },
     {
+      "id": "R11",
+      "title": "wrencanfly/research-loop-skills",
+      "url": "https://github.com/wrencanfly/research-loop-skills",
+      "kind": "git",
+      "path": "upstream/wrencanfly--research-loop-skills"
+    },
+    {
+      "id": "R12",
+      "title": "KalarisLabs/research-agent-skills",
+      "url": "https://github.com/KalarisLabs/research-agent-skills",
+      "kind": "git",
+      "path": "upstream/KalarisLabs--research-agent-skills"
+    },
+    {
+      "id": "R13",
+      "title": "imbad0202/academic-research-skills",
+      "url": "https://github.com/imbad0202/academic-research-skills",
+      "kind": "git",
+      "path": "upstream/imbad0202--academic-research-skills"
+    },
+    {
+      "id": "R14",
+      "title": "wanshuiyin/Auto-claude-code-research-in-sleep",
+      "url": "https://github.com/wanshuiyin/Auto-claude-code-research-in-sleep",
+      "kind": "git",
+      "path": "upstream/wanshuiyin--Auto-claude-code-research-in-sleep"
+    },
+    {
+      "id": "R15",
+      "title": "Yuan1z0825/nature-skills",
+      "url": "https://github.com/Yuan1z0825/nature-skills",
+      "kind": "git",
+      "path": "upstream/Yuan1z0825--nature-skills"
+    },
+    {
+      "id": "R16",
+      "title": "HKUDS/AI-Researcher",
+      "url": "https://github.com/HKUDS/AI-Researcher",
+      "kind": "git",
+      "path": "upstream/HKUDS--AI-Researcher"
+    },
+    {
+      "id": "R17",
+      "title": "HKUSTDial/Supervisor-Skills",
+      "url": "https://github.com/HKUSTDial/Supervisor-Skills",
+      "kind": "git",
+      "path": "upstream/HKUSTDial--Supervisor-Skills"
+    },
+    {
+      "id": "R18",
+      "title": "microsoft/ResearchStudio",
+      "url": "https://github.com/microsoft/ResearchStudio",
+      "kind": "git",
+      "path": "upstream/microsoft--ResearchStudio"
+    },
+    {
       "id": "D01",
       "title": "Codex CLI documentation",
       "url": "https://learn.chatgpt.com/docs/non-interactive-mode",
