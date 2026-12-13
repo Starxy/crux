@@ -121,7 +121,22 @@ def render(run: Run, summary: dict) -> str:
     for entry in summary["decisions"]:
         lines += [f"- {entry['target_id']} **{OUTCOMES[entry['outcome']]}**。{plain(entry['rationale'])}"]
     for selection in summary.get("selections", []):
-        lines += [f"- 第 {selection['round']} 轮选择 {selection['parent_id']}。{selection['reason']}。"]
+        parents = items(selection.get("parent_ids", [selection["parent_id"]]))
+        strategy = selection.get("strategy", "revision")
+        lines += [f"- 第 {selection['round']} 轮选择 {parents}（{strategy}）。{selection['reason']}。"]
+    if summary.get("meta_reviews"):
+        lines += ["", "## 跨轮反馈", "", "采纳情况由修订者声明，需对照后续独立复审。", ""]
+        for meta in summary["meta_reviews"]:
+            lines += [f'### [第 {meta["applies_to"]} 轮建议](feedback/{meta["task_id"]}.json)', ""]
+            for row in meta["advice"]:
+                lines += [f'- {row["id"]} · {items(row["sources"])} · {plain(row["issue"])}',
+                          f'  - 改动　{plain(row["action"])}', f'  - 复查　{plain(row["recheck"])}']
+            for batch in summary["feedback_responses"]:
+                if batch["round"] == meta["applies_to"]:
+                    for answer in batch["responses"]:
+                        lines += [f'- [{items(batch["children"])}](feedback/{batch["task_id"]}.json) · '
+                                  f'{answer["advice_id"]} · {answer["decision"]} · {plain(answer["rationale"])}']
+            lines += [""]
     if mode == "single" and spec.workflow in ("baseline", "ideate"):
         lines += ["单智能体自主构思，按返回顺序保留候选。未安排独立审查、Elo 排序或演化，"
                   "候选仍待审查。"]

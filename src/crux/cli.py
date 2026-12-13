@@ -12,7 +12,7 @@ from .adapters.codex import CodexAdapter
 from .adapters.fake import FakeAdapter
 from .blind import export_blind, score_blind
 from .budget import budget_status, create_budget, load_budget
-from .comparison import compare
+from .comparison import FACTORS, compare, contrast
 from .config import MODE_NAMES, Config
 from .diagnostics import diagnose
 from .files import read_json
@@ -93,8 +93,9 @@ def parser() -> argparse.ArgumentParser:
         if name == "verify-plan":
             plan.add_argument("--sha256", required=True, help="冻结时独立保存的 SHA256")
     comparison = commands.add_parser("compare", help="对照同一工作流的单智能体与多智能体运行")
-    comparison.add_argument("single", type=Path, help="单智能体运行目录，也接受原 baseline")
+    comparison.add_argument("single", type=Path, help="单智能体目录，或指定 --factor 时的多智能体对照组")
     comparison.add_argument("multi", type=Path, help="同题、同预算的多智能体运行目录")
+    comparison.add_argument("--factor", choices=tuple(FACTORS), help="比较只改变一个选项的两次多智能体构思")
     for name, description in [("blind", "导出打乱顺序的初始候选和空白复核表"),
                               ("score-blind", "核对人工标注和原运行的文本近邻提示")]:
         cmd = commands.add_parser(name, help=description)
@@ -171,7 +172,9 @@ def main(argv: list[str] | None = None) -> int:
             print("核验通过。实验仍待人工批准。")
             return 0
         if args.command == "compare":
-            print(json.dumps(compare(args.single, args.multi), ensure_ascii=False, indent=2))
+            result = (contrast(args.single, args.multi, args.factor) if args.factor
+                      else compare(args.single, args.multi))
+            print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
         if args.command in ("blind", "score-blind"):
             runs = [args.run, args.other] if args.other else [args.run]

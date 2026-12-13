@@ -11,6 +11,7 @@
 | [crux-literature](../src/crux/skills/crux-literature/SKILL.md) | 研究问题 → 检索策略、来源、筛选与覆盖缺口 |
 | [crux-evidence](../src/crux/skills/crux-evidence/SKILL.md) | 主张与原文 → 逐条定位、支持程度和反证 |
 | [crux-gap](../src/crux/skills/crux-gap/SKILL.md) | 已查正文和筛选记录 → 局限、最近工作对照与可检验的问题 |
+| [crux-meta-review](../src/crux/skills/crux-meta-review/SKILL.md) | 历次审查、分歧和失败 → 有来源的改进建议和复查方法 |
 
 ## 单独使用
 

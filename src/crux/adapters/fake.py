@@ -25,7 +25,18 @@ class FakeAdapter:
                     "testable_predictions": ["在相同条件下重复观察方向一致"],
                     "falsification_conditions": ["在固定对照下差异消失"],
                 })
-            return Response(encode({"proposals": proposals}))
+            result = {"proposals": proposals}
+            if "advice" in request.data:
+                result["responses"] = [
+                    {"advice_id": row["id"], "decision": "defer", "rationale": "模拟流程，待复查"}
+                    for row in request.data["advice"]
+                ]
+            return Response(encode(result))
+        if request.kind == "meta":
+            return Response(encode({"advice": [{
+                "issue": "模拟审查需要复核", "sources": list(request.data["records"])[:2],
+                "action": "分别给出机制和反证", "recheck": "检查是否能区分竞争解释",
+            }]}))
         if request.kind == "pairwise":
             return Response(encode({"judgment": {
                 "candidate_a": "A", "candidate_b": "B", "winner": "a",

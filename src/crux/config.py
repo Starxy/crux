@@ -23,6 +23,10 @@ class Evolution(Record):
     max_rounds: int = Field(default=1, ge=0, le=5)
     survivors: int = Field(default=1, ge=1, le=8)
     children_per_survivor: int = Field(default=1, ge=1, le=4)
+    feedback: bool = False
+    strategies: list[Literal["revision", "simplify", "combine", "alternative"]] = Field(
+        default_factory=lambda: ["revision"], min_length=1, max_length=8,
+    )
 
 
 class Ranking(Record):

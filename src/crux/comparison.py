@@ -62,6 +62,9 @@ def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
         "exact_duplicates": len(result["duplicates"]),
         "initial_text_neighbors": neighbors(initial),
         "children": len(result["hypotheses"]) - len(initial),
+        "meta_reviews": len(result.get("meta_reviews", [])),
+        "feedback_responses": [r["decision"] for batch in result.get("feedback_responses", [])
+                               for r in batch["responses"]],
         "comparisons": len(result["matches"]),
         "skipped_matches": result.get("skipped_matches", []),
         "eligible": len(result["ranking"].get("standings", [])) if expected == "multi" else None,
@@ -78,6 +81,27 @@ def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
             or a.config.with_mode("multi") != b.config.with_mode("multi")):
         raise ValueError("comparison requires identical inputs, configuration and backend")
     return data
+
+
+FACTORS = {"feedback": ("evolution", "feedback"), "strategies": ("evolution", "strategies")}
+
+
+def contrast(control: Path, treatment: Path, factor: str) -> dict:
+    """Same workflow and conditions except for a single declared change."""
+    a, left = measure(control, "multi")
+    b, right = measure(treatment, "multi")
+    if factor not in FACTORS or a.workflow != "ideate" or b.workflow != "ideate":
+        raise ValueError("expected a supported factor and two multi-agent ideation runs")
+    section, key = FACTORS[factor]
+    first, second = a.config.model_dump(), b.config.model_dump()
+    old, new = first[section][key], second[section][key]
+    if old == new:
+        raise ValueError("selected factor did not change")
+    second[section][key] = old
+    data = shared_inputs(a, b.model_copy(update={"config": type(b.config).model_validate(second)}))
+    return {"factor": factor, "from": old, "to": new, "control": left, "treatment": right,
+            "backend": a.backend, "limits": a.config.limits.model_dump(), "inputs_sha256": digest(encode(data)),
+            "limitations": ["仅核对输入和调用上限。实际消耗、模型版本和人工复核需另行对照。"]}
 
 
 def compare(baseline: Path, ideate: Path) -> dict:

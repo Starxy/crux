@@ -17,7 +17,7 @@ class ReviewBatch(Record):
 
 
 def review_job(inputs: Inputs, task_id: str, role: str, targets: dict, deps: tuple[str, ...],
-               skills: dict[str, str] | None):
+               skills: dict[str, str] | None, advice: list[dict] | None = None):
     focus = (
         "综合领域证据、技术方法和实验设计，提出一份审查意见，说明各方面的依据与局限。"
         + "".join(FOCUS.values())
@@ -42,6 +42,9 @@ def review_job(inputs: Inputs, task_id: str, role: str, targets: dict, deps: tup
         ),
         data={**inputs.model_dump(), "targets": targets},
     )
+    if advice:
+        request.data["recheck"] = [{"id": row["id"], "recheck": row["recheck"]} for row in advice]
+        request.instructions += "独立判断并按 recheck 复查上一轮的问题，不能直接采信建议。"
     return Job(guided(request, skills), ReviewBatch, check, deps)
 
 
@@ -80,11 +83,11 @@ def decide(engine: Engine, target: str, reviews: list[dict]) -> Decision:
 
 async def review_targets(
     engine: Engine, summary: dict, targets: dict, *, stage: str, roles: tuple[str, ...],
-    dependencies: tuple[str, ...] = (),
+    dependencies: tuple[str, ...] = (), advice: list[dict] | None = None,
 ) -> tuple[str, ...]:
     jobs = [
         review_job(engine.run.spec.inputs, f"{stage}-{role}", role, targets,
-                   dependencies, engine.run.spec.skills) for role in roles
+                   dependencies, engine.run.spec.skills, advice) for role in roles
     ]
     batches = await engine.batch(jobs)
     by_target = {key: [] for key in targets}
