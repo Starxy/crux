@@ -1,10 +1,11 @@
 """Stage gates for the bounded, pre-registered CPU experiment."""
 
+from .integrity import inspect
 from .policy import Case
 from .session import Session
 from .trials import batch
 
-PHASES = ("baseline", "screen", "final")
+PHASES = ("baseline", "screen", "final", "audit")
 
 
 def baseline(case: Case, rows: list[dict]):
@@ -131,5 +132,8 @@ def run(case: Case, target: str, authorization: dict | None = None) -> Session:
     if not continue_to(session, target, "final", selection["outcome"] == "selected"):
         return session
     locked = [(space, k) for space, k in selection["locked"]]
-    session.step("final", batch(case, locked, "full"), lambda rows: final(case, selection, rows), target == "final")
+    result = session.step("final", batch(case, locked, "full"),
+                          lambda rows: final(case, selection, rows), target == "final")
+    if continue_to(session, target, "audit", result["outcome"] != "execution_failed"):
+        session.step("audit", batch(case, locked, "full"), lambda _: inspect(session), target == "audit")
     return session

@@ -145,7 +145,7 @@ def read_case(run: Path, plan_path: Path, lock: Path, expected: str) -> Case:
     rows = [Sample.model_validate(row) for row in samples]
     validate(plan, rules, split, rows)
     code = {name: Path(__file__).with_name(name).read_bytes() for name in
-            ("worker.py", "evaluator.py", "trials.py", "policy.py", "session.py", "pipeline.py")}
+            ("worker.py", "evaluator.py", "trials.py", "policy.py", "session.py", "pipeline.py", "integrity.py")}
     if digest(code["worker.py"]) != PREDICTOR:
         raise ValueError("predictor code does not match the pinned baseline")
     path = run.parents[1] / "experiments" / expected

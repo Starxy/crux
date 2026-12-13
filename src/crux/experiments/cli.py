@@ -3,7 +3,8 @@
 import json
 from pathlib import Path
 
-from ..files import encode
+from ..files import digest, encode, read_json
+from .claims import check_claim, claim
 from .feedback import feedback
 from .pipeline import PHASES, run
 from .policy import read_case
@@ -12,7 +13,7 @@ from .policy import read_case
 def register(commands):
     cli = commands.add_parser("experiment", help="在冻结计划上运行受限的数值 CPU 样例")
     actions = cli.add_subparsers(required=True, dest="action")
-    for name in ("request", *PHASES, "verify", "feedback"):
+    for name in ("request", *PHASES, "verify", "feedback", "claim", "check-claim"):
         action = actions.add_parser(name)
         action.add_argument("run", type=Path, help="原多智能体构思运行")
         action.add_argument("plan", type=Path)
@@ -20,10 +21,15 @@ def register(commands):
         action.add_argument("--sha256", required=True, help="独立保管的冻结协议哈希")
         if name == "request":
             action.add_argument("out", type=Path, help="写入未批准的审批表 JSON")
-        elif name in {"verify", "feedback"}:
+        elif name in {"verify", "feedback", "claim", "check-claim"}:
             action.add_argument("--result-sha256", help="核对最后一次已保存的阶段清单哈希")
             if name == "feedback":
                 action.add_argument("out", type=Path, help="新的 Markdown 文件，可作为构思的 --context")
+            elif name == "claim":
+                action.add_argument("out", type=Path, help="生成已复核的结果和方法记录")
+                action.add_argument("--cite", action="append", default=[], help="已核查的支持性引用，可重复")
+            elif name == "check-claim":
+                action.add_argument("claim", type=Path, help="待复查的结果与方法记录")
         else:
             auth = action.add_mutually_exclusive_group(required=True)
             auth.add_argument("--approval", type=Path, help="独立核实并填写的人工审批记录")
@@ -37,7 +43,7 @@ def command(args):
             stream.write(encode(case.request()))
         print(json.dumps({"scope": case.scope, "request": str(args.out)}, ensure_ascii=False))
         return 0
-    inspect = args.action in {"verify", "feedback"}
+    inspect = args.action not in PHASES
     authorization = None if inspect else case.authorize(args.approval, args.fixture)
     session = run(case, "verify" if inspect else args.action, authorization)
     if inspect and args.result_sha256 and args.result_sha256 != session.previous:
@@ -47,9 +53,19 @@ def command(args):
             stream.write(feedback(session).encode())
         print(args.out.resolve())
         return 0
+    if args.action in {"claim", "check-claim"}:
+        if args.action == "claim":
+            record = claim(session, args.cite)
+            with args.out.open("xb") as stream:
+                stream.write(encode(record))
+        else:
+            record = check_claim(session, read_json(args.claim))
+        print(json.dumps({"sha256": digest(encode(record)), "outcome": record["conclusion"]["outcome"]}))
+        return 0
     print(json.dumps({"directory": str(case.path), "approval": session.approval["kind"],
                       "backend": case.spec.backend, "phases": session.results, "sha256": session.previous},
                      ensure_ascii=False))
     if args.action == "verify":
         return 0
-    return int(session.results[args.action]["outcome"] in {"execution_failed", "baseline_mismatch"})
+    failures = {"execution_failed", "baseline_mismatch", "integrity_failure"}
+    return int(session.results[args.action]["outcome"] in failures)
