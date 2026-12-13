@@ -147,6 +147,12 @@ Crux 通过 [Codex 非交互接口](https://learn.chatgpt.com/docs/non-interacti
 | `docs/07-候选盲评.md` | 混合两组候选、分发匿名材料、标注和复查文本近邻 |
 | `docs/08-Co-Scientist与ScientistTwo实现进度.md` | 两套系统的逐项对照、验证边界与下一阶段验收条件 |
 | `docs/09-独立科研Skills.md` | 导出独立方法、核对答复和在运行中启用 |
+| `docs/10-文献检索与证据核查.md` | 多来源检索、补检合并、核查表、原文定位和局限对照 |
+| `docs/11-探索反馈与比较.md` | 元审查、演化策略、辩论和离线重放 |
+| `docs/12-受控数值实验.md` | 数值样例、实验审批、参数提议、评价与消融审计 |
+| `docs/13-稿件与模拟评审.md` | 版本化草稿、审稿、回应和补实验 |
+| `examples/numeric-cpu/` | 固定的合成数据及模拟评审记录 |
+| `references/research-skills-review.md` | 九个第三方项目的版本、许可、实现与采用范围 |
 | `VERIFICATION.md` | 离线测试、Codex 试跑、失败分支和复核命令 |
 | `src/crux/`、`tests/` | CLI、调度、工作流、适配器和离线回归 |
 | `examples/review-transfer/` | 公开科研方法试题和提供给两组的同一份摘记 |
