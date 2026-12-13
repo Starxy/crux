@@ -89,15 +89,33 @@ class Query(Record):
     kind: Literal["query", "doi", "arxiv"]
     term: str = Field(max_length=360)
     limit: int = Field(ge=1, le=25)
+    pages: int | None = Field(default=None, ge=2, le=12)
+    page: int | None = Field(default=None, ge=1, le=12)
+    cursor: str | None = Field(default=None, max_length=4096)
 
     @model_validator(mode="after")
     def valid(self):
+        if self.pages is None:
+            if self.page is not None or self.cursor is not None:
+                raise ValueError("unexpected pagination")
+        else:
+            if self.kind != "query" or not self.page or self.page > self.pages:
+                raise ValueError("only topical queries support multiple pages")
+            if self.source in {"crossref", "europepmc"}:
+                if not self.cursor or (self.page == 1 and self.cursor != "*"):
+                    raise ValueError("missing or invalid initial cursor")
+            elif self.cursor is not None:
+                raise ValueError("unexpected cursor")
         if self.kind != "query":
             self.term = identifier(self.term, DOI_PATTERN if self.kind == "doi" else ARXIV_PATTERN)
         if ((self.kind == "arxiv" and self.source not in {"arxiv", "catalog"})
                 or (self.source == "arxiv" and self.kind == "doi")):
             raise ValueError("unsupported identifier for provider")
         return self
+
+    @property
+    def offset(self):
+        return ((self.page or 1) - 1) * self.limit
 
     def url(self) -> str:
         term = self.term
@@ -106,15 +124,19 @@ class Query(Record):
         if self.source == "crossref":
             if self.kind == "doi":
                 return CROSSREF + "/" + urllib.parse.quote(term, safe="/")
-            return CROSSREF + "?" + urllib.parse.urlencode({"query.bibliographic": term, "rows": self.limit})
+            fields = {"query.bibliographic": term, "rows": self.limit}
+            if self.cursor:
+                fields["cursor"] = self.cursor
+            return CROSSREF + "?" + urllib.parse.urlencode(fields)
         if self.source == "arxiv":
             param = ({"id_list": term} if self.kind == "arxiv" else
-                     {"search_query": "all:" + term, "start": 0, "max_results": self.limit})
+                     {"search_query": "all:" + term, "start": self.offset, "max_results": self.limit})
             return ARXIV + "?" + urllib.parse.urlencode(param)
         query = "DOI:" + term if self.kind == "doi" else term
-        return PMC + "search?" + urllib.parse.urlencode(
-            {"query": query, "format": "json", "pageSize": self.limit}, safe=":/"
-        )
+        fields = {"query": query, "format": "json", "pageSize": self.limit}
+        if self.cursor:
+            fields["cursorMark"] = self.cursor
+        return PMC + "search?" + urllib.parse.urlencode(fields, safe=":/")
 
 
 class Result(Record):
@@ -235,6 +257,7 @@ def parse_result(result: Result) -> tuple[list[Paper], int | None, str | None]:
                 else:
                     rows = [p for p in rows if q.term in p.keys() or p.arxiv == q.term]
                 total, convert = len(rows), Paper.model_validate
+                rows = rows[q.offset:]
             elif q.source == "crossref":
                 m = obj["message"]
                 rows = m["items"] if q.kind == "query" else [m]

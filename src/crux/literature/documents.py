@@ -62,7 +62,7 @@ def extract_pdf(data: bytes):
         return tmp.read().decode("utf-8")
 
 
-def acquire(choice: Choice, paper: Paper, root: Path | None, online: bool):
+def acquire(choice: Choice, paper: Paper, root: Path | None, online: bool, rate_limited: set[str]):
     stamp = datetime.now(UTC).date().isoformat()
     if choice.file:
         if root is None:
@@ -85,11 +85,15 @@ def acquire(choice: Choice, paper: Paper, root: Path | None, online: bool):
             return Document(kind="unavailable", error=str(exc), **info)
         return Document(kind="pdf_text" if ext == ".pdf" else "text", raw=body, **info)
     kind, origin = source_for(paper)
-    if online and kind:
+    if kind in rate_limited:
+        error = "skipped_after_http_429"
+    elif online and kind:
         try:
             return Document(kind=kind, origin=origin, accessed_at=stamp, raw=fetch(origin, MAX_TEXT))
         except ValueError as exc:
             error = str(exc)[:120]
+            if error == "http_429":
+                rate_limited.add(kind)
     else:
         error = "offline" if not online else "no_supported_fulltext"
     return Document(kind="unavailable", origin=origin, accessed_at=stamp, error=error)
@@ -120,10 +124,11 @@ def collect(works: list[Work], screen: Path, root: Path | None, online: bool):
     choices = [Choice.model_validate(row) for row in rows]
     papers = selected(choices, works)
     docs = {}
+    rate_limited = set()
     total = 0
     for c in choices:
         if c.work in papers:
-            doc = acquire(c, papers[c.work], root, online)
+            doc = acquire(c, papers[c.work], root, online, rate_limited)
             total += len((doc.raw or "").encode())
             if total > 24 * 1024 * 1024:
                 raise ValueError("reduce collection size")

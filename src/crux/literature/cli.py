@@ -69,6 +69,7 @@ def register(commands):
     mode.add_argument("--online", action="store_true", help="向选定公共数据库发送查询和标识")
     cmd.add_argument("--source", choices=PROVIDERS, action="append", default=[], help="默认所有适用来源")
     cmd.add_argument("--limit", type=int, default=5, help="每个来源每次取回条数上限，1 至 25")
+    cmd.add_argument("--pages", type=int, default=1, help="每个关键词与来源的页数上限，合计不超过 12 次请求")
     verify = actions.add_parser("verify", help="本地重放并核对全部派生产物")
     verify.add_argument("directory", type=Path)
     verify.add_argument("--sha256", help="独立保留的清单哈希")
@@ -117,7 +118,8 @@ def command(args):
     if args.out.exists() or args.out.is_symlink():
         raise ValueError("choose a new output directory")
     if args.action == "search":
-        result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog, args.expect)
+        result = search.run(args.query, args.doi, args.arxiv, args.source, args.limit, args.catalog,
+                            args.expect, args.pages)
         packet = Packet(search=result)
     elif args.action == "gaps":
         packet, _, _ = read(args.directory, args.sha256)

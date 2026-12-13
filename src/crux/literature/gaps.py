@@ -44,6 +44,7 @@ def analyze(proposals: list[Question], audit: dict, collection: Collection,
         "no_hits": [q["id"] for q in search["queries"] if not q["retrieved"] and not q["error"]],
         "failed": [q["id"] for q in search["queries"] if q["error"]],
         "truncated": [q["id"] for q in search["queries"] if q["total"] is not None
+                      and q.get("page_status") not in {"continued", "exhausted"}
                       and q["total"] > q["retrieved"]],
         "pending": [c.work for c in collection.choices if c.decision == "pending"],
         "no_body": [work for work, d in documents.items() if d["access"] != "body"],

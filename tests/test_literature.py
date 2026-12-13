@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from crux.files import encode, read_json
 from crux.literature import search
@@ -87,3 +88,84 @@ class LiteratureTests(TestCase):
         self.assertIsNone(NoRedirect().redirect_request(None))
         with self.assertRaises(ValueError):
             fetch("https://example.org/paper")
+
+    def test_pages_follow_only_provider_cursors_and_stop_early(self):
+        token = "next+/=&query=not_a_query"
+        cross1 = {"message": {"items": [CROSS], "total-results": 2, "next-cursor": token}}
+        cross2 = {"message": {"items": [dict(CROSS, DOI="10.1234/b")], "total-results": 2}}
+        epmc1 = {"resultList": {"result": [PMC]}, "hitCount": 2, "nextCursorMark": token}
+        epmc2 = {"resultList": {"result": [dict(PMC, doi="10.1234/b", pmcid="PMC2345")]}, "hitCount": 2}
+        arxiv1 = ATOM.replace("<entry>", "<totalResults>2</totalResults><entry>")
+        arxiv2 = arxiv1.replace("2501.01234", "2501.01235")
+        raw = [json.dumps(cross1), json.dumps(cross2), arxiv1, arxiv2, json.dumps(epmc1), json.dumps(epmc2)]
+        dest = self.root / "paged"
+        with patch.object(search, "fetch", side_effect=raw) as get:
+            report = json.loads(invoke("literature", "search", dest, "--online", "--query", "test",
+                                       "--pages", 3, "--limit", 1))
+            args = [parse_qs(urlsplit(call.args[0]).query) for call in get.call_args_list]
+            self.assertEqual(len(args), 6)
+            self.assertEqual(args[0]["cursor"], ["*"])
+            self.assertEqual(args[1]["cursor"], [token])
+            self.assertEqual(args[3]["start"], ["1"])
+            self.assertEqual(args[5]["cursorMark"], [token])
+            self.assertEqual(args[5]["query"], ["test"])
+        self.assertEqual((report["hits"], report["works"]), (6, 4))
+        log = read_json(dest / "search.json")["queries"]
+        self.assertEqual([q["page_status"] for q in log], ["continued", "exhausted"] * 3)
+        with patch.object(search, "fetch", side_effect=AssertionError):
+            packet = read(dest, report["sha256"])[0]
+        original = packet.search.results
+        for bad in [original[:1], original[1:], [original[0], original[3]]]:
+            packet.search.results = bad
+            with self.assertRaises(ValueError):
+                search.index(packet.search)
+
+    def test_page_error_preserves_hits_and_caps_before_network(self):
+        with patch.object(search, "fetch", side_effect=AssertionError):
+            for extra in [("--query", "test", "--pages", 5), ("--query", "test", "--pages", 0),
+                          ("--doi", "10.1234/a", "--pages", 2),
+                          ("--query", "test", "--pages", 4, "--arxiv", "2501.01234")]:
+                invoke("literature", "search", self.root/"bad", "--online", *extra, expected=2)
+        for index, (cursor, failure) in enumerate([("*", "repeated_cursor"), (None, "invalid_cursor"),
+                                                    ("p2", "http_429")]):
+            dest = self.root / str(index)
+            raw = json.dumps({"message":{"items":[CROSS], "total-results": 9, "next-cursor": cursor}})
+            with patch.object(search, "fetch", side_effect=[raw, ValueError("http_429")]) as get:
+                report = json.loads(invoke("literature", "search", dest, "--online", "--source", "crossref",
+                                           "--query", "test", "--pages", 2, "--limit", 1, expected=1))
+                self.assertEqual(get.call_count, 2 if cursor == "p2" else 1)
+            self.assertEqual((report["status"], report["works"]), ("partial", 1))
+            self.assertEqual(read_json(dest/"search.json")["queries"][-1]["error"], failure)
+            invoke("literature", "verify", dest)
+
+    def test_catalog_pagination_distinguishes_limits_from_end(self):
+        catalog = self.root / "catalog.json"
+        catalog.write_bytes(encode([dict(title=f"Study {i}", doi=f"10.1234/{i}") for i in range(5)]))
+        for count, reason in [(2, "page_limit"), (3, "exhausted")]:
+            dest = self.root / str(count)
+            invoke("literature", "search", dest, "--catalog", catalog, "--query", "Study",
+                   "--limit", 2, "--pages", count)
+            works = read_json(dest/"works.json")
+            self.assertEqual(len(works), min(count * 2, 5))
+            self.assertEqual(read_json(dest/"search.json")["queries"][-1]["page_status"], reason)
+
+    def test_rate_limit_stops_only_the_affected_provider(self):
+        raw = json.dumps({"message": {"items": [CROSS], "total-results": 1}})
+        dest = self.root / "limited"
+        with patch.object(search, "fetch", side_effect=[raw, ValueError("http_429"), raw]) as get:
+            invoke("literature", "search", dest, "--online", "--query", "one", "--query", "two",
+                   "--source", "crossref", "--source", "arxiv", "--pages", 2, expected=1)
+            self.assertEqual(get.call_count, 3)
+        self.assertEqual([q["error"] for q in read_json(dest/"search.json")["queries"]],
+                         [None, "http_429", None, "skipped_after_http_429"])
+        invoke("literature", "verify", dest)
+
+    def test_repeated_page_does_not_report_completed_coverage(self):
+        raw = ATOM.replace("<entry>", "<totalResults>2</totalResults><entry>")
+        dest = self.root / "duplicate"
+        with patch.object(search, "fetch", side_effect=[raw, raw]):
+            invoke("literature", "search", dest, "--online", "--query", "study", "--source", "arxiv",
+                   "--limit", 1, "--pages", 3, expected=1)
+        result = read_json(dest / "search.json")
+        self.assertEqual((result["status"], result["works"]), ("partial", 1))
+        self.assertEqual(result["queries"][-1]["error"], "repeated_page")

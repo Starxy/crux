@@ -181,6 +181,17 @@ class EvidenceTests(TestCase):
             result = parse_json(self.collect("--documents", self.root, expected=1))
             self.assertEqual(result["unavailable"], {"S001": error})
 
+    def test_rate_limit_keeps_other_fulltext_channel_available(self):
+        self.catalog.write_bytes(encode(CATALOG + [{"title": "Fixture C", "arxiv": "2501.01235v1"}]))
+        self.search = self.root / "with-third"
+        invoke("literature", "search", self.search, "--query", "fixture", "--catalog", self.catalog)
+        self.choices.append(dict(work="S003", hit="R003", decision="include", reason="same criterion"))
+        with patch.object(documents, "fetch", side_effect=[ValueError("http_429"), XML]) as get:
+            result = parse_json(self.collect("--online", expected=1))
+            self.assertEqual(get.call_count, 2)
+        self.assertEqual(result["full_texts"], 1)
+        self.assertEqual(result["unavailable"], {"S001": "http_429", "S003": "skipped_after_http_429"})
+
     def test_html_version_and_jats_doi_must_match_when_present(self):
         self.catalog.write_bytes(encode([CATALOG[0], dict(CATALOG[1], doi="10.1234/one")]))
         self.search = self.root / "with-doi"

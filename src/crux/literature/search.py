@@ -1,12 +1,13 @@
 """Bounded searches, with one preserved response per provider and query."""
 
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 
-from ..files import digest, encode, read_text
+from ..files import digest, encode, parse_json, read_text
 from ..models import Identifier, Record
 from .sources import PROVIDERS, Paper, Query, Result, fetch, normalize, parse_result
 
@@ -47,10 +48,50 @@ class Work(Record):
         return {key.casefold() for h in self.hits for key in h.paper.keys()}
 
 
+@dataclass
+class Pages:
+    cursors: set[str] = field(default_factory=set)
+    seen: set[tuple] = field(default_factory=set)
+
+
+def advance(result: Result, hits: list[Paper], total: int | None, error: str | None,
+            history: Pages) -> tuple[Query | None, str, str | None]:
+    """Compute the next request solely from this response and the original limits."""
+    q = result.query
+    if error or total is None:
+        return None, "error", error
+    ids = {(p.arxiv, p.doi, p.pmcid, p.pmid) for p in hits}
+    if ids and ids <= history.seen:
+        return None, "error", "repeated_page"
+    history.seen.update(ids)
+    if q.offset + len(hits) >= total:
+        return None, "exhausted", None
+    if len(hits) < q.limit:
+        return None, "error", "incomplete_page"
+    if q.page == q.pages:
+        return None, "page_limit", None
+    cursor = None
+    if q.cursor is not None:
+        history.cursors.add(q.cursor)
+        data = parse_json(result.raw)
+        cursor = (data["message"].get("next-cursor") if q.source == "crossref"
+                  else data.get("nextCursorMark"))
+        if not isinstance(cursor, str) or not cursor or len(cursor) > 4096 or any(c.isspace() for c in cursor):
+            return None, "error", "invalid_cursor"
+        if cursor in history.cursors:
+            return None, "error", "repeated_cursor"
+    return Query(**dict(q.model_dump(), page=q.page + 1, cursor=cursor)), "continued", None
+
+
 def run(queries: list[str], dois: list[str], arxiv: list[str], providers: list[str],
-        limit: int, catalog: Path | None, expected: list[str]) -> Search:
+        limit: int, catalog: Path | None, expected: list[str], pages: int = 1) -> Search:
     if catalog and providers:
         raise ValueError("catalog mode cannot select online providers")
+    if not 1 <= pages <= 12 or (not queries and pages > 1):
+        raise ValueError("use 1 to 12 pages with --query")
+    known = list(dict.fromkeys(normalize(e) for e in expected))
+    if any(not e for e in known):
+        raise ValueError("expected publication identifiers cannot be empty")
     jobs = []
     modes = (("query", queries, PROVIDERS), ("doi", dois, ("crossref", "europepmc")),
              ("arxiv", arxiv, ("arxiv",)))
@@ -60,22 +101,38 @@ def run(queries: list[str], dois: list[str], arxiv: list[str], providers: list[s
             raise ValueError(f"no selected provider supports {kind}")
         for term in dict.fromkeys(terms):
             for provider in sources:
-                jobs.append(Query(kind=kind, source=provider, term=term, limit=limit))
-    if not 1 <= len(jobs) <= 12:
-        raise ValueError("request 1 to 12 provider queries")
+                paging = {}
+                if pages > 1 and kind == "query":
+                    paging = {"pages": pages, "page": 1}
+                    if provider in {"crossref", "europepmc"}:
+                        paging["cursor"] = "*"
+                job = Query(kind=kind, source=provider, term=term, limit=limit, **paging)
+                if job not in jobs:
+                    jobs.append(job)
+    if not 1 <= sum(q.pages or 1 for q in jobs) <= 12:
+        raise ValueError("request 1 to 12 provider queries including all requested pages")
     raw = read_text(catalog) if catalog else None
     timestamp = datetime.now(UTC).isoformat()
     results = []
+    rate_limited = set()
     for q in jobs:
-        url = q.url()
-        try:
-            result = Result(query=q, url=url, raw=raw if catalog else fetch(url))
-        except ValueError as exc:
-            result = Result(query=q, url=url, error=str(exc)[:120])
-        results.append(result)
-    return Search(timestamp=timestamp, results=results, expected=list(dict.fromkeys(
-        normalize(e) for e in expected
-    )))
+        history = Pages()
+        while q:
+            url = q.url()
+            if q.source in rate_limited:
+                results.append(Result(query=q, url=url, error="skipped_after_http_429"))
+                break
+            try:
+                result = Result(query=q, url=url, raw=raw if catalog else fetch(url))
+            except ValueError as exc:
+                result = Result(query=q, url=url, error=str(exc)[:120])
+                if result.error == "http_429":
+                    rate_limited.add(q.source)
+            results.append(result)
+            if not q.pages:
+                break
+            q, _, _ = advance(result, *parse_result(result), history)
+    return Search(timestamp=timestamp, results=results, expected=known)
 
 
 def group(hits: list[Hit]) -> list[Work]:
@@ -111,14 +168,25 @@ def group(hits: list[Hit]) -> list[Work]:
 
 def index(search: Search) -> tuple[list[Work], dict]:
     hits, log = [], []
+    pending, history = None, Pages()
     for i, result in enumerate(search.results, 1):
+        q = result.query
+        if (pending is not None and q != pending) or (pending is None and (q.page or 1) != 1):
+            raise ValueError("page does not follow the recorded provider response")
         papers, total, error = parse_result(result)
+        info = q.model_dump(exclude_none=True)
+        if q.pages:
+            if q.page == 1:
+                history = Pages()
+            pending, info["page_status"], error = advance(result, papers, total, error, history)
         key = f"Q{i:03d}"
-        log.append({"id": key, **result.query.model_dump(), "url": result.url,
+        log.append({"id": key, **info, "url": result.url,
                     "total": total, "retrieved": len(papers), "error": error,
                     "response_sha256": digest(result.raw.encode()) if result.raw else None})
         for paper in papers:
             hits.append(Hit(id=f"R{len(hits)+1:03d}", query=key, paper=paper))
+    if pending is not None:
+        raise ValueError("missing continuation of a paged query")
     works = group(hits)
     errors = sum(bool(row["error"]) for row in log)
     status = ("failed" if errors == len(log) and not hits else "partial" if errors

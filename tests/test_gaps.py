@@ -83,3 +83,13 @@ class GapTests(TestCase):
         self.assertEqual(result["coverage"]["no_hits"], ["Q002"])
         self.assertEqual(result["coverage"]["no_body"], ["S002"])
         self.assertEqual(result["questions"]["G1"]["disposition"], "open_question")
+
+    def test_completed_pagination_is_not_a_search_gap(self):
+        f = self.fixture
+        f.search = self.root / "paged"
+        invoke("literature", "search", f.search, "--catalog", f.catalog, "--query", "fixture",
+               "--limit", 1, "--pages", 3)
+        f.remote()
+        f.check_rows([evidence.check()])
+        self.gaps(question())
+        self.assertEqual(read_json(self.out / "gaps.json")["coverage"]["truncated"], [])
