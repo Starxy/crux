@@ -44,6 +44,7 @@ class Engine:
         self.limits = run.spec.config.limits
         self.pause_at = self.calls + pause_after if pause_after else None
         self.completed: dict[str, str] = {}
+        self.completed_attempts: dict[str, int] = {}
         self.slots = asyncio.Semaphore(self.limits.max_concurrent_agents)
 
     @property
@@ -99,6 +100,7 @@ class Engine:
         value = job.output.model_validate(parse_json((self.run.path / name).read_text(encoding="utf-8")))
         job.check(value)
         self.completed[task.id] = ended
+        self.completed_attempts[task.id] = task.attempts
         self.run.event("reused", task=task.id, attempt=task.attempts)
         return value
 
@@ -198,4 +200,5 @@ class Engine:
             if error:
                 raise Halt("failed", f"{task.id}: {error}")
             self.completed[task.id] = ended
+            self.completed_attempts[task.id] = task.attempts
             return value

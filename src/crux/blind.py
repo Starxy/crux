@@ -65,10 +65,18 @@ def source(path: Path) -> tuple[RunSpec, dict, list[dict]]:
         if idea.question_id != spec.inputs.question.id:
             raise ValueError("hypothesis belongs to a different question")
         idea.check_evidence(spec.inputs.evidence_ids)
-    return spec, {
+    identity = {
         "run_id": path.name, "manifest_sha256": digest((path / "manifest.json").read_bytes()),
         "agent_mode": spec.config.agent_mode, "hints": neighbors(ideas),
-    }, ideas
+    }
+    if summary.get("graphs"):
+        graph = summary["graphs"][0]
+        identity["mechanism"] = {
+            "vertices": graph["vertices"],
+            "hints": sorted({tuple(sorted((row["source"], row["neighbor"]))) for row in graph["links"]
+                             if row["relation"] == "overlap"}),
+        }
+    return spec, identity, ideas
 
 
 def anonymous(text: str) -> str:
@@ -202,16 +210,30 @@ def score_blind(runs: list[Path], directory: Path, labels: Path | None = None,
         item = supplied.get((a, b)) or PairLabel(a=a, b=b)
         results.append({**item.model_dump(), "hint": hint})
     within = [pair for pair in results if pair["hint"] is not None]
+    graph_results = {}
+    for source_info in key["sources"]:
+        if not (graph := source_info.get("mechanism")):
+            continue
+        rid = source_info["run_id"]
+        matched, proposed = [], []
+        for row in within:
+            a, b = mapping[row["a"]], mapping[row["b"]]
+            ids = sorted([a["hypothesis_id"], b["hypothesis_id"]])
+            if a["run_id"] == rid and set(ids) <= set(graph["vertices"]):
+                matched.append(row)
+                proposed.append({**row, "hint": ids in graph["hints"]})
+        graph_results[rid] = {"lexical": evaluate(matched), "mechanism": evaluate(proposed)}
     return {
         "packet_sha256": sha, "labels_sha256": digest(raw),
         "reviewer": data.reviewer, "sources": key["sources"], "mapping": mapping,
         "within_runs": evaluate(within),
+        "graph_comparison": graph_results,
         "by_run": {rid: evaluate([p for p in within if mapping[p["a"]]["run_id"] == rid])
                    for rid in hints},
         "between_runs": counts([pair for pair in results if pair["hint"] is None]),
         "pairs": results,
         "limitations": [
-            "只检验初始候选的文本近邻提示。跨运行候选没有原始提示，仅统计人工判断。",
+            "只检验初始候选的近邻提示。相似图对照只用两边均在图中的同批候选。跨运行仅统计人工判断。",
             "未标注或不确定的判断不进入误报率和漏报率。分母为零时保留空值。",
             "复核人代号由填表者提供。结果不改变原假设、排名或实验资格。",
         ],

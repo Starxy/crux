@@ -114,6 +114,20 @@ def render(run: Run, summary: dict) -> str:
     if summary.get("skipped_matches"):
         skipped = items([m["id"] for m in summary["skipped_matches"]])
         lines += [f"> **排名不完整**。已跳过失败比较 {skipped}，没有据此更新分数。", ""]
+    if summary.get("schedules"):
+        lines += ["## 调度与分歧复查", "", "相似关系仅为审查提示。质疑与答辩不计分，复判单列。", ""]
+        for plan in summary["schedules"]:
+            step = plan["round"]
+            lines += [f'- [第 {step} 轮配对](schedule/r{step}.json) · 可用调用 {plan["available_calls"]} · '
+                      f'预留 {plan["reserve"]} · 剩余 {plan["remaining_calls"]} · 辩论 {plan["debate"]}']
+        for graph in summary.get("graphs", []):
+            step = graph["round"]
+            lines += [f'- [第 {step} 轮机制与预测](graph/r{step}.json) · {len(graph["links"])} 条关联']
+        for rec in summary.get("debates", []):
+            lines += [f'- [{rec["candidate_a"]} 与 {rec["candidate_b"]} 的质疑和答辩]'
+                      f'(debates/r{rec["round"]}.json) · 触发场次 {items(rec["matches"])} · '
+                      f'复判任务 {rec["judge"]}']
+        lines += [""]
     lines += ranking_lines(summary)
     if "hypotheses" in summary:
         lines += candidate_lines(summary)

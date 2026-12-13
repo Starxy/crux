@@ -37,6 +37,18 @@ class FakeAdapter:
                 "issue": "模拟审查需要复核", "sources": list(request.data["records"])[:2],
                 "action": "分别给出机制和反证", "recheck": "检查是否能区分竞争解释",
             }]}))
+        if request.kind == "proximity":
+            keys = sorted(request.data["targets"])
+            return Response(encode({"links": [
+                {"source": key, "neighbor": keys[(keys.index(key) + 1) % len(keys)],
+                 "relation": "uncertain", "mechanism": "模拟机制", "observation": "待独立复查"}
+                for key in request.data["fresh"]
+            ]}))
+        if request.kind in {"challenge", "reply"}:
+            return Response(encode({"arguments": [
+                {"candidate": label, "argument": f"模拟 {request.kind}，缺少实测依据",
+                 "observation": "需独立测量", "evidence_ids": ids[:1]} for label in ("A", "B")
+            ]}))
         if request.kind == "pairwise":
             return Response(encode({"judgment": {
                 "candidate_a": "A", "candidate_b": "B", "winner": "a",

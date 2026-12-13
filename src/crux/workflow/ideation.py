@@ -3,10 +3,11 @@
 from ..adapters.base import Request
 from ..engine import Engine, Job
 from ..methods import guided
-from ..models import Hypothesis, Pairwise, Proposal, Record, check_references
-from ..ranking import normalized, replay, schedule, similarities
+from ..models import Hypothesis, Proposal, Record
+from ..ranking import normalized, similarities
 from .assessment import review_targets
 from .feedback import ResponseToAdvice, summarize
+from .tournament import tournament
 
 ROUTES = ("机制与因果解释", "对照与测量误差", "边界条件与失败模式", "替代的简单解释")
 
@@ -17,10 +18,6 @@ class Proposals(Record):
 
 class Revisions(Proposals):
     responses: list[ResponseToAdvice]
-
-
-class Comparison(Record):
-    judgment: Pairwise
 
 
 def propose(engine: Engine, task_id: str, count: int, role: str, *, parents: list[dict] | None = None,
@@ -79,6 +76,13 @@ def accept_proposals(engine: Engine, summary: dict, job: Job, batch: Proposals) 
             parent_ids=list(data.get("targets", {})), status="proposed",
         ).model_dump()
         duplicate, related = similarities(summary["hypotheses"], idea)
+        if duplicate and engine.run.spec.config.ranking.proximity == "mechanism":
+            # Identical wording can hide different predictions or falsifiers.
+            exact = next((h["id"] for h in summary["hypotheses"]
+                          if all(h[k] == idea[k] for k in Proposal.model_fields)), None)
+            if not exact:
+                related.append(duplicate)
+            duplicate = exact
         engine.run.record(f"hypotheses/{key}.json", idea)
         summary["hypotheses"].append(idea)
         summary["origins"][key] = job.request.id
@@ -95,34 +99,6 @@ def accept_proposals(engine: Engine, summary: dict, job: Job, batch: Proposals) 
         engine.run.record(f"feedback/{job.request.id}.json", record)
         summary["feedback_responses"].append(record)
     return targets
-
-
-def pair_job(engine: Engine, key: str, a: dict, b: dict, deps: tuple[str, ...]) -> Job[Comparison]:
-    inputs = engine.run.spec.inputs
-    config = engine.run.spec.config.ranking
-
-    def check(response: Comparison) -> None:
-        match = response.judgment
-        if (match.candidate_a, match.candidate_b) != ("A", "B"):
-            raise ValueError("unexpected pair labels")
-        if match.winner == "abstain" and not config.allow_abstain:
-            raise ValueError("abstention disabled")
-        check_references(match.evidence_ids, inputs.evidence_ids)
-
-    # No parent, author, score or review is visible to the pair judge.
-    targets = {label: {k: idea[k] for k in Proposal.model_fields}
-               for label, idea in (("A", a), ("B", b))}
-    request = Request(
-        id=key, kind="pairwise", role="judge",
-        instructions=(
-            "比较两个候选的可证伪性、可行性和潜在价值。不要按位置、篇幅或文采裁决。"
-            "candidate_a 固定填 A，candidate_b 固定填 B。winner 用 a、b 或 tie。"
-            + ("无法判断时用 abstain。" if config.allow_abstain else "")
-            + "在 judgment 中只引用所给证据 ID，理由和不确定性分别限一句。"
-        ),
-        data={**inputs.model_dump(), "targets": targets},
-    )
-    return Job(guided(request, engine.run.spec.skills), Comparison, check, deps)
 
 
 def select(summary: dict, count: int) -> list[str]:
@@ -142,7 +118,6 @@ async def ideate(engine: Engine, summary: dict) -> None:
     gen, evo, rank = spec.config.generation, spec.config.evolution, spec.config.ranking
     summary.update(hypotheses=[], origins={}, duplicates={}, similar={}, matches=[], ranking={},
                    skipped_matches=[], selections=[])
-    omissions = summary.get("parent", {}).get("omitted_matches", {})
     if spec.config.agent_mode == "single":
         job = propose(engine, "solo", gen.initial_count, "solo")
         accept_proposals(engine, summary, job, await engine.execute(job))
@@ -167,38 +142,19 @@ async def ideate(engine: Engine, summary: dict) -> None:
             dependencies=tuple(job.request.id for job in jobs), advice=advice,
         )
         pool = {idea["id"]: idea for idea in summary["hypotheses"]}
-        ids = [d["target_id"] for d in summary["decisions"] if d["outcome"] == "eligible"]
-        offset = len(summary["matches"]) + len(summary["skipped_matches"])
-        remaining = rank.max_matches - offset
-        rounds_left = evo.max_rounds - step + 1
-        quota = (remaining + rounds_left - 1) // rounds_left
-        pairs = schedule(ids, set(fresh), quota, rank, step)
-        judges, active = [], []
-        for i, (a, b) in enumerate(pairs, start=1):
-            key = f"M{offset + i:03d}"
-            judge = pair_job(engine, key, pool[a], pool[b], reviews)
-            if key in omissions:
-                if omissions[key] != judge.key():
-                    raise ValueError(f"cannot omit changed match: {key}")
-                summary["skipped_matches"].append({"id": key, "candidate_a": a, "candidate_b": b})
-                continue
-            judges.append(judge)
-            active.append((a, b))
-        results = await engine.batch(judges)
-        for job, (a, b), result in zip(judges, active, results, strict=True):
-            match = dict(result.judgment.model_dump(), id=job.request.id, round=step,
-                         candidate_a=a, candidate_b=b)
-            engine.run.record(f"matches/{job.request.id}.json", match)
-            summary["matches"].append(match)
-        summary["ranking"] = replay(ids, summary["matches"], rank)
+        deps, allowed = await tournament(engine, summary, step, set(fresh), reviews)
         if step == evo.max_rounds:
+            if rank.adaptive or rank.debate_rounds or rank.proximity == "mechanism":
+                summary["stop"] = "已达计划轮次"
             break
-        survivors = select(summary, evo.survivors)
+        if allowed == 0:
+            summary["stop"] = "剩余调用不足以修订并完成复审"
+            break
+        survivors = select(summary, allowed or evo.survivors)
         if not survivors:
             summary["stop"] = "没有可晋级或可修订的候选"
             break
         positions = {row["id"]: row for row in summary["ranking"]["standings"]}
-        deps = reviews + tuple(job.request.id for job in judges)
         if evo.feedback:
             meta_id, advice = await summarize(engine, summary, step, deps)
             deps += (meta_id,)

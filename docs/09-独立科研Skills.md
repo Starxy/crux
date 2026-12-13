@@ -12,6 +12,8 @@
 | [crux-evidence](../src/crux/skills/crux-evidence/SKILL.md) | 主张与原文 → 逐条定位、支持程度和反证 |
 | [crux-gap](../src/crux/skills/crux-gap/SKILL.md) | 已查正文和筛选记录 → 局限、最近工作对照与可检验的问题 |
 | [crux-meta-review](../src/crux/skills/crux-meta-review/SKILL.md) | 历次审查、分歧和失败 → 有来源的改进建议和复查方法 |
+| [crux-proximity](../src/crux/skills/crux-proximity/SKILL.md) | 机制和预测 → 近邻与区分观测 |
+| [crux-debate](../src/crux/skills/crux-debate/SKILL.md) | 匿名候选和证据 → 成对质疑或答辩 |
 
 ## 单独使用
 

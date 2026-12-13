@@ -24,6 +24,7 @@ from .methods import versions
 from .protocol import freeze, verify_plan
 from .storage import RunSpec, now, verify
 from .workflow.assessment import FOCUS
+from .workflow.replay import replay_run
 from .workflow.runner import resume, retry, start
 
 
@@ -111,6 +112,8 @@ def parser() -> argparse.ArgumentParser:
     labeling.add_argument("--reviewer", required=True, help="个人代号，例如 R01")
     verify_cmd = commands.add_parser("verify", help="核验运行目录的文件与哈希清单")
     verify_cmd.add_argument("run", type=Path)
+    replay_cmd = commands.add_parser("replay", help="仅用已完成的任务记录重算工作流，不调用模型")
+    replay_cmd.add_argument("run", type=Path)
     diagnostic = commands.add_parser("diagnose", help="离线核验运行和前序重试，输出耗时、失败阶段与用量 JSON")
     diagnostic.add_argument("run", type=Path, nargs="+", help="可给出多个目录，共同前序只计一次")
     resume_cmd = commands.add_parser("resume", help="恢复已暂停或中断的运行，不重复成功任务")
@@ -193,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:
                 print("已中断，已保存的判断仍可继续。", file=sys.stderr)
                 return 130
+            return 0
+        if args.command == "replay":
+            print(json.dumps(asyncio.run(replay_run(args.run)), ensure_ascii=False))
             return 0
         if args.command == "verify":
             result = verify(args.run)

@@ -63,6 +63,9 @@ def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
         "initial_text_neighbors": neighbors(initial),
         "children": len(result["hypotheses"]) - len(initial),
         "meta_reviews": len(result.get("meta_reviews", [])),
+        "graph_rounds": len(result.get("graphs", [])),
+        "debates": len(result.get("debates", [])),
+        "stop": result.get("stop"),
         "feedback_responses": [r["decision"] for batch in result.get("feedback_responses", [])
                                for r in batch["responses"]],
         "comparisons": len(result["matches"]),
@@ -83,7 +86,9 @@ def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
     return data
 
 
-FACTORS = {"feedback": ("evolution", "feedback"), "strategies": ("evolution", "strategies")}
+FACTORS = {"feedback": ("evolution", "feedback"), "strategies": ("evolution", "strategies"),
+           "adaptive": ("ranking", "adaptive"), "proximity": ("ranking", "proximity"),
+           "debate_rounds": ("ranking", "debate_rounds")}
 
 
 def contrast(control: Path, treatment: Path, factor: str) -> dict:

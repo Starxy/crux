@@ -11,6 +11,7 @@ ROUTES = {
     "review": "review", "generate": "hypothesize", "baseline": "hypothesize",
     "pairwise": "compare", "evolve": "revise",
     "meta": "meta-review",
+    "proximity": "proximity", "challenge": "debate", "reply": "debate",
 }
 NAMES = tuple(sorted({"crux-" + name for name in (*ROUTES.values(), "literature", "evidence", "gap")}))
 FRONT = re.compile(

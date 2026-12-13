@@ -36,6 +36,9 @@ class Ranking(Record):
     shuffle_positions: bool = True
     allow_abstain: bool = True
     seed: int = 42
+    proximity: Literal["lexical", "mechanism"] = "lexical"
+    adaptive: bool = False
+    debate_rounds: int = Field(default=0, ge=0, le=3)
 
 
 class Limits(Record):

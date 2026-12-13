@@ -60,7 +60,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 | `budget create`、`budget show` | 为多次运行设置一个共享调用上限，查看各运行已占用和剩余的次数 |
 | `diagnose` | 离线核对每次尝试的耗时、失败阶段、用量和前序运行的复用情况 |
 | `blind`、`label`、`score-blind` | [导出候选盲评材料](docs/07-候选盲评.md)，在终端逐对标注，复查文本相似提示的漏报与误报 |
-| `verify`、`resume`、`retry` | 校验产物、在原目录恢复、从失败记录新建运行 |
+| `verify`、`replay`、`resume`、`retry` | 校验产物、从原答复[离线重放](docs/11-探索反馈与比较.md)、在原目录恢复、从失败记录新建运行 |
 | `design`、`verify-plan` | [冻结和复查实验计划](docs/06-冻结实验协议.md)，不执行代码 |
 
 输入自己的研究目标时，可用 `--project` 指定项目名，`--context` 附加方案或约束，`--evidence` 提供[摘记数组](examples/review-transfer/evidence.json)，`--config` 选择[小预算配置](examples/review-transfer/pilot.json)，`--workspace` 指定本地存储目录。每个输入文本文件最多 1 MiB。项目名和证据 ID 以英文字母或数字开头，最多 64 个字符，可包含下划线和连字符。证据必须带来源、定位、主张和核查状态，程序检查 ID 和归属，内容仍需人工复核。
