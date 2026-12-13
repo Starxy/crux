@@ -119,7 +119,35 @@ class PaperTests(CpuFixture, unittest.TestCase):
         invoke("paper", "verify", *previous_args, study, *opts)
         self.assertTrue((study / f"study-{session.previous}.json").is_file())
         meta = read_json(self.judgment)
-        meta["rulings"] = [dict(meta["rulings"][1], disposition="addressed", reason="test-only adjudication")]
+        # A further request for new validation cannot be met by resubmitting this same batch.
+        repeat = self.root / "revalidate"
+        meta["rulings"] = [dict(meta["rulings"][1], disposition="revalidate", reason="new cohort needed")]
+        self.judgment.write_bytes(encode(meta))
+        invoke("paper", "meta", *previous_args, study, repeat, "--input", self.judgment, *opts)
+        invoke("paper", "respond", *previous_args, repeat, self.root/"reuse",
+               "--input", self.replies, *opts, expected=2)
+        self.assertFalse((self.root/"reuse").exists())
+
+        # A genuinely different third set of synthetic test rows remains admissible.
+        third = self.root / "third"
+        shutil.copytree(newer, third)
+        for sample in rows:
+            if sample["id"].startswith("H"):
+                sample["x"] += 100
+                sample["y"] += 100
+        (third/"data.json").write_bytes(encode(rows))
+        self.plan = third/"plan.json"
+        self.refreeze("third")
+        case = self.case()
+        again = complete(case, case.authorize(self.simulated_approval(case), False))
+        self.replies.write_bytes(encode(dict(response, replies=[dict(row, study_sha256=again.previous)])))
+        third_opts = ["--study", self.origin, self.plan, self.lock, self.sha, again.previous]
+        later = self.root / "later"
+        newest = parse_json(invoke("paper", "respond", *previous_args, repeat, later,
+                                   "--input", self.replies, *opts, *third_opts))
+        self.assertEqual((newest["version"], newest["status"]), (4, "awaiting_meta_review"))
+        invoke("paper", "verify", *previous_args, later, *opts, *third_opts)
+        meta["rulings"] = [dict(meta["rulings"][0], disposition="addressed", reason="test-only adjudication")]
         self.judgment.write_bytes(encode(meta))
         closed = parse_json(invoke("paper", "meta", *previous_args, study, self.root / "closed",
                                    "--input", self.judgment, *opts))

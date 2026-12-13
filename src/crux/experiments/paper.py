@@ -86,20 +86,20 @@ def bind(items: list, active: dict):
         raise ValueError("address every active comment once, using its original ID")
 
 
-def study_record(primary: Session, study: Session) -> dict:
+def study_record(primary: Session, study: Session, prior: tuple[Session, ...]) -> dict:
     left, right = primary.case, study.case
     if (study.approval["kind"] != "attestation" or left.identity == right.identity
             or left.spec.inputs.question.statement != right.spec.inputs.question.statement
             or (left.spec.backend != "fake" and right.spec.backend == "fake")):
         raise ValueError("supplement needs a separate approved protocol for the same research question")
-    seen = {(r.x, r.z, r.y) for r in left.rows.values()}
+    seen = {(r.x, r.z, r.y) for source in (primary, *prior) for r in source.case.rows.values()}
     if any((right.rows[k].x, right.rows[k].z, right.rows[k].y) in seen for k in right.split.test):
         raise ValueError("supplement must have an unseen test set")
     return claim(study, [])
 
 
 def response(item: Answer, comment: Comment, citations: set[str], studies: dict[str, Session],
-             session: Session) -> dict | None:
+             session: Session, prior: tuple[Session, ...]) -> dict | None:
     check_references(item.evidence_ids, citations)
     if comment.request == "experiment" and item.action not in {"defer", "supplement"}:
         raise ValueError("new experiment requested: provide a verified study or keep open")
@@ -116,7 +116,7 @@ def response(item: Answer, comment: Comment, citations: set[str], studies: dict[
         study = studies.get(item.study_sha256)
         if not study or study.previous != item.study_sha256:
             raise ValueError("missing independently audited supplement")
-        return study_record(session, study)
+        return study_record(session, study, prior)
     return None
 
 
@@ -132,6 +132,8 @@ def render(session: Session, paper: Paper, studies: dict[str, Session]) -> tuple
     record = check_claim(session, paper.record)
     citations = {r["id"] for r in record["citations"]}
     active, replies, used, notes = {}, {}, set(), []
+    cited: dict[str, Session] = {}
+    revalidate: dict[str, tuple[Session, ...]] = {}
     version, status, next_action, author = 1, "draft", "review", None
     files = {"claim.json": encode(record)}
     files["v001.md"] = manuscript(session, record, version, notes)
@@ -166,7 +168,7 @@ def render(session: Session, paper: Paper, studies: dict[str, Session]) -> tuple
             replies = {r.id: r for r in body.replies}
             lines = ["# 逐条回应", "", f"版本 v{version:03d} · {body.actor}（{body.actor_kind}）", ""]
             for key, item in replies.items():
-                extra = response(item, active[key], citations, studies, session)
+                extra = response(item, active[key], citations, studies, session, revalidate.get(key, ()))
                 lines += [f"## {key} · {item.action}", "", plain(active[key].concern), "",
                           "作者回应　" + plain(item.reason), ""]
                 if item.evidence_ids:
@@ -177,6 +179,7 @@ def render(session: Session, paper: Paper, studies: dict[str, Session]) -> tuple
                     notes.append({"id": key, "version": version, "text": item.addition})
                     lines += ["新增说明　" + plain(item.addition), ""]
                 if extra:
+                    cited[item.study_sha256] = studies[item.study_sha256]
                     target = f"study-{item.study_sha256}.json"
                     files[target] = encode(extra)
                     lines += [f'[另行核验的补实验]({target}) · {extra["conclusion"]["outcome"]}', ""]
@@ -200,6 +203,8 @@ def render(session: Session, paper: Paper, studies: dict[str, Session]) -> tuple
                     del active[item.id]
                 if item.disposition == "revalidate":
                     back = True
+                    # Another validation requires test observations unseen at this ruling.
+                    revalidate[item.id] = tuple(cited.values())
                     active[item.id] = active[item.id].model_copy(update={"request": "experiment"})
                 lines += [f"- {item.id} · {item.disposition} · {plain(item.reason)}"]
             status = "revalidate" if back else "revision_requested" if active else "review_complete"
