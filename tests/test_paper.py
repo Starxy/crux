@@ -6,19 +6,30 @@ from crux.experiments import trials
 from crux.experiments.claims import claim
 from crux.experiments.pipeline import PHASES, run
 from crux.files import digest, encode, parse_json, read_json
-from tests.cpu import CpuFixture
+from tests.cpu import CpuFixture, in_process_capture
 from tests.test_skills import invoke
 
 
 def complete(case, auth):
     for phase in PHASES:
         result = run(case, phase, auth)
+        rejected = []
+        for row, log in zip(result.trials[phase], result.captures[phase], strict=True):
+            if row["status"] != "ok":
+                rejected.append((row["space"], row["k"], row["seed"], row["status"],
+                                 log.exit_code, log.milliseconds, log.stderr))
+        if rejected:
+            raise AssertionError(f"paper fixture failed at {phase}: {rejected}")
+        required = {"baseline": "reproduced", "screen": "selected"}.get(phase)
+        if required and result.results[phase]["outcome"] != required:
+            raise AssertionError(f"paper fixture stopped at {phase}: {result.results[phase]}")
     return result
 
 
 class PaperTests(CpuFixture, unittest.TestCase):
     def setUp(self):
         super().setUp()
+        self.enterContext(patch.object(trials, "capture", new=in_process_capture))
         case = self.case()
         self.session = complete(case, case.authorize(None, True))
         self.claim = self.root / "claim.json"

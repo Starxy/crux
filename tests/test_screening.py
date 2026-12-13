@@ -7,7 +7,7 @@ from crux.experiments import trials
 from crux.experiments.feedback import feedback
 from crux.experiments.pipeline import classify, run
 from crux.files import encode, parse_json, read_json
-from tests.cpu import CpuFixture
+from tests.cpu import CpuFixture, in_process
 from tests.test_skills import invoke
 
 
@@ -64,6 +64,7 @@ class ScreeningTests(CpuFixture, unittest.TestCase):
         self.assertFalse((case.path/"screen.claim.json").exists())
         self.assertIn("baseline_mismatch", feedback(run(case, "verify")))
 
+    @in_process
     def test_no_clear_gain_keeps_final_data_closed(self):
         self.assertEqual(classify([-1, 0], 1), "refuted")
         self.assertEqual(classify([1, 0], 1), "insufficient_evidence")
@@ -91,6 +92,7 @@ class ScreeningTests(CpuFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not permit"):
             run(case, "final", auth)
 
+    @in_process
     def test_reserved_final_batch_is_not_repeated_after_interruption(self):
         case, auth = self.baseline()
         run(case, "screen", auth)
@@ -103,6 +105,7 @@ class ScreeningTests(CpuFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             run(case, "verify")
 
+    @in_process
     def test_new_lock_cannot_reopen_same_final_data_in_project(self):
         case, auth = self.baseline()
         run(case, "screen", auth)

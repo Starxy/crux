@@ -1,18 +1,32 @@
 """A synthetic project isolated per test. All approval records are test inputs."""
 
 import asyncio
+import json
 import shutil
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from crux.adapters.fake import FakeAdapter
+from crux.experiments import trials
 from crux.experiments.policy import read_case
+from crux.experiments.worker import predict
 from crux.files import encode, load_inputs
 from crux.protocol import freeze
 from crux.workflow.runner import start
 from tests.test_assessment import spec
 from tests.test_contracts import EXAMPLE
+
+
+def in_process_capture(case, trial):
+    """Exercise the real predictor with synthetic inputs without testing process scheduling."""
+    payload = json.loads(trials.payload(case, trial))
+    return trials.Capture(state="exited", exit_code=0, stdout=json.dumps(predict(**payload)), milliseconds=0)
+
+
+def in_process(test):
+    return patch.object(trials, "capture", new=in_process_capture)(test)
 
 
 class CpuFixture:

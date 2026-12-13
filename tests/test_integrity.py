@@ -7,7 +7,7 @@ from crux.experiments.claims import check_claim, citations, claim
 from crux.experiments.integrity import attribution, inspect
 from crux.experiments.pipeline import run
 from crux.files import encode, parse_json, read_json
-from tests.cpu import CpuFixture
+from tests.cpu import CpuFixture, in_process
 from tests.test_skills import invoke
 
 
@@ -55,6 +55,7 @@ class IntegrityTests(CpuFixture, unittest.TestCase):
         audited.trials["screen"][0]["mae"] = 0
         self.assertIn("screen/0/metric_mismatch", inspect(audited)["issues"])
 
+    @in_process
     def test_mismatched_prediction_blocks_claim_even_if_score_is_valid(self):
         case, auth = self.full()
         capture = trials.capture
@@ -78,6 +79,7 @@ class IntegrityTests(CpuFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed"):
             run(case, "verify")
 
+    @in_process
     def test_metric_interference_detected_by_reference(self):
         case, auth = self.full()
         from crux.experiments.evaluator import evaluate

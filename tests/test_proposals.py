@@ -4,7 +4,7 @@ from unittest.mock import patch
 from crux.experiments import trials
 from crux.experiments.pipeline import run
 from crux.files import digest, encode, parse_json, read_json
-from tests.cpu import CpuFixture
+from tests.cpu import CpuFixture, in_process
 from tests.test_skills import invoke
 
 
@@ -71,6 +71,7 @@ class ProposalTests(CpuFixture, unittest.TestCase):
                 self.submit(dict(answer, **diff), expected=2)
                 self.assertFalse(self.private.exists())
 
+    @in_process
     def test_development_evidence_can_be_replayed_after_final_but_not_tuned(self):
         case = self.case()
         auth = case.authorize(None, True)
