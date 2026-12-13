@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from ..files import encode
+from .feedback import feedback
 from .pipeline import PHASES, run
 from .policy import read_case
 
@@ -11,7 +12,7 @@ from .policy import read_case
 def register(commands):
     cli = commands.add_parser("experiment", help="在冻结计划上运行受限的数值 CPU 样例")
     actions = cli.add_subparsers(required=True, dest="action")
-    for name in ("request", *PHASES, "verify"):
+    for name in ("request", *PHASES, "verify", "feedback"):
         action = actions.add_parser(name)
         action.add_argument("run", type=Path, help="原多智能体构思运行")
         action.add_argument("plan", type=Path)
@@ -19,7 +20,11 @@ def register(commands):
         action.add_argument("--sha256", required=True, help="独立保管的冻结协议哈希")
         if name == "request":
             action.add_argument("out", type=Path, help="写入未批准的审批表 JSON")
-        elif name != "verify":
+        elif name in {"verify", "feedback"}:
+            action.add_argument("--result-sha256", help="核对最后一次已保存的阶段清单哈希")
+            if name == "feedback":
+                action.add_argument("out", type=Path, help="新的 Markdown 文件，可作为构思的 --context")
+        else:
             auth = action.add_mutually_exclusive_group(required=True)
             auth.add_argument("--approval", type=Path, help="独立核实并填写的人工审批记录")
             auth.add_argument("--fixture", action="store_true", help="仅允许包内合成样例和 Fake 输入")
@@ -32,8 +37,16 @@ def command(args):
             stream.write(encode(case.request()))
         print(json.dumps({"scope": case.scope, "request": str(args.out)}, ensure_ascii=False))
         return 0
-    authorization = None if args.action == "verify" else case.authorize(args.approval, args.fixture)
-    session = run(case, args.action, authorization)
+    inspect = args.action in {"verify", "feedback"}
+    authorization = None if inspect else case.authorize(args.approval, args.fixture)
+    session = run(case, "verify" if inspect else args.action, authorization)
+    if inspect and args.result_sha256 and args.result_sha256 != session.previous:
+        raise ValueError("unexpected experiment result SHA256")
+    if args.action == "feedback":
+        with args.out.open("xb") as stream:
+            stream.write(feedback(session).encode())
+        print(args.out.resolve())
+        return 0
     print(json.dumps({"directory": str(case.path), "approval": session.approval["kind"],
                       "backend": case.spec.backend, "phases": session.results, "sha256": session.previous},
                      ensure_ascii=False))
