@@ -2,7 +2,9 @@
 
 Crux 0.1.0 可以独立审查一份研究方案，也可以根据问题和已有证据生成、比较、修订假设。它将每次输入、判断、失败和用量保存在本地。默认使用离线替身，只有显式指定 `--backend codex` 才会调用在线模型。
 
-这是单机 CLI 原型。当前支持冻结实验协议，实验执行、跨模型联调和研究质量增益仍待验证。开发进度见 [持续实现规划](docs/05-持续实现规划.md) 和 [验证记录](VERIFICATION.md)。
+这是单机 CLI 原型。当前可冻结和复查实验协议，尚未实现实验执行。跨模型联调和研究质量增益仍待验证。下一步将整理独立科研 Skills，接入文献检索与证据核查。
+
+[Co-Scientist 与 ScientistTwo 实现进度](docs/08-Co-Scientist与ScientistTwo实现进度.md) · [持续实现规划](docs/05-持续实现规划.md) · [验证记录](VERIFICATION.md)
 
 ## 在本地运行
 
@@ -139,6 +141,8 @@ Crux 通过 [Codex 非交互接口](https://learn.chatgpt.com/docs/non-interacti
 | `docs/05-持续实现规划.md` | 上游走查、实现顺序、后续进入条件 |
 | `docs/06-冻结实验协议.md` | 实验计划字段和完整性检查 |
 | `docs/07-候选盲评.md` | 混合两组候选、分发匿名材料、标注和复查文本近邻 |
+| `docs/08-Co-Scientist与ScientistTwo实现进度.md` | 两套系统的逐项对照、验证边界与下一阶段验收条件 |
+| `VERIFICATION.md` | 离线测试、Codex 试跑、失败分支和复核命令 |
 | `src/crux/`、`tests/` | CLI、调度、工作流、适配器和离线回归 |
 | `examples/review-transfer/` | 公开科研方法试题和提供给两组的同一份摘记 |
 | `references/README.md` | 原始论文、官方补充资料、项目、协议及阅读优先级 |
