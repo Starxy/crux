@@ -52,7 +52,7 @@ uv run --no-sync crux ideate $goal --mode multi --evidence $evidence
 |---|---|
 | `check` | 校验 UTF-8 研究目标、证据数组、配置和权限边界，不调用模型 |
 | `skills list/show/export/review` | 查看、导出科研方法或独立审查。给 `check`、`assess`、`ideate`、`baseline` 加 `--skills` 可按任务使用包内方法 |
-| `literature search/collect/find/audit/gaps/verify` | [多来源检索、全文定位与逐条核查](docs/10-文献检索与证据核查.md)，联网需显式指定 `--online`。可将核查目录交给 `--evidence`，用 `--gap` 选取局限与最近工作对照中的问题 |
+| `literature search/prepare/collect/find/audit/gaps/verify` | [多来源检索、全文定位与逐条核查](docs/10-文献检索与证据核查.md)，联网需显式指定 `--online`。可将核查目录交给 `--evidence`，用 `--gap` 选取局限与最近工作对照中的问题 |
 | `assess` | 综合或分角色审查，汇总阻塞项和行动建议 |
 | `ideate` | 默认多智能体，2 路各 2 个候选，两种视角独立审查，最多 4 场比较，1 轮演化和复审 |
 | `baseline` | 单 Agent 在一次调用中自主分析、比较并提交同样数量的初始候选 |

@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import StringConstraints
 
-from ..files import digest, read_json
+from ..files import digest
 from ..models import Record
 from ..protocol import local_file
 from .search import Choice, Work
@@ -117,10 +117,7 @@ def selected(choices: list[Choice], works: list[Work]):
     return out
 
 
-def collect(works: list[Work], screen: Path, root: Path | None, online: bool):
-    rows = read_json(screen)
-    if not isinstance(rows, list):
-        raise ValueError("screen must be an array")
+def collect(works: list[Work], rows: list[dict], root: Path | None, online: bool):
     choices = [Choice.model_validate(row) for row in rows]
     papers = selected(choices, works)
     docs = {}

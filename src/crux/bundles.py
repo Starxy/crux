@@ -13,21 +13,26 @@ def manifest_bytes(artifacts: dict[str, bytes]) -> bytes:
 
 
 def publish(directory: Path, artifacts: dict[str, bytes]) -> str:
-    if directory.exists() or directory.is_symlink():
-        raise FileExistsError(f"choose a new output directory: {directory}")
     if sum(map(len, artifacts.values())) > MAX_BYTES:
         raise ValueError("snapshot exceeds 64 MiB, reduce the batch size")
-    directory.parent.mkdir(parents=True, exist_ok=True)
     manifest = manifest_bytes(artifacts)
+    write_new(directory, {**artifacts, "manifest.json": manifest})
+    return digest(manifest)
+
+
+def write_new(directory: Path, files: dict[str, bytes]) -> None:
+    """Write a new directory atomically, including editable forms without a manifest."""
+    if directory.exists() or directory.is_symlink():
+        raise FileExistsError(f"choose a new output directory: {directory}")
+    directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory.parent) as temp:
         stage = Path(temp) / "snapshot"
         stage.mkdir()
-        for name, data in {**artifacts, "manifest.json": manifest}.items():
+        for name, data in files.items():
             if Path(name).name != name or ":" in name:
                 raise ValueError("expected simple artifact names")
             (stage / name).write_bytes(data)
         stage.rename(directory)
-    return digest(manifest)
 
 
 def load(directory: Path, expected: str | None = None) -> tuple[dict, str]:

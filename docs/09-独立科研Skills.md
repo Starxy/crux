@@ -40,6 +40,8 @@ uv run --no-sync crux skills review $goal --evidence $ev --response workspace/an
 
 保留请求、答复、任务指纹和版本。结构验证不证明答复来自某个模型，也不能替代对原文的核查。离线校验不产生运行资格或自动进入实验。
 
+处理文献时，`crux literature prepare` 可从检索或采集快照导出当前步骤的独立 Skill、待填 JSON、逐行契约和说明。筛选者选择命中版本，核查者根据获准的正文填写定位和判断。工作表与相应快照绑定，导出不会复制整篇论文。参见[实际命令](10-文献检索与证据核查.md#2-筛选与读取原文)。
+
 ## 由 Crux 编排
 
 ```powershell
