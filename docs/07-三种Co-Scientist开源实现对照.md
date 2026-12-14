@@ -201,3 +201,17 @@ K 是一次胜负对分数影响的系数。guy915 从 24 起，按模型自报�
 | 3 | 用小候选池验证持续改进。先让调度器根据尚未解决的问题选择补查、演化或终止，程序只检查预算、资格、次数和记录 | 从相同公开证据和研究目标开始，对照同预算的强单助手、固定流程和增加一轮反馈的动态流程。请独立评审检查关键缺陷净修复、反例召回、错误引文和时间成本 |
 
 代码复用另有边界。[guy915 的 NOTICE](https://github.com/guy915/open-coscientist/blob/6ca03938c7cca31f5725db46f4c689df8c96e806/NOTICE#L1-L12)说明自有代码和随附材料可能适用不同许可。[Jataware 的许可证](https://github.com/jataware/open-coscientist/blob/00db65cff4fff6a0438a2d9c0667caf41b94cb88/LICENSE#L1-L33)带 Commons Clause，[Kaimen 的许可证](https://github.com/Kaimen-Inc/Co-Scientist/blob/798d839a45cd58aae534b14ae41278d9ca468bae/LICENSE#L1-L12)为 Apache 2.0。本次只做设计比较，未将任何上游代码、提示词或 Skill 接入 Crux。
+
+## 6. 上述建议在 Crux 中的落点
+
+以下为独立编写的实现，和前文固定提交下的第三方源码观察分开记录。可在 [论文对照](02-论文机制与复现要点.md)与[验证记录](../VERIFICATION.md)查看实际范围。
+
+| 借鉴来源 | 落点 | 检查入口 |
+|---|---|---|
+| guy915 的受约束调度和补赛 | 统计积压、方法表现、有效覆盖和剩余名额。给新子代预留比赛机会 | [调度器](../crux/supervisor.py) · [换序分歧与覆盖回归](../tests/test_loop.py) |
+| guy915 的独立子代和分层审查 | 新编号、保留父版本、独立复核摘引、下探子前提、观测解释和重审 | [反思](../crux/reflection.py) · [提案测试](../tests/test_science.py) |
+| Kaimen 的任务恢复与计分保护 | 事务队列、未知结果不重发、尝试留档、无效票零加分、逐场重算 | [账本](../crux/store.py) · [重放](../crux/reporting.py) |
+| Kaimen 的 CLI 通道及预算思路 | 临时目录承载单次只读请求，执行前预留额度，退出后按回执结算 | [模型接口](../crux/providers.py) · [本地 CLI 验收](../tests/test_cli.py) |
+| Jataware 的领域输入与可选文献工具 | 领域、约束、评价准则、指定材料和显式许可的 Crossref 检索 | [研究配置](../crux/config.py) · [检索队列](../crux/tasks.py) |
+
+未复用上述项目的 Skill、服务端或调度代码。原论文示例文本直接从论文补充材料核对。
