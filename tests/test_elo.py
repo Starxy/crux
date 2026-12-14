@@ -88,3 +88,43 @@ class EloTest(unittest.TestCase):
             with self.subTest(match=repeated):
                 message = self.run_cli(tournament(match(), repeated, count=3), invalid=True)
                 self.assertIn(field, message)
+
+    def test_match_requires_two_known_different_versions_and_valid_position_votes(self):
+        invalid_fields = [
+            ("pair", ["H1", "H1"]), ("pair", ["H1", "H4"]),
+            ("pair", "H1"), ("pair", ["H2"]), ("pair", [[], "H1"]),
+            ("ab", "H1"), ("ba", ""), ("ab", False), ("ba", ["B"]),
+            ("ba", "typo"), ("id", " "), ("judge", None), ("reason", "  "),
+        ]
+        for field, value in invalid_fields:
+            with self.subTest(field=field, value=value):
+                row = match()
+                row[field] = value
+                self.assertIn(field, self.run_cli(tournament(row), invalid=True))
+
+    def test_incomplete_or_ambiguous_books_produce_diagnostics_without_standings(self):
+        for book in [[], {}, tournament(1), tournament({}), tournament({**match(), "winner": "H2"}),
+                     {**tournament(), "matches": {}}, {**tournament(), "question": None},
+                     {**tournament(), "criterion": ""}, {**tournament(), "candidates": []},
+                     {**tournament(), "candidates": {"": "no id"}},
+                     {**tournament(), "candidates": {"H1": " "}},
+                     {**tournament(), "candidates": {" H1": "bad id"}},
+                     {**tournament(), "scores": {"H1": 2300}}]:
+            with self.subTest(book=book):
+                self.assertIn("error:", self.run_cli(book, invalid=True))
+
+    def test_duplicate_json_keys_cannot_silently_overwrite_a_vote_or_a_candidate(self):
+        text = json.dumps(tournament(match()))
+        for old, duplicate in [('"ab":', '"ab": "B", "ab":'),
+                               ('"H1":', '"H1": "another", "H1":')]:
+            with self.subTest(key=old):
+                message = self.run_cli(text.replace(old, duplicate), invalid=True)
+                self.assertIn("duplicate", message)
+
+    def test_score_report_identifies_the_question_and_first_side_change(self):
+        book = tournament(match(ab="B", ba="A"), match("M2", ("H1", "H3"), "A", "A"),
+                          count=3)
+        result = self.run_cli(book)
+        self.assertEqual(result["question"], book["question"])
+        self.assertEqual(result["criterion"], book["criterion"])
+        self.assertEqual([m["delta_first"] for m in result["matches"]], [-12, 0])

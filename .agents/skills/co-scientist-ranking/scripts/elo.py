@@ -9,6 +9,57 @@ from pathlib import Path
 START, K = 1200, 24
 
 
+def unique_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def require_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be non-empty text")
+
+
+def require_keys(value, keys, where):
+    if not isinstance(value, dict):
+        raise ValueError(f"{where} must be an object")
+    difference = value.keys() ^ keys
+    if difference:
+        raise ValueError(f"{where}: missing or unexpected fields: {', '.join(sorted(difference))}")
+
+
+def check_book(book):
+    require_keys(book, {"question", "criterion", "candidates", "matches"}, "tournament")
+    for key in ("question", "criterion"):
+        require_text(book[key], key)
+    candidates = book["candidates"]
+    if not isinstance(candidates, dict) or not candidates:
+        raise ValueError("candidates must map version IDs to descriptions")
+    for key, description in candidates.items():
+        if not key or key.strip() != key:
+            raise ValueError("candidate ID must not be blank or padded")
+        require_text(description, f"candidates.{key}")
+    if not isinstance(book["matches"], list):
+        raise ValueError("matches must be an ordered array")
+
+
+def check_match(match, candidates, position):
+    where = f"matches[{position}]"
+    require_keys(match, {"id", "pair", "ab", "ba", "judge", "reason"}, where)
+    for key in ("id", "judge", "reason"):
+        require_text(match.get(key), f"{where}.{key}")
+    pair = match.get("pair")
+    if not (isinstance(pair, list) and len(pair) == 2 and pair[0] != pair[1]
+            and all(isinstance(key, str) and key in candidates for key in pair)):
+        raise ValueError(f"{where}.pair needs two different candidate IDs from candidates")
+    for key in ("ab", "ba"):
+        if match.get(key) not in ("A", "B", "tie", "abstain"):
+            raise ValueError(f"{where}.{key} must be A, B, tie or abstain")
+
+
 def adjudicate(ab, ba):
     """Resolve position labels back to the first candidate in the original pair."""
     if "abstain" in (ab, ba):
@@ -37,10 +88,12 @@ def standings(rows, opponents):
 
 
 def replay(book):
+    check_book(book)
     rows = {key: {"id": key, "elo": START, "games": 0} for key in book["candidates"]}
     opponents = {key: set() for key in rows}
     results, ids = [], set()
-    for match in book["matches"]:
+    for i, match in enumerate(book["matches"]):
+        check_match(match, rows, i)
         a, b = match["pair"]
         mid = match["id"]
         if mid in ids:
@@ -50,14 +103,17 @@ def replay(book):
             raise ValueError(f"{mid}: pair {a}, {b} already scored")
         left, right = rows[a], rows[b]
         status, score = adjudicate(match["ab"], match["ba"])
-        winner = (a if score == 1 else b) if status == "win" else None
-        results.append({"id": mid, "pair": [a, b], "status": status, "winner": winner})
+        result = {"id": mid, "pair": [a, b], "status": status, "winner": None, "delta_first": 0}
+        results.append(result)
+        if status == "win":
+            result["winner"] = a if score == 1 else b
         if score is None:
             continue
         opponents[a].add(b)
         opponents[b].add(a)
         expected = 1 / (1 + 10 ** ((right["elo"] - left["elo"]) / 400))
         delta = K * (score - expected)
+        result["delta_first"] = round(delta, 2)
         left["elo"] += delta
         right["elo"] -= delta
         left["games"] += 1
@@ -69,7 +125,8 @@ def replay(book):
     n = len(rows)
     coverage = {"scored_pairs": sum(map(len, opponents.values())) // 2,
                 "possible_pairs": n * (n - 1) // 2}
-    return {"groups": groups, "unrated": unrated, "coverage": coverage, "matches": results}
+    return {"question": book["question"], "criterion": book["criterion"],
+            "groups": groups, "unrated": unrated, "coverage": coverage, "matches": results}
 
 
 def main():
@@ -77,7 +134,8 @@ def main():
     parser.add_argument("tournament", type=Path, help="UTF-8 tournament JSON")
     args = parser.parse_args()
     try:
-        book = json.loads(args.tournament.read_text(encoding="utf-8-sig"))
+        book = json.loads(args.tournament.read_text(encoding="utf-8-sig"),
+                          object_pairs_hook=unique_keys)
         result = replay(book)
     except (OSError, ValueError) as error:
         parser.error(str(error))
