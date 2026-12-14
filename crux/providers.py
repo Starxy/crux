@@ -6,6 +6,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+import warnings
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -135,6 +136,25 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def interactive_input():
+    import sys
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    if os.name == "nt":
+        # The Windows NUL device can pass isatty but has no console input buffer.
+        import ctypes
+        import msvcrt
+        if sys.stdin is not sys.__stdin__:
+            return False
+        try:
+            handle = ctypes.c_void_p(msvcrt.get_osfhandle(sys.stdin.fileno()))
+            mode = ctypes.c_ulong()
+            return bool(ctypes.windll.kernel32.GetConsoleMode(handle,ctypes.byref(mode)))
+        except (OSError, ValueError):
+            return False
+    return True
+
+
 class OpenAI:
     """Standard OpenAI Responses API, fixed HTTPS origin, no automatic retries."""
     def __init__(self, key=None, timeout=90):
@@ -145,10 +165,14 @@ class OpenAI:
 
     @classmethod
     def prompt(cls, timeout):
-        import sys
-        if not sys.stdin.isatty():
+        if not interactive_input():
             raise ValueError("--ask-key requires an interactive terminal")
-        key = getpass.getpass("OpenAI API key (hidden): ").strip()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", getpass.GetPassWarning)
+                key = getpass.getpass("OpenAI API key (hidden): ").strip()
+        except (getpass.GetPassWarning, EOFError):
+            raise ValueError("--ask-key requires hidden terminal input") from None
         if not key:
             raise ValueError("Empty key")
         return cls(key, timeout)
