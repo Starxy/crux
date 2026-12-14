@@ -23,6 +23,25 @@ def catalog():
     return manifest
 
 
+def verify_render(name, prompt, manifest):
+    """Check the exact static parts around the filled-in slots in an archived call."""
+    if name not in manifest:
+        return False
+    source = _read(name, manifest[name])
+    marker = "Published task\n"
+    pos = prompt.find(marker)
+    if pos < 0:
+        return False
+    cursor, last = pos+len(marker), 0
+    for match in FIELD.finditer(source):
+        part = source[last:match.start()]
+        index = prompt.find(part,cursor)
+        if index < 0 or (last == 0 and index != cursor):
+            return False
+        cursor, last = index+len(part), match.end()
+    return prompt.find(source[last:]+"\n\nExecution contract\n",cursor) >= 0
+
+
 def render(name, **fields):
     manifest = json.loads((PAPER / "manifest.json").read_bytes())
     if name not in manifest:

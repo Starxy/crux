@@ -91,3 +91,22 @@ class Sampling(unittest.TestCase):
         selected, adjusted = sample(jobs,weights,[b],.3)
         self.assertEqual(selected[:2],[a,b])
         self.assertEqual(adjusted,{"generation":2,"reflection":2})
+
+
+class JournalBoundaries(unittest.TestCase):
+    def test_changed_timing_and_sensitive_free_text_cannot_enter_the_ledger(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)/"trial"
+            Store.create(root,SPEC)
+            with Store(root) as db:
+                with db.transaction():
+                    db.enqueue("first","reflection","observation",{})
+                ticket = db.claim(db.pending()[0],CALL)
+                with db.transaction():
+                    db.finish(ticket,"unknown",error="interrupt")
+                with self.assertRaises(ValueError):
+                    db.resolve("first","retry","Bearer "+"w"*24)
+                self.assertEqual(db.unresolved(), ["first"])
+                db.con.execute("UPDATE attempts SET start=start+1")
+                with self.assertRaisesRegex(ValueError,"attempt"):
+                    db.verify()

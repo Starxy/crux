@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import checkpoints
+from . import checkpoints, trace
 from .evidence import attribution, citations
-from .prompts import catalog
+from .prompts import catalog, verify_render
 from .proximity import CUTOFF, neighborhoods
 from .providers import check
 from .review.contracts import compact, digest, require
@@ -99,7 +99,8 @@ def audit(db):
     by_key = {j["key"]:j for j in jobs}
     used, kinds, models, errors = Counter(), Counter(), Counter(), Counter()
     completed = {}
-    for r in db.receipts():
+    manifest = catalog()
+    for r in snapshot["attempts"]:
         if r["status"] != "done":
             errors[r["status"]] += 1
             continue
@@ -108,14 +109,20 @@ def audit(db):
         if r["request"]:
             args = r["request"]
             check(args["schema"], completed[r["task"]])
+            require(args["name"] == by_key[r["task"]]["kind"], "task type differs from receipt")
+            require(all(verify_render(name,args["prompt"],manifest) for name in args["templates"]),
+                    "paper text absent from receipt")
             used.update(args["templates"])
             kinds[args["name"]] += 1
             models[r["response"]["model"] or "unreported"] += 1
+    trace.verify(s,by_key,completed,snapshot["events"])
     for j in jobs:
         for p in j["data"].get("passages", []):
             source = s["sources"][p["id"]]
             at = p["offset"]
-            require(source["text"][at:at+len(p["text"])] == p["text"], "source passage changed")
+            require(type(at) is int and at >= 0 and
+                    {**source, "offset":at, "text":source["text"][at:at+len(p["text"])]} == p,
+                    "source passage changed")
         if finished:
             require(j["status"] == "done", "unfinished queue")
     expected = {edge_id(a,b) for a,b in combinations(s["ideas"],2)}
@@ -186,7 +193,7 @@ def audit(db):
             "discarded_citations":len(s["citation_errors"]),
             "scored":outcomes["scored"], "outcomes":dict(outcomes), "actions":dict(kinds),
             "attempt_issues":dict(errors), "templates":dict(used), "reported_models":dict(models),
-            "unused_note9":[k for k,r in catalog().items() if r["note"].startswith("9.") and k not in used],
+            "unused_note9":[k for k,r in manifest.items() if r["note"].startswith("9.") and k not in used],
             "never_played":[i for i,h in s["ideas"].items() if h["elo"] is not None and not h["games"]]}
 
 

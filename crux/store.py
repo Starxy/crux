@@ -6,6 +6,7 @@ import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from .config import no_secrets
 from .prompts import catalog
 from .providers import Call, Reply, tokens
 from .review.contracts import Invalid, compact, digest, parse, require
@@ -229,11 +230,12 @@ class Store:
                     raise Budget("max_searches")
                 used["searches"] += 1
             request = asdict(call) if call else None
+            started = time.time()
             ticket = self.con.execute(
                 "INSERT INTO attempts(task,status,start,request,reserved) VALUES(?,'running',?,?,?)",
-                (task.key, time.time(), compact(request) if request else None, reserved)
+                (task.key, started, compact(request) if request else None, reserved)
             ).lastrowid
-            self.event("dispatch", attempt=ticket, key=task.key, reserved=reserved,
+            self.event("dispatch", attempt=ticket, key=task.key, reserved=reserved, started=started,
                        request=digest(request), search=search, weights=weights or {})
             return ticket
 
@@ -249,18 +251,20 @@ class Store:
         used["held"] -= row["reserved"]
         used["tokens"] += measured.get("total_tokens", row["reserved"])
         response = asdict(reply) if reply else None
+        ended = time.time()
         self.con.execute("UPDATE attempts SET status=?,end=?,response=?,error=?,usage=? WHERE id=?",
-                         (status, time.time(), compact(response) if reply else None, error,
+                         (status, ended, compact(response) if reply else None, error,
                           compact(measured), ticket))
         self.con.execute("UPDATE jobs SET status=? WHERE key=?", (status, row["task"]))
         self.event("result", attempt=ticket, key=row["task"], status=status, response=digest(response),
-                   usage=measured, error=error)
+                   usage=measured, error=error, ended=ended)
         return True
 
     def prior_attempts(self, key):
         return self.con.execute("SELECT count(*) FROM attempts WHERE task=?", (key,)).fetchone()[0]
 
     def resolve(self, key, decision, note):
+        no_secrets(note)
         require(decision in {"retry", "stop"} and note.strip(), "state retry or stop and explain why")
         with self.transaction():
             require(key in self.unresolved(), "no such unresolved task")
@@ -282,6 +286,9 @@ class Store:
             prev = fingerprint(prev, row["at"], kind, data)
             require(prev == row["hash"], "broken event chain")
             events += 1
+            if kind == "created":
+                require(data["spec"] == digest(self.state["spec"]) and data["prompts"] == self.state["prompts"],
+                        "study inputs changed")
             if kind == "checkpoint":
                 memory = data["memory"]
             if kind == "queued":
@@ -303,16 +310,19 @@ class Store:
         for r in self.receipts():
             d = dispatch.pop(r["id"], None)
             require(d and d["key"] == r["task"] and d["request"] == digest(r["request"])
-                    and d["reserved"] == r["reserved"], "attempt changed")
+                    and d["reserved"] == r["reserved"] and d.get("started",r["start"]) == r["start"],
+                    "attempt changed")
             calls += int(r["request"] is not None)
             searches += int(d["search"])
             if r["status"] == "running":
+                require(all(r[k] is None for k in ("end","response","usage","error")), "changed open attempt")
                 held += r["reserved"]
                 continue
             result = results.pop(r["id"], None)
             require(result and result["key"] == r["task"] and result["status"] == r["status"]
                     and result["response"] == digest(r["response"]) and result["usage"] == r["usage"]
-                    and result["error"] == r["error"], "receipt changed")
+                    and result["error"] == r["error"] and result.get("ended",r["end"]) == r["end"],
+                    "receipt changed")
             billed += r["usage"].get("total_tokens", r["reserved"])
         require(not dispatch and not results, "missing attempt")
         used = self.state["used"]

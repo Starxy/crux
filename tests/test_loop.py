@@ -249,3 +249,22 @@ class CompleteCycle(unittest.TestCase):
         self.assertEqual(len(s["matches"]),1)
         self.assertEqual(s["stop"],"reserved_for_overview")
         self.assertLessEqual(s["used"]["calls"],25)
+
+    def test_audit_reads_original_receipts_for_graph_transcripts_and_feedback(self):
+        from crux.reporting import audit
+        self.start()
+        with Store(self.root) as db:
+            for source, field, replacement in (
+                    (next(iter(db.state["edges"].values())), "score", 12),
+                    (db.state["comparisons"]["M1"]["turns"][0], 0, "Edited. "+
+                     db.state["comparisons"]["M1"]["turns"][0][0]),
+                    (db.state["feedback"][0], "actions", ["invented"]),
+                    (db.state["plan"], "objective", "not the plan")):
+                old = source[field]
+                with db.transaction():
+                    source[field] = replacement
+                with self.assertRaisesRegex(ValueError,"receipt"):
+                    audit(db)
+                with db.transaction():
+                    source[field] = old
+            audit(db)

@@ -27,3 +27,10 @@ class PaperPrompts(unittest.TestCase):
         self.assertIn("Response {provide reasoning.", render("observation", article="a", hypothesis="b"))
         with self.assertRaises(ValueError):
             render("../secrets")
+
+    def test_receipt_must_include_paper_text_after_interpolation(self):
+        from crux.prompts import verify_render
+        text = render("out_of_box",goal="G",hypotheses="H",preferences="P")
+        prompt = "Published task\n"+text+"\n\nExecution contract\nReturn one proposal."
+        self.assertTrue(verify_render("out_of_box",prompt,catalog()))
+        self.assertFalse(verify_render("out_of_box",prompt.replace("CORE","EDITED"),catalog()))
