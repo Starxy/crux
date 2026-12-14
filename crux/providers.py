@@ -109,6 +109,9 @@ def decode_response(data, call):
     used = {}
     try:
         used = tokens(data.get("usage"))
+        if (data.get("status") == "incomplete" and not data.get("error") and
+                (data.get("incomplete_details") or {}).get("reason") == "max_output_tokens"):
+            raise ProviderError("output_limit", usage=used)
         if data.get("status") != "completed" or data.get("error"):
             raise ProviderError("incomplete", usage=used)
         messages = [part for part in data["output"] if part["type"] != "reasoning"]

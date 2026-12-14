@@ -257,13 +257,19 @@ class Store:
                    usage=measured, error=error)
         return True
 
+    def prior_attempts(self, key):
+        return self.con.execute("SELECT count(*) FROM attempts WHERE task=?", (key,)).fetchone()[0]
+
     def resolve(self, key, decision, note):
         require(decision in {"retry", "stop"} and note.strip(), "state retry or stop and explain why")
         with self.transaction():
             require(key in self.unresolved(), "no such unresolved task")
             if decision == "retry":
+                require(self.prior_attempts(key) < self.limits().get("max_task_attempts", 3),
+                        "attempt limit reached")
                 self.con.execute("UPDATE jobs SET status='queued' WHERE key=?", (key,))
-                self.state.update(phase="paused", stop="retry_authorized")
+                if self.state["phase"] != "running":
+                    self.state.update(phase="paused", stop="retry_authorized")
             else:
                 self.state.update(phase="stopped", stop="operator_stopped")
             self.event("resolved", key=key, decision=decision, note=note)

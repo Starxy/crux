@@ -14,7 +14,9 @@ concise scientific justifications, not private reasoning. Follow the response sc
 When citing a source, copy its exact ID and a short exact contiguous quote from its text
 without changing language, whitespace or punctuation. A citation describes one claim and
 its relation. Use an empty citation list if nothing fits. No invented sources or URLs.
-Use the requested language except for fixed labels, quotations and verdict markers."""
+Use the requested language except for fixed labels, quotations and verdict markers.
+Be concise. Prefer 1-3 items per list unless an exact count is specified. Give at most
+two short citations, each with a verbatim quote under 15 words, if relevant."""
 
 
 def brief(idea):
@@ -91,7 +93,7 @@ class Context:
                     "idea_attributes": "specific, original and testable", **(fields or {})}
             sections.append("Published task\n" + render(template, **args))
         sections.append("Execution contract\n" + instructions)
-        return Call(job.kind, "\n\n".join(sections), shape, output,
+        return Call(job.kind, "\n\n".join(sections), shape, output * 2 + 300,
                     templates=(template,) if template else ())
 
     def issue(self, method, *, parents=(), expert=None):

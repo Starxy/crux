@@ -1,6 +1,6 @@
 """Asynchronous workers; one supervisor owns all writes and logical transitions."""
 import asyncio
-import contextlib
+from dataclasses import replace
 
 from . import evidence, supervisor
 from .config import no_secrets
@@ -53,6 +53,10 @@ async def _collect(flow, item, future):
         with flow.db.transaction():
             flow.db.finish(ticket, "unknown" if error.uncertain else "failed",
                            error=error.category, usage=error.usage)
+        if (error.category == "output_limit" and not error.uncertain
+                and flow.db.prior_attempts(job.key) < flow.limits["max_task_attempts"]):
+            flow.db.resolve(job.key, "retry", "Provider reported max_output_tokens, increase the ceiling.")
+            return None
         return error.category
     return _commit(flow, ticket, job, call, result)
 
@@ -85,6 +89,8 @@ async def _drive(ctx, model, steps, progress):
                     task = ordered[0]
                     ready.remove(task)
                     call = ctx.request(task)
+                    if call and (previous := db.prior_attempts(task.key)):
+                        call = replace(call, max_output=min(12000, call.max_output * 2**previous))
                     try:
                         ticket = db.claim(task, call, search=task.kind == "search", weights=weights)
                     except Budget as exc:
