@@ -118,7 +118,7 @@ def audit(db):
     require(s["edges"].keys() <= expected, "unknown graph edge")
     for key, row in s["edges"].items():
         require(0 <= row["score"] <= 100 and row["task"] in completed, "graph result missing")
-    if finished:
+    if finished and s["spec"]["mode"] == "team":
         require(expected == set(s["edges"]), "incomplete graph")
         require(len(s["slots"]) == len(s["ideas"]), "unresolved proposal")
         require(s["overviews"] and s["overviews"][-1]["final"] and
@@ -126,6 +126,16 @@ def audit(db):
         require(len(s["matches"]) == len(s["comparisons"]), "open match")
     ledger, cleaned = citation_ledger(s, by_key, completed)
     kinds_of_quote = Counter(row["kind"] for row in ledger)
+    if s["spec"]["mode"] == "single":
+        require(not (s["matches"] or s["ideas"] or s["comparisons"] or s["feedback"]),
+                "baseline contamination")
+        require(len(s["notebook"]) == kinds["single_revision"], "missing notebook records")
+        for index, item in enumerate(s["notebook"], 1):
+            key = f"single_revision:{index}"
+            require(item == {**completed[key], "proposal":cleaned[key]}, "changed baseline draft")
+        if finished:
+            require(s["notebook"] and s["used"]["calls"] == s["spec"]["limits"]["max_calls"],
+                    "premature baseline completion")
     for idx, overview in enumerate(s["overviews"], 1):
         key = f"overview:{idx}"
         require(overview["answer"] == cleaned.get(key), "changed overview")
@@ -197,6 +207,15 @@ def markdown(s, verification):
             f"运行状态 `{s['phase']}` · 结束原因 `{s['stop']}` · 通道 `{cfg['provider']}`",
             f"已使用 {cost['calls']} 次模型请求，账本计入 {cost['tokens']:,} Token，运行 {cost['seconds']:.1f} 秒。",
             "", "以下提案与审查来自模型或研究者输入。分数用于选择后续工作，尚无科研实验验证。"]
+    if s.get("notebook"):
+        draft = s["notebook"][-1]
+        body = draft["proposal"]
+        rows.extend(["", "## 单助手的当前提案", "", _safe(body["title"]), ""])
+        for title,key in [("假设","hypothesis"),("机制","mechanism"),("预测","prediction"),("检验","test"),
+                          ("基线","baseline"),("推翻条件","falsifier"),("局限","limitations")]:
+            rows.append(f"- **{title}**　{_safe(body[key])}")
+        rows += [cite(s, ref) for ref in body["citations"]]
+        rows += ["", f"自审意见　{_safe(draft['critique'])}", "", f"下一步　{_safe(draft['next_action'])}"]
     if s.get("overviews"):
         record = s["overviews"][-1]
         note = record["answer"]

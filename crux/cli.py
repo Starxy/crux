@@ -18,6 +18,7 @@ from .tournament import leaders
 
 def describe(s):
     return {"phase":s["phase"], "stop":s["stop"], "used":s["used"],
+            "mode":s["spec"]["mode"], "revisions":len(s.get("notebook", [])),
             "ideas":len(s.get("ideas",{})), "edges":len(s.get("edges",{})),
             "matches":len(s.get("matches",[])), "ranking":leaders(s.get("ideas",{})),
             "feedback":len(s.get("feedback",[])), "provider":s["spec"]["provider"]}
@@ -42,6 +43,7 @@ def arguments():
     start.add_argument("--out", required=True, type=Path)
     start.add_argument("--provider", choices=["openai","codex"], required=True)
     start.add_argument("--codex-model")
+    start.add_argument("--mode", choices=["team","single"], default="team")
     start.add_argument("--prepare-only", action="store_true", help="validate and create without inference")
     start.add_argument("--allow-search", action="store_true", help="allow configured public Crossref queries")
     runner(start)
@@ -64,7 +66,7 @@ def conduct(args):
     root = args.out
     if args.action == "start":
         spec = prepare(read(args.study), provider=args.provider, codex_model=args.codex_model,
-                       allow_search=args.allow_search)
+                       allow_search=args.allow_search, mode=args.mode)
         Store.create(root, spec)
         if args.prepare_only:
             return describe(Store.snapshot(root)["state"])

@@ -69,6 +69,7 @@ def prepare(data, *, provider="openai", allow_search=False, codex_model=None, mo
         require(type(v) is int and minimum <= v <= UPPER.get(key, 10**10), f"invalid limit: {key}")
         spec["limits"][key] = v
     lim = spec["limits"]
+    require(mode != "single" or lim["max_calls"] >= 2, "single run needs a plan and at least one draft")
     require(lim["initial"] + len(spec["ideas"]) <= lim["max_ideas"], "initial pool exceeds max_ideas")
     require(lim["min_games"] <= lim["max_matches_per_idea"], "inconsistent coverage goal")
     require(lim["top_group"] >= 2, "top_group requires at least two slots")

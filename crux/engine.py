@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import replace
 
 from . import evidence, supervisor
+from .baseline import Single
 from .config import no_secrets
 from .providers import Codex, OpenAI, ProviderError, Reply, check
 from .review.contracts import Invalid, require
@@ -77,7 +78,10 @@ async def _drive(ctx, model, steps, progress):
             if not stopping and ctx.s["phase"] == "running":
                 with db.transaction():
                     db.tick()
-                    supervisor.refill(ctx)
+                    if isinstance(ctx, Single):
+                        ctx.refill()
+                    else:
+                        supervisor.refill(ctx)
                 if ctx.s["phase"] != "running":
                     break
                 ready = db.pending()
@@ -146,7 +150,7 @@ async def execute(root, model, *, steps=None, progress=None):
                 (provider == "fixture" and not isinstance(model, (OpenAI, Codex))),
                 "run provider mismatch")
         require(steps is None or steps > 0, "steps must be positive")
-        flow = Research(db)
+        flow = Single(db) if db.state["spec"]["mode"] == "single" else Research(db)
         with db.transaction():
             db.tick()
             db.state.update(phase="running", stop=None)
