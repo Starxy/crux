@@ -268,3 +268,25 @@ class CompleteCycle(unittest.TestCase):
                 with db.transaction():
                     source[field] = old
             audit(db)
+
+    def test_explicit_budget_raise_resumes_the_same_ledger_without_refund(self):
+        self.cfg["limits"]["max_calls"] = 3
+        self.start()
+        with Store(self.root) as db:
+            previous = db.receipts()
+            for invalid in ({"max_calls":3},{"max_calls":True},{"max_ideas":30},{}):
+                with self.assertRaises(ValueError):
+                    db.extend(invalid,"must reject")
+            db.extend({"max_calls":150},"continue after checking remaining study budget")
+            self.assertEqual(db.state["spec"]["limits"]["max_calls"],3)
+            self.assertEqual(db.limits()["max_calls"],150)
+            self.assertEqual(db.receipts(),previous)
+        peer = ScriptedPeer()
+        peer.number = 7
+        final = asyncio.run(execute(self.root,peer))
+        self.assertEqual(final["phase"],"completed")
+        self.assertEqual(final["used"]["calls"],3+len(peer.calls))
+        with Store(self.root) as db:
+            self.assertEqual(db.verify()["usage"]["reported_requests"],final["used"]["calls"])
+            with self.assertRaises(ValueError):
+                db.extend({"max_calls":200},"already done")

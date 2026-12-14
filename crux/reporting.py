@@ -146,7 +146,7 @@ def audit(db):
             key = f"single_revision:{index}"
             require(item == {**completed[key], "proposal":cleaned[key]}, "changed baseline draft")
         if finished:
-            require(s["notebook"] and s["used"]["calls"] == s["spec"]["limits"]["max_calls"],
+            require(s["notebook"] and s["used"]["calls"] == db.limits()["max_calls"],
                     "premature baseline completion")
     for idx, overview in enumerate(s["overviews"], 1):
         key = f"overview:{idx}"
@@ -224,6 +224,13 @@ def markdown(s, verification):
             f"运行状态 `{s['phase']}` · 结束原因 `{s['stop']}` · 通道 `{cfg['provider']}`",
             f"已使用 {cost['calls']} 次模型请求，账本计入 {cost['tokens']:,} Token，运行 {cost['seconds']:.1f} 秒。",
             "", "以下提案与审查来自模型或研究者输入。分数用于选择后续工作，尚无科研实验验证。"]
+    if verification["usage"]["estimated_requests"]:
+        n = verification["usage"]["estimated_requests"]
+        amount = verification["usage"]["estimated_tokens"]
+        rows += ["", f"其中 {n} 次请求缺少完整用量回执，按预留量计入 {amount:,} Token。"]
+    if s.get("extensions"):
+        rows += ["", "研究者调高过以下上限，保留原有用量。"]
+        rows.extend(f"- {key}　{cfg['limits'][key]} → {v}" for key,v in s["extensions"].items())
     if s.get("shortfall"):
         missing = "、".join(f"{i} 缺 {n} 场" for i,n in s["shortfall"].items())
         rows += ["", f"**比较覆盖不足**　{missing}。此处只报告已有记录，结论仍待复核。"]

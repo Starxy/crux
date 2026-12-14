@@ -176,7 +176,7 @@ class Store:
     def seconds_left(self):
         last = self.state.get("active_since")
         delta = max(0, time.time() - last) if last else 0
-        return self.state["spec"]["limits"]["max_seconds"] - self.state["used"]["seconds"] - delta
+        return self.limits()["max_seconds"] - self.state["used"]["seconds"] - delta
 
     def enqueue(self, key, role, kind, data):
         require(self.con.in_transaction, "enqueue outside a transaction")
@@ -202,7 +202,24 @@ class Store:
         return [unpack(r) for r in self.con.execute("SELECT * FROM attempts ORDER BY id")]
 
     def limits(self):
-        return self.state["spec"]["limits"]
+        return {**self.state["spec"]["limits"], **self.state.get("extensions", {})}
+
+    def extend(self, values, note):
+        """Only an explicit operator command may enlarge a paused standalone budget."""
+        no_secrets(note)
+        require(self.state["phase"] == "paused" and not self.state["spec"].get("checkpoints"),
+                "only paused, standalone runs support budget changes")
+        require(isinstance(note,str) and note.strip() and len(note) <= 2000, "explain the budget change")
+        before = self.limits()
+        keys = {"max_calls","max_tokens","max_seconds","max_searches"}
+        require(values and values.keys() <= keys and all(
+            type(v) is int and before[k] < v <= 10**10 for k,v in values.items()),
+            "specify higher absolute ceilings only")
+        require("max_searches" not in values or self.state["spec"]["search"] == "crossref",
+                "search is not enabled")
+        with self.transaction():
+            self.state.setdefault("extensions",{}).update(values)
+            self.event("budget_increased", before={k:before[k] for k in values}, values=values, note=note)
 
     def claim(self, task: Job, call: Call | None, *, search=False, weights=None):
         """Commit reservations before sending even a single byte."""
@@ -281,6 +298,7 @@ class Store:
     def verify(self):
         """Detect inconsistent/mutated records. This is not a cryptographic signature."""
         prev, events, memory, jobs, dispatch, results = "", 0, None, {}, {}, {}
+        extensions = {}
         for row in self.con.execute("SELECT * FROM events ORDER BY id"):
             kind, data = row["kind"], parse(row["data"])
             prev = fingerprint(prev, row["at"], kind, data)
@@ -289,6 +307,11 @@ class Store:
             if kind == "created":
                 require(data["spec"] == digest(self.state["spec"]) and data["prompts"] == self.state["prompts"],
                         "study inputs changed")
+            if kind == "budget_increased":
+                original = {**self.state["spec"]["limits"], **extensions}
+                require(not self.state["spec"].get("checkpoints") and
+                        data["before"] == {k:original[k] for k in data["values"]}, "changed budget history")
+                extensions.update(data["values"])
             if kind == "checkpoint":
                 memory = data["memory"]
             if kind == "queued":
@@ -306,7 +329,10 @@ class Store:
         actual = {r["key"]: [r["role"], r["kind"], digest(parse(r["data"])), r["status"]]
                   for r in self.con.execute("SELECT * FROM jobs ORDER BY ordinal")}
         require(jobs == actual and list(jobs) == list(actual), "task queue changed")
+        require(extensions == self.state.get("extensions",{}), "unrecorded budget change")
         billed = held = calls = searches = 0
+        usage = {"input_tokens":0, "output_tokens":0, "cached_input_tokens":0, "reported_requests":0,
+                 "estimated_requests":0, "estimated_tokens":0, "reported_tokens":0}
         for r in self.receipts():
             d = dispatch.pop(r["id"], None)
             require(d and d["key"] == r["task"] and d["request"] == digest(r["request"])
@@ -324,9 +350,19 @@ class Store:
                     and result["error"] == r["error"] and result.get("ended",r["end"]) == r["end"],
                     "receipt changed")
             billed += r["usage"].get("total_tokens", r["reserved"])
+            if r["request"]:
+                if "total_tokens" in r["usage"]:
+                    usage["reported_requests"] += 1
+                    usage["reported_tokens"] += r["usage"]["total_tokens"]
+                    for key in ("input_tokens","output_tokens","cached_input_tokens"):
+                        usage[key] += r["usage"].get(key,0)
+                else:
+                    usage["estimated_requests"] += 1
+                    usage["estimated_tokens"] += r["reserved"]
         require(not dispatch and not results, "missing attempt")
         used = self.state["used"]
         require((billed, held, calls, searches) ==
                 (used["tokens"], used["held"], used["calls"], used["searches"]),
                 "inconsistent resource ledger")
-        return {"events": events, "head": prev, "tasks": len(jobs), "calls": calls}
+        return {"events":events, "head":prev, "tasks":len(jobs), "calls":calls, "usage":usage,
+                "extensions":extensions}

@@ -64,6 +64,11 @@ def arguments():
     expert = commands.add_parser("steer", help="record a direction, hypothesis, review, or selection")
     expert.add_argument("out", type=Path)
     expert.add_argument("submission", type=Path)
+    extend = commands.add_parser("extend", help="raise selected ceilings on a paused standalone study")
+    extend.add_argument("out", type=Path)
+    extend.add_argument("--note", required=True)
+    for unit in ("calls","tokens","seconds","searches"):
+        extend.add_argument("--max-"+unit,type=int)
     for action in ["resume","status","audit","resolve","pause","report"]:
         sub = commands.add_parser(action)
         sub.add_argument("out", type=Path)
@@ -133,6 +138,12 @@ def conduct(args):
         require((root/"crux.sqlite3").is_file(), "not a Crux run")
         (root/"PAUSE").touch(exist_ok=True)
         return {"requested":"pause after in-flight work"}
+    if args.action == "extend":
+        values = {k:v for k,v in vars(args).items() if k.startswith("max_") and v is not None}
+        with Store(root) as db:
+            db.extend(values,args.note)
+            publish(db)
+            return {"limits":db.limits(),"used":db.state["used"]}
     if args.action == "resolve":
         with Store(root) as db:
             db.resolve(args.key, args.decision, args.note)
