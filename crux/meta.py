@@ -3,6 +3,7 @@ import time
 
 from .evidence import CITATION, attribution
 from .generation import check_grounding
+from .proximity import neighborhoods
 from .providers import schema
 from .review.contracts import compact, require
 from .tasks import brief
@@ -97,6 +98,7 @@ def request(ctx, job):
                     "Flag missing evidence and unresolved objections. Give candidate IDs for each direction."
                     + guidance, shape, template="short_overview", context={"hypotheses":contenders,
                         "possible_reviewers":authors,
+                        "related_ideas":neighborhoods(ctx.s["ideas"],ctx.s["edges"],d["finalists"]),
                         "sources":d["passages"], "stage":"final" if d["final"] else "interim"},
                     output=1800)
 

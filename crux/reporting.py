@@ -9,6 +9,7 @@ import tempfile
 from . import checkpoints
 from .evidence import attribution, citations
 from .prompts import catalog
+from .proximity import CUTOFF, neighborhoods
 from .providers import check
 from .review.contracts import compact, digest, require
 from .store import Store
@@ -252,6 +253,14 @@ def markdown(s, verification):
         for m in s["matches"]:
             rows.append(f"| {m['id']} | {' / '.join(m['pair'])} | {m['mode']} | "
                         f"{' / '.join(i or '无效' for i in m['votes'])} | {m['status']} |")
+        rows += ["","### 相关思路","",
+                 f"按目标下的语义相似度分组，组内每一对均达到 {CUTOFF}/100。"
+                 "分组用于浏览，保留所有不同版本。", ""]
+        for i, group in enumerate(neighborhoods(s["ideas"],s["edges"]),1):
+            rep = s["ideas"][group[0]]["body"]
+            rows.append(f"- {i} · {', '.join(group)} · {_safe(rep['title'])}")
+        rows.append("")
+        rows.append("各条边的分数与理由见 [graph.json](graph.json)。")
         rows.extend(["", "## 版本、证据与反例"])
         for hid,h in s["ideas"].items():
             b = h["body"]
@@ -306,6 +315,12 @@ def publish(db):
         ledger, _ = citation_ledger(db.state, {j["key"]:j for j in snap["jobs"]},
             {r["task"]:r["response"]["answer"] for r in snap["attempts"] if r["status"] == "done"})
         save(db.root/"citations.json", json.dumps(ledger, ensure_ascii=False, indent=2)+"\n")
+        s = db.state
+        if s["spec"]["mode"] == "team":
+            graph = {"cutoff":CUTOFF, "groups":neighborhoods(s["ideas"],s["edges"]),
+                     "nodes":{k:{"title":v["body"]["title"],"parents":v["parents"],"status":v["status"]}
+                              for k,v in s["ideas"].items()}, "edges":s["edges"]}
+            save(db.root/"graph.json", json.dumps(graph, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"audit.json", json.dumps(report, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"study.json", json.dumps(db.state, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"report.md", markdown(db.state, report))

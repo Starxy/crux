@@ -25,7 +25,8 @@ def brief(idea):
 
 
 def summary(idea):
-    return {k: idea["body"][k] for k in ("title", "hypothesis", "mechanism", "prediction")}
+    return {k: idea["body"][k] for k in
+            ("title", "hypothesis", "mechanism", "prediction", "test", "falsifier")}
 
 
 class Context:

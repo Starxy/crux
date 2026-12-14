@@ -36,3 +36,19 @@ class Tournament(unittest.TestCase):
         for x in ideas.values():
             x["games"] = 4
         self.assertIsNone(choose_pair(ideas, [], edges, top=2, floor=1, cap=4))
+
+    def test_semantic_groups_require_direct_edges_and_select_different_representatives(self):
+        from crux.proximity import neighborhoods, signature
+        ideas = pool()
+        ideas["H1"]["elo"] = 1300
+        ideas["H2"]["elo"] = 1240
+        for i in ideas.values():
+            i["body"] = {k:"a test" for k in ("hypothesis", "prediction", "test", "falsifier",
+                                               "mechanism", "baseline")}
+        same = {**ideas["H1"]["body"], "hypothesis":" A    TEST  "}
+        self.assertEqual(signature(ideas["H1"]["body"]),signature(same))
+        self.assertNotEqual(signature(ideas["H1"]["body"]),signature({**same,"test":"another"}))
+        edges = {"H1|H2":{"score":96}, "H2|H3":{"score":98}, "H1|H3":{"score":50}}
+        groups = neighborhoods(ideas,edges)
+        self.assertEqual(groups,[["H1","H2"],["H3"],["H4"]])
+        self.assertEqual(neighborhoods(ideas,edges,["H3","H2"]),[["H3","H2"]])

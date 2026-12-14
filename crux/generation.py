@@ -1,5 +1,6 @@
 """Distinct generation strategies and immutable child hypotheses."""
 from .evidence import CITATION, citations
+from .proximity import representatives, signature
 from .providers import schema
 from .review.contracts import compact, require, Invalid
 from .tasks import PROPOSAL, brief, summary
@@ -54,7 +55,9 @@ def request(ctx, job):
     if kind == "expand":
         return ctx.call(job, base + "Explore a neglected direction, avoiding the dominant clusters. "
                         "Use the overview and feedback selectively, not as ground truth.", PROPOSAL,
-                        context={"prior": recent, "overview": s["overviews"][-1:], "sources": docs})
+                        context={"prior": recent, "overview": s["overviews"][-1:], "sources": docs,
+                                 "cluster_representatives":[summary(s["ideas"][i])
+                                                            for i in representatives(s)[:10]]})
     if kind == "expert":
         return ctx.call(job, "Structure the supplied scientist proposal without changing its claims. "
                         "Mark missing details as unspecified. Do not invent evidence.",
@@ -132,8 +135,8 @@ def apply(ctx, job, answer):
         return
     body = check_grounding(ctx, job, answer)
     require(hid not in s["ideas"], "existing hypothesis")
-    same = next((i for i, h in s["ideas"].items() if h["body"]["hypothesis"].strip().casefold()
-                 == body["hypothesis"].strip().casefold()), None)
+    fingerprint = signature(body)
+    same = next((i for i, h in s["ideas"].items() if signature(h["body"]) == fingerprint), None)
     s["ideas"][hid] = {"id": hid, "origin": slot["origin"], "method": slot["method"],
                        "parents": slot["parents"], "body": body, "created": len(s["ideas"]),
                        "status": "duplicate" if same else "screening", "duplicate_of": same,

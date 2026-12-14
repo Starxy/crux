@@ -3,6 +3,7 @@ import time
 from collections import Counter
 
 from . import meta, tournament
+from .proximity import representatives
 from .providers import schema
 from .review.contracts import digest, require
 
@@ -100,8 +101,16 @@ def apply(ctx, job, answer):
     if action == "evolve":
         top = tournament.leaders(s["ideas"], 5)
         require(top, "evolution needs a ranked candidate")
-        count = 2 if method in {"combine", "inspiration", "out_of_box"} else 1
-        ctx.issue(method, parents=top[:count])
+        if method == "combine":
+            parents = top[:2]
+        elif method == "simplify":
+            parents = [top[min(len(top)-1, 2)]]
+        elif method in {"inspiration", "out_of_box"}:
+            diverse = representatives(s, top)
+            parents = diverse[:2] if method == "inspiration" else diverse
+        else:
+            parents = top[:1]
+        ctx.issue(method, parents=parents)
     elif action == "expand":
         ctx.issue("expand")
     else:

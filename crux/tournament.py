@@ -3,13 +3,10 @@ import itertools
 import re
 from collections import Counter
 
+from .proximity import edge_id
 from .providers import schema
 from .review.contracts import compact, digest, require
 from .tasks import brief, summary
-
-
-def edge_id(a, b):
-    return "|".join(sorted((a, b)))
 
 
 def schedule_edges(ctx, hid):
@@ -106,7 +103,9 @@ def request(ctx, job):
                         "For each listed ID exactly once give an integer score from 0 (unrelated) "
                         "to 100 (equivalent) and the decisive similarity or difference.",
                         schema(edges=[schema(id=str, score=int, reason=str)]), output=1050,
-                        context={"anchor": summary(s["ideas"][d["hid"]]),
+                        isolated=True, context={"goal":ctx.cfg["goal"], "criteria":ctx.cfg["criteria"],
+                                 "constraints":ctx.cfg["constraints"],
+                                 "anchor": summary(s["ideas"][d["hid"]]),
                                  "others": {i: summary(s["ideas"][i]) for i in d["others"]}})
     m = s["comparisons"][d["match"]]
     a, b = m["pair"][:: -1 if d["side"] else 1]
