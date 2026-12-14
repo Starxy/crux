@@ -1,0 +1,90 @@
+"""Exercise the ranking skill exactly as an agent in another project would."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = (Path(__file__).resolve().parents[1] / ".agents" / "skills"
+          / "co-scientist-ranking" / "scripts" / "elo.py")
+
+
+def match(mid="M1", pair=("H1", "H2"), ab="A", ba="B"):
+    return {"id": mid, "pair": list(pair), "ab": ab, "ba": ba,
+            "judge": "同一会话换序", "reason": "计分用例，非真实评审"}
+
+
+def tournament(*matches, count=2):
+    return {"question": "先检验哪项假设？", "criterion": "区分竞争机制的能力",
+            "candidates": {f"H{i}": f"方案 {i}" for i in range(1, count + 1)},
+            "matches": list(matches)}
+
+
+class EloTest(unittest.TestCase):
+    def run_cli(self, data, *, invalid=False):
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "研究 01.json"
+            raw = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+            path.write_bytes(raw.encode("utf-8"))
+            result = subprocess.run([sys.executable, "-I", str(SCRIPT), str(path)],
+                                    cwd=work, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(path.read_bytes(), raw.encode("utf-8"))
+            self.assertEqual(list(Path(work).iterdir()), [path])
+        if invalid:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+            self.assertNotIn("Traceback", result.stderr)
+            return result.stderr
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_reversed_vote_names_the_same_winner_once(self):
+        result = self.run_cli(tournament(match()))
+        self.assertEqual(result["matches"][0]["winner"], "H1")
+        rows = result["groups"][0]
+        self.assertEqual([(r["id"], r["elo"], r["games"]) for r in rows],
+                         [("H1", 1212, 1), ("H2", 1188, 1)])
+
+    def test_disagreement_and_abstention_are_not_draws(self):
+        book = tournament(match(ab="A", ba="A"),
+                          match("M2", ab="tie", ba="B"),
+                          match("M3", ab="abstain", ba="B"),
+                          match("M4", ab="B", ba="A"))
+        result = self.run_cli(book)
+        self.assertEqual([m["status"] for m in result["matches"]],
+                         ["disputed", "disputed", "abstain", "win"])
+        self.assertEqual([m["winner"] for m in result["matches"]], [None, None, None, "H2"])
+        self.assertEqual(result["groups"][0][0]["elo"], 1212)
+        self.assertEqual(result["groups"][0][0]["games"], 1)
+
+    def test_agreed_draw_uses_half_a_point_against_the_current_rating(self):
+        result = self.run_cli(tournament(match(), match("M2", ("H3", "H1"), "tie", "tie"),
+                                         count=3))
+        self.assertEqual(result["matches"][1]["status"], "draw")
+        self.assertIsNone(result["matches"][1]["winner"])
+        self.assertEqual([(r["id"], r["elo"]) for r in result["groups"][0]],
+                         [("H1", 1211.59), ("H3", 1200.41), ("H2", 1188)])
+
+    def test_only_scored_pairs_connect_groups_and_count_toward_coverage(self):
+        result = self.run_cli(tournament(
+            match(), match("M2", ("H4", "H3"), "tie", "tie"),
+            match("M3", ("H2", "H3"), "B", "B"),
+            match("M4", ("H5", "H4"), "A", "abstain"), count=6))
+        self.assertEqual([[r["id"] for r in group] for group in result["groups"]],
+                         [["H1", "H2"], ["H3", "H4"]])
+        self.assertEqual(result["unrated"], ["H5", "H6"])
+        self.assertEqual(result["coverage"], {"scored_pairs": 2, "possible_pairs": 15})
+
+    def test_reusing_an_id_or_rescoring_a_settled_pair_fails_closed(self):
+        errors = [
+            (match(pair=("H2", "H3")), "id"),
+            (match("M2", ("H2", "H1")), "pair"),
+            (match("M2", ("H1", "H2"), "tie", "tie"), "pair"),
+        ]
+        for repeated, field in errors:
+            with self.subTest(match=repeated):
+                message = self.run_cli(tournament(match(), repeated, count=3), invalid=True)
+                self.assertIn(field, message)
