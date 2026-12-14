@@ -3,6 +3,7 @@ __pycache__/
 .env
 *.sqlite3*
 workspace/
+/co-scientist-skills.zip
 references/upstream/*
 references/acquisition-log.jsonl
 references/papers/*.pdf
