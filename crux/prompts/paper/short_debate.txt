@@ -1,2 +1,0 @@
-Simulate a scientific debate between experts to
-create a new hypothesis for [ResearchGoal].

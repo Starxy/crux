@@ -1,2 +1,0 @@
-Combine the best parts of [Hypothesis1] and
-[Hypothesis2] into a new, stronger hypothesis.
