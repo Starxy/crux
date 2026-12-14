@@ -1,0 +1,222 @@
+"""Recompute scores from final statements before exporting a human-readable study."""
+from collections import Counter
+from itertools import combinations
+import json
+import os
+from pathlib import Path
+import tempfile
+
+from .evidence import citations
+from .prompts import catalog
+from .providers import check
+from .review.contracts import compact, require
+from .store import Store
+from .tournament import direction, edge_id, leaders, outcome, points
+
+
+def replay(state):
+    ideas = state["ideas"]
+    scores = {hid:1200.0 for hid,h in ideas.items() if h["elo"] is not None}
+    games, wins, seen = Counter(), Counter(), set()
+    statuses = Counter()
+    lim = state["spec"]["limits"]
+    for match in state["matches"]:
+        mid = match["id"]
+        require(mid not in seen, "replay: duplicate match")
+        seen.add(mid)
+        panel = state["comparisons"][mid]
+        pair = panel["pair"]
+        require(len(set(pair)) == 2 and set(pair) <= scores.keys(), "replay: inadmissible pair")
+        require(match["pair"] == pair and panel["closed"], "replay: match mismatch")
+        turns = lim["debate_turns"] if panel["mode"] == "ranking_debate" else 1
+        ballots = []
+        for index in range(2 if panel["swap"] else 1):
+            log = panel["turns"][index]
+            require(len(log) == turns, "replay: unfinished debate")
+            side = direction(log[-1])
+            order = pair if not index else pair[::-1]
+            ballots.append(order[side-1] if side else None)
+        require(ballots == match["votes"] == panel["votes"], "replay: inconsistent votes")
+        status, winner = outcome(ballots)
+        if match["status"] == "withdrawn" and any(ideas[h]["status"] == "withdrawn" for h in pair):
+            status, winner = "withdrawn", None
+        require(status == match["status"] and winner == match["winner"], "replay: bad verdict")
+        statuses[status] += 1
+        require({i:scores[i] for i in pair} == match["before"], "replay: stale score")
+        if winner:
+            loser = next(i for i in pair if i != winner)
+            scores[winner], scores[loser] = points(scores[winner], scores[loser])
+            games.update(pair)
+            wins[winner] += 1
+        require({i:scores[i] for i in pair} == match["after"], "replay: update mismatch")
+    require(sum(statuses.values()) <= lim["max_matches"], "replay: tournament cap")
+    for hid,h in ideas.items():
+        require((scores.get(hid), games[hid], wins[hid]) == (h["elo"], h["games"], h["wins"]),
+                "replay: ranking mismatch")
+        require(games[hid] <= lim["max_matches_per_idea"], "replay: individual cap")
+    return statuses
+
+
+def audit(db):
+    basic = db.verify()
+    s = db.state
+    if "plan" not in s:
+        return basic
+    outcomes = replay(s)
+    finished = s["phase"] == "completed"
+    jobs = Store.snapshot(db.root)["jobs"]
+    by_key = {j["key"]:j for j in jobs}
+    used, kinds, models, errors = Counter(), Counter(), Counter(), Counter()
+    completed = {}
+    for r in db.receipts():
+        if r["status"] != "done":
+            errors[r["status"]] += 1
+            continue
+        require(r["task"] not in completed, "duplicate completed task")
+        completed[r["task"]] = r["response"]["answer"]
+        if r["request"]:
+            args = r["request"]
+            check(args["schema"], completed[r["task"]])
+            used.update(args["templates"])
+            kinds[args["name"]] += 1
+            models[r["response"]["model"] or "unreported"] += 1
+    for j in jobs:
+        for p in j["data"].get("passages", []):
+            source = s["sources"][p["id"]]
+            at = p["offset"]
+            require(source["text"][at:at+len(p["text"])] == p["text"], "source passage changed")
+        if finished:
+            require(j["status"] == "done", "unfinished queue")
+    expected = {edge_id(a,b) for a,b in combinations(s["ideas"],2)}
+    require(s["edges"].keys() <= expected, "unknown graph edge")
+    for key, row in s["edges"].items():
+        require(0 <= row["score"] <= 100 and row["task"] in completed, "graph result missing")
+    if finished:
+        require(expected == set(s["edges"]), "incomplete graph")
+        require(len(s["slots"]) == len(s["ideas"]), "unresolved proposal")
+        require(s["overviews"] and s["overviews"][-1]["final"] and
+                s["overviews"][-1]["ids"] == leaders(s["ideas"],10), "wrong finalists")
+        require(len(s["matches"]) == len(s["comparisons"]), "open match")
+    refs = 0
+    for hid,h in s["ideas"].items():
+        require(all(s["ideas"][i]["created"] < h["created"] for i in h["parents"]),
+                "broken lineage")
+        require(h["parents"] == s["slots"][hid]["parents"], "parent mismatch")
+        source_key = next((j["key"] for j in jobs if j["data"].get("hid")==hid
+                           and j["key"] in completed and ("hypothesis" in completed[j["key"]]
+                           or "proposal" in completed[j["key"]])), None)
+        require(source_key, "missing proposal receipt")
+        job = by_key[source_key]
+        answer = completed[source_key]
+        answer = answer.get("proposal", answer)
+        require(all(answer[k] == v for k,v in h["body"].items() if k != "citations"),
+                "mutated version")
+        refs += len(citations(h["body"]["citations"], job["data"].get("passages",[])))
+        log = s["reviews"][hid]
+        for r in log:
+            if r["kind"] == "expert_review":
+                continue
+            require(r["key"] in completed, "missing review")
+            refs += len(citations(r["answer"].get("citations",[]),
+                                  by_key[r["key"]]["data"].get("passages",[])))
+        if h["elo"] is not None:
+            types = Counter(r["kind"] for r in log)
+            require({"screen","full","simulation","decompose"} <= types.keys()
+                    and types["verify"] == h["checks_required"]
+                    and types["observation"] == h["observations_required"]
+                    and f"admit:{hid}" in completed, "incomplete review")
+    return {**basic, "edges":len(s["edges"]), "expected_edges":len(expected),
+            "traceable_citations":refs, "discarded_citations":len(s["citation_errors"]),
+            "scored":outcomes["scored"], "outcomes":dict(outcomes), "actions":dict(kinds),
+            "attempt_issues":dict(errors), "templates":dict(used), "reported_models":dict(models),
+            "unused_note9":[k for k,r in catalog().items() if r["note"].startswith("9.") and k not in used],
+            "never_played":[i for i,h in s["ideas"].items() if h["elo"] is not None and not h["games"]]}
+
+
+def save(path, text):
+    path = Path(path)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="\n",
+                                     dir=path.parent, delete=False) as f:
+        f.write(text)
+    os.replace(f.name, path)
+
+
+def _safe(text):
+    return str(text).replace("|", "／").replace("\n"," ").replace("\r"," ").replace(
+        "<","&lt;").replace("](","] (")
+
+
+def markdown(s, verification):
+    cfg, cost = s["spec"], s["used"]
+    rows = ["# Crux · 研究记录", "", _safe(cfg["goal"]), "",
+            f"运行状态 `{s['phase']}` · 结束原因 `{s['stop']}` · 通道 `{cfg['provider']}`",
+            f"已使用 {cost['calls']} 次模型请求，账本计入 {cost['tokens']:,} Token，运行 {cost['seconds']:.1f} 秒。",
+            "", "以下提案与审查来自模型或研究者输入。分数用于选择后续工作，尚无科研实验验证。"]
+    if s.get("overviews"):
+        record = s["overviews"][-1]
+        note = record["answer"]
+        rows.extend(["", "## "+("研究综述" if record["final"] else "阶段性综述"), "",
+                     _safe(note["summary"])])
+        for title, key in [("研究方向","directions"),("优先检验","next_tests"),("局限","limitations")]:
+            rows.extend(["", f"### {title}", ""])
+            rows += ["- "+_safe(x) for x in note[key]]
+        for ref in note["citations"]:
+            rows.append(f"- [{ref['source']}] {_safe(ref['claim'])} · “{_safe(ref['quote'])}”")
+    if s.get("ideas"):
+        rows.extend(["", "## 候选与比赛", "",
+                     "只给已参赛且仍有效的假设排序。其他版本在下方保留。", "",
+                     "| 名次 | 候选 | 生成方法 | 有效场次 | 胜场 | Elo |","|---:|---|---|---:|---:|---:|"])
+        for i,hid in enumerate(leaders(s["ideas"]), 1):
+            h = s["ideas"][hid]
+            rows.append(f"| {i} | {hid} · {_safe(h['body']['title'])} | {h['method']} | "
+                        f"{h['games']} | {h['wins']} | {h['elo']:.2f} |")
+        rows += ["","### 逐场记录","","| 场次 | 对阵 | 模式 | 判决 | 结果 |","|---|---|---|---|---|"]
+        for m in s["matches"]:
+            rows.append(f"| {m['id']} | {' / '.join(m['pair'])} | {m['mode']} | "
+                        f"{' / '.join(i or '无效' for i in m['votes'])} | {m['status']} |")
+        rows.extend(["", "## 版本、证据与反例"])
+        for hid,h in s["ideas"].items():
+            b = h["body"]
+            parents = ", ".join(h["parents"]) or "无"
+            rows += ["",f"### {hid} · {_safe(b['title'])}", "",
+                     f"来源 {h['method']} · 父版本 {parents} · 状态 {h['status']} {h.get('reason','')}", ""]
+            for name,k in (("假设","hypothesis"),("机制","mechanism"),("预测","prediction"),("检验","test"),
+                           ("基线","baseline"),("推翻条件","falsifier"),("局限","limitations")):
+                rows.append(f"- **{name}**　{_safe(b[k])}")
+            for ref in b["citations"]:
+                rows.append(f"- [{ref['source']}] {ref['relation']} · {_safe(ref['claim'])} · "
+                            f"“{_safe(ref['quote'])}”")
+            for r in s["reviews"][hid]:
+                a = r["answer"]
+                if r["kind"] in {"full", "recurrent", "expert_review"}:
+                    rows.append(f"- **{r['kind']}**　{_safe(a['critique'])}")
+                    rows.extend(f"  - {_safe(x)}" for x in a.get("objections",[]))
+                if r["kind"] == "verify":
+                    rows.append(f"- 前提 {_safe(r['claim'])} · {a['verdict']} · {_safe(a['reason'])}")
+                if r["kind"] == "observation":
+                    rows.append(f"- 观测判断 {a['conclusion']} · {_safe(a['analysis'])}")
+                if r["kind"] == "simulation":
+                    rows.append(f"- 失败路径 {_safe(a['failure'])} · {_safe(a['mitigation'])}")
+    if s.get("feedback"):
+        rows += ["", "## 跨轮反馈"]
+        for v in s["feedback"]:
+            rows += ["", f"### 第 {v['version']} 次 · 已结束 {v['at_match']} 场", ""]
+            rows += [f"- {_safe(a)}" for a in v["actions"]]
+    if s.get("sources"):
+        rows += ["","## 来源","","摘录或摘要只支持其实际表述，不能替代全文核查。",""]
+        for key,item in s["sources"].items():
+            rows.append(f"- **{_safe(key)}**　{_safe(item['title'])} · {item['access']} · "
+                        f"{_safe(item['locator'])} · {_safe(item['url'])}")
+    rows += ["","## 完整性检查", "",f"有效比赛 {verification.get('scored',0)} 场。"
+             f"语义边 {verification.get('edges',0)}/{verification.get('expected_edges',0)}。"
+             f"隔离未匹配的摘引 {verification.get('discarded_citations',0)} 条。",
+             "", f"事件链末端 `{verification['head']}`。完整记录见同目录的 audit.json 和 study.json。"]
+    return "\n".join(rows).rstrip()+"\n"
+
+
+def publish(db):
+    report = audit(db)
+    save(db.root/"audit.json", json.dumps(report, ensure_ascii=False, indent=2)+"\n")
+    save(db.root/"study.json", json.dumps(db.state, ensure_ascii=False, indent=2)+"\n")
+    save(db.root/"report.md", markdown(db.state, report))
+    return report

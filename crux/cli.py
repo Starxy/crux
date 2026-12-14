@@ -8,7 +8,8 @@ import sys
 
 from .config import prepare
 from .engine import TERMINAL, execute
-from .providers import Codex, OpenAI, TERRA
+from .providers import Codex, OpenAI
+from .reporting import audit, publish
 from .review.contracts import read, require
 from .store import Budget, Busy, Store
 from .tournament import leaders
@@ -43,7 +44,7 @@ def arguments():
     start.add_argument("--prepare-only", action="store_true", help="validate and create without inference")
     start.add_argument("--allow-search", action="store_true", help="allow configured public Crossref queries")
     runner(start)
-    for action in ["resume","status","audit","resolve","pause"]:
+    for action in ["resume","status","audit","resolve","pause","report"]:
         sub = commands.add_parser(action)
         sub.add_argument("out", type=Path)
         if action == "resume":
@@ -76,9 +77,10 @@ def conduct(args):
         with Store(root) as db:
             db.resolve(args.key, args.decision, args.note)
             return {"unresolved":db.unresolved()}
-    if args.action == "audit":
+    if args.action in {"audit","report"}:
         with Store(root) as db:
-            return {**db.verify(), **describe(db.state)}
+            result = publish(db) if args.action == "report" else audit(db)
+            return {**result, **describe(db.state)}
     with Store(root) as db:
         s = db.state
         if db.unresolved() or s["phase"] in TERMINAL:
@@ -94,6 +96,8 @@ def conduct(args):
     else:
         model = OpenAI.prompt(timeout) if args.ask_key else OpenAI(timeout=timeout)
     state = asyncio.run(execute(root, model, steps=args.steps, progress=None if args.quiet else progress))
+    with Store(root) as db:
+        publish(db)
     return describe(state)
 
 

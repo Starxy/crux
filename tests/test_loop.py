@@ -167,3 +167,23 @@ class CompleteCycle(unittest.TestCase):
         with Store(self.root) as db:
             self.assertEqual([a["status"] for a in db.receipts()], ["failed","done"])
             db.verify()
+
+    def test_report_replays_debates_and_rejects_even_a_recheckpointed_score(self):
+        from crux.reporting import audit, publish
+        self.start()
+        with Store(self.root) as db:
+            result = audit(db)
+            self.assertEqual(result["edges"],10)
+            self.assertGreater(result["scored"],0)
+            self.assertIn("ranking_debate", result["templates"])
+            publish(db)
+            text = (self.root/"report.md").read_text(encoding="utf-8")
+            self.assertIn("Preliminary findings",text)
+            self.assertIn("add a holdout",text)
+            self.assertIn("idea-1",text)
+            self.assertIn("S1", text)
+            self.assertNotIn("api_key", text)
+            with db.transaction():
+                db.state["ideas"]["H2"]["elo"] = 9999
+            with self.assertRaisesRegex(ValueError,"replay"):
+                audit(db)
