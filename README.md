@@ -29,11 +29,12 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 开发与验证
 
-在开发仓库根目录运行以下命令。第一条离线验证，第二条只导出已提交的技能内容。
+在开发仓库根目录使用 PowerShell。先运行离线验证，再用最近一次修改技能的提交时间打包。导出只包含已提交的技能文件，临时的换行选项仅影响这一条命令。
 
 ```powershell
 python -m unittest discover -s tests
-git archive --format=zip --output=co-scientist-skills.zip HEAD:.agents/skills
+$stamp = git log -1 --format=%cI -- .agents/skills
+git -c core.autocrlf=false archive --format=zip --mtime=$stamp --output=co-scientist-skills.zip HEAD:.agents/skills
 ```
 
 [设计方案](docs/01-建设方案.md) · [论文对照](docs/02-论文机制与复现要点.md) · [维护约定](docs/03-工程设计.md) · [试用与验收](docs/04-本地启动与验收.md) · [论文依据](references/README.md)
