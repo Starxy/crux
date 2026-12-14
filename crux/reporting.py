@@ -210,11 +210,32 @@ def _safe(text):
         "<","&lt;").replace("](","] (")
 
 
+LABELS = {
+    "literature":"文献探索", "debate":"专家讨论", "assumptions":"前提拆解", "expand":"方向扩展",
+    "feasibility":"改善可行性", "out_of_box":"跨思路类比", "grounding":"补充依据",
+    "inspiration":"借鉴", "combine":"组合", "simplify":"简化", "expert":"研究者提案",
+    "active":"已入赛", "screening":"初审中", "reviewing":"审查中", "reviewed":"待入赛",
+    "withdrawn":"撤出", "rejected":"未通过", "duplicate":"重复版本",
+    "traceable":"摘引可定位", "model_checked":"模型核对一致", "insufficient":"依据不足",
+    "contradicted":"事实性矛盾", "consistent":"关系一致", "opposite":"关系相反",
+    "pairwise":"直接比较", "ranking_debate":"多轮辩论", "disputed":"换序分歧，未计分",
+    "invalid":"裁决无效，未计分", "scored":"已计分", "full":"完整评审", "recurrent":"复审",
+    "expert_review":"研究者意见", "support":"支持", "contradict":"反驳", "context":"背景",
+    "unclear":"关系未明", "plausible":"可能成立", "unknown":"未确定", "false":"不成立",
+    "neutral":"中性", "already explained":"已有解释", "missing piece":"潜在新解释",
+    "disproved":"观测反驳", "other explanations more likely":"其他解释更可信",
+}
+
+
+def label(value):
+    return LABELS.get(value,value)
+
+
 def cite(s, ref):
     kind = attribution(ref, s["sources"][ref["source"]])
-    label = {"commentary":"编者注，不能算作原文", "provided":"提供者材料",
+    credit = {"commentary":"编者注，不能算作原文", "provided":"提供者材料",
              "abstract":"摘要", "excerpt":"摘录", "full_text":"正文"}[kind]
-    return (f"- [{ref['source']}] {label} · {ref['relation']} · "
+    return (f"- [{ref['source']}] {credit} · {label(ref['relation'])} · "
             f"{_safe(ref['claim'])} · “{_safe(ref['quote'])}”")
 
 
@@ -223,7 +244,15 @@ def markdown(s, verification):
     rows = ["# Crux · 研究记录", "", _safe(cfg["goal"]), "",
             f"运行状态 `{s['phase']}` · 结束原因 `{s['stop']}` · 通道 `{cfg['provider']}`",
             f"已使用 {cost['calls']} 次模型请求，账本计入 {cost['tokens']:,} Token，运行 {cost['seconds']:.1f} 秒。",
-            "", "以下提案与审查来自模型或研究者输入。分数用于选择后续工作，尚无科研实验验证。"]
+            "", "**科研结论待验证。** 以下提案与审查来自模型或研究者输入。分数仅用于选择后续工作。"]
+    ranked = leaders(s.get("ideas",{}))
+    if ranked:
+        leader = s["ideas"][ranked[0]]
+        rows += ["",f"当前第一为 **{leader['id']} · {_safe(leader['body']['title'])}**。"
+                 f"参加 {leader['games']} 场有效比较，证据状态为{label(leader.get('evidence','未核查'))}。"]
+        if leader["games"] == 1:
+            rows.append("首选只打过一场有效比赛，名次可能随对手和顺序变化。")
+        rows += ["",f"**可以推翻它的结果**　{_safe(leader['body']['falsifier'])}"]
     if verification["usage"]["estimated_requests"]:
         n = verification["usage"]["estimated_requests"]
         amount = verification["usage"]["estimated_tokens"]
@@ -264,15 +293,26 @@ def markdown(s, verification):
     if s.get("ideas"):
         rows.extend(["", "## 候选与比赛", "",
                      "只给已参赛且仍有效的假设排序。其他版本在下方保留。", "",
-                     "| 名次 | 候选 | 生成方法 | 有效场次 | 胜场 | Elo |","|---:|---|---|---:|---:|---:|"])
+                     "| 名次 | 候选 | 生成方法 | 证据状态 | 有效场次 | 胜场 | Elo |",
+                     "|---:|---|---|---|---:|---:|---:|"])
         for i,hid in enumerate(leaders(s["ideas"]), 1):
             h = s["ideas"][hid]
-            rows.append(f"| {i} | {hid} · {_safe(h['body']['title'])} | {h['method']} | "
+            rows.append(f"| {i} | {hid} · {_safe(h['body']['title'])} | {label(h['method'])} | "
+                        f"{label(h.get('evidence','未核查'))} | "
                         f"{h['games']} | {h['wins']} | {h['elo']:.2f} |")
         rows += ["","### 逐场记录","","| 场次 | 对阵 | 模式 | 判决 | 结果 |","|---|---|---|---|---|"]
         for m in s["matches"]:
-            rows.append(f"| {m['id']} | {' / '.join(m['pair'])} | {m['mode']} | "
-                        f"{' / '.join(i or '无效' for i in m['votes'])} | {m['status']} |")
+            rows.append(f"| {m['id']} | {' / '.join(m['pair'])} | {label(m['mode'])} | "
+                        f"{' / '.join(i or '无效' for i in m['votes'])} | {label(m['status'])} |")
+        if s["decisions"]:
+            rows += ["","### 调度决定",""]
+            for d in s["decisions"]:
+                slots = [(hid,item) for hid,item in s["slots"].items()
+                         if item["epoch"] == d["epoch"] and item["origin"] != "scientist"]
+                for hid,slot in slots:
+                    action = "新子代" if slot["parents"] else "新提案"
+                    rows.append(f"- 第 {d['at_match']} 场后 · {action} {hid} · {label(slot['method'])}"
+                                f"。{_safe(d['reason'])} {_safe(d['focus'])}")
         rows += ["","### 相关思路","",
                  f"按目标下的语义相似度分组，组内每一对均达到 {CUTOFF}/100。"
                  "分组用于浏览，保留所有不同版本。", ""]
@@ -286,7 +326,8 @@ def markdown(s, verification):
             b = h["body"]
             parents = ", ".join(h["parents"]) or "无"
             rows += ["",f"### {hid} · {_safe(b['title'])}", "",
-                     f"来源 {h['method']} · 父版本 {parents} · 状态 {h['status']} {h.get('reason','')}", ""]
+                     f"来源 {label(h['method'])} · 父版本 {parents} · 状态 {label(h['status'])} "
+                     f"{h.get('reason','')}", ""]
             for name,k in (("假设","hypothesis"),("机制","mechanism"),("预测","prediction"),("检验","test"),
                            ("基线","baseline"),("推翻条件","falsifier"),("局限","limitations")):
                 rows.append(f"- **{name}**　{_safe(b[k])}")
@@ -295,17 +336,17 @@ def markdown(s, verification):
             for r in s["reviews"][hid]:
                 a = r["answer"]
                 if r["kind"] in {"full", "recurrent", "expert_review"}:
-                    rows.append(f"- **{r['kind']}**　{_safe(a['critique'])}")
+                    rows.append(f"- **{label(r['kind'])}**　{_safe(a['critique'])}")
                     rows.extend(f"  - {_safe(x)}" for x in a.get("objections",[]))
                 if r["kind"] == "evidence_review":
                     for check in a["checks"]:
                         ref = r["claims"][check["id"]]
                         rows.append(f"- 独立核对 [{ref['source']}] {_safe(ref['claim'])} · "
-                                    f"{check['verdict']} · {_safe(check['reason'])}")
+                                    f"{label(check['verdict'])} · {_safe(check['reason'])}")
                 if r["kind"] == "verify":
-                    rows.append(f"- 前提 {_safe(r['claim'])} · {a['verdict']} · {_safe(a['reason'])}")
+                    rows.append(f"- 前提 {_safe(r['claim'])} · {label(a['verdict'])} · {_safe(a['reason'])}")
                 if r["kind"] == "observation":
-                    rows.append(f"- 观测判断 {a['conclusion']} · {_safe(a['analysis'])}")
+                    rows.append(f"- 观测判断 {label(a['conclusion'])} · {_safe(a['analysis'])}")
                 if r["kind"] == "simulation":
                     rows.append(f"- 失败路径 {_safe(a['failure'])} · {_safe(a['mitigation'])}")
     if s.get("feedback"):
@@ -319,7 +360,8 @@ def markdown(s, verification):
             rows.append(f"- 第 {row['after_match']} 场后 · {row['action']} {row.get('id','')} · "
                         f"{_safe(row['text'])}")
     if s.get("sources"):
-        rows += ["","## 来源","","摘录或摘要只支持其实际表述，不能替代全文核查。",""]
+        rows += ["","## 来源","","摘录或摘要只支持其实际表述，不能替代全文核查。"
+                 "逐项位置见 [citations.json](citations.json)。",""]
         for key,item in s["sources"].items():
             rows.append(f"- **{_safe(key)}**　{_safe(item['title'])} · {item['access']} · "
                         f"{_safe(item['locator'])} · {_safe(item['url'])}")
