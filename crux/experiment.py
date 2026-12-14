@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import secrets
 
+from . import evaluation
 from .checkpoints import body
 from .config import prepare
 from .engine import execute
@@ -103,10 +104,27 @@ def compare(root):
         blind, mapping, missing = _questions(spec, states)
         packet_hash = digest(blind)
         _write_json(root,"blind.json",blind)
+        _write_json(root,"ballot-template.json",evaluation.template(blind))
+        score = evaluation.collect(root,blind,mapping)
+        if score["reviewers"]:
+            result.update(evaluated=True, assessment=score)
         _write_json(root,"key.json",{"packet_hash":packet_hash, "mapping":mapping})
         result.update(packet_hash=packet_hash, questions=len(mapping), skipped=missing)
     _write_json(root,"comparison.json",result)
     return result
+
+
+def assess(root, paths):
+    root = Path(root)
+    result = compare(root)
+    require(result["phase"] == "completed" and result["questions"], "no blind packet")
+    packet = read(root/"blind.json", limit=64*1024*1024)
+    key = read(root/"key.json")
+    require(digest(packet) == key["packet_hash"] == result["packet_hash"], "changed packet")
+    score = evaluation.collect(root,packet,key["mapping"],paths)
+    result.update(evaluated=bool(score["reviewers"]), assessment=score)
+    _write_json(root,"comparison.json",result)
+    return score
 
 
 async def conduct(root, model, progress=None):

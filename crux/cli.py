@@ -58,6 +58,9 @@ def arguments():
     bench.add_argument("--ask-key", action="store_true")
     bench.add_argument("--quiet", action="store_true")
     commands.add_parser("compare", help="rebuild paired records offline").add_argument("out", type=Path)
+    assess = commands.add_parser("assess", help="check and count blinded offline assessments")
+    assess.add_argument("out", type=Path)
+    assess.add_argument("ballots", type=Path, nargs="+")
     expert = commands.add_parser("steer", help="record a direction, hypothesis, review, or selection")
     expert.add_argument("out", type=Path)
     expert.add_argument("submission", type=Path)
@@ -84,6 +87,8 @@ def provider(spec, ask_key):
 
 def conduct(args):
     root = args.out
+    if args.action == "assess":
+        return experiment.assess(root, args.ballots)
     if args.action == "compare":
         return experiment.compare(root)
     if args.action == "benchmark":

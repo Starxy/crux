@@ -86,3 +86,26 @@ class Scaling(unittest.TestCase):
         with self.assertRaises(ValueError):
             create(self.root,{**self.cfg, "search":"crossref"},"fixture",[20,50])
         self.assertFalse(self.root.exists())
+
+    def test_blind_ballots_bound_to_packet_and_reviewers(self):
+        from crux.experiment import create, conduct, assess, compare
+        from crux.review.contracts import read, write
+        create(self.root, self.cfg, "fixture", [25,55])
+        asyncio.run(conduct(self.root, BaselinePeer()))
+        packet = read(self.root/"ballot-template.json")
+        packet.update(reviewer="r1", kind="human")
+        for answer in packet["answers"]:
+            answer.update(choice="tie", reason="No distinguishing observation")
+        path = self.root/"example.json"
+        write(path,packet)
+        a = assess(self.root,[path])
+        self.assertEqual(a["reviewers"], {"human":1})
+        self.assertTrue(compare(self.root)["evaluated"])
+        self.assertEqual(assess(self.root,[path]),a)
+        for i,bad in enumerate(({"packet_hash":"abc"}, {"answers":packet["answers"][:-1]},
+                                {"kind":"automated"}, {"reviewer":"../r2"})):
+            target = self.root/f"invalid{i}.json"
+            write(target, {**packet, **bad})
+            with self.assertRaises(ValueError):
+                assess(self.root,[target])
+        self.assertEqual(assess(self.root,[path]),a)
