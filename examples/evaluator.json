@@ -16,51 +16,93 @@
   "sources": [
     {
       "id": "M1",
-      "title": "Si 等，ICLR 2025",
+      "title": "Can LLMs Generate Novel Research Ideas? A Large-Scale Human Study with 100+ NLP Researchers",
       "url": "https://proceedings.iclr.cc/paper_files/paper/2025/file/ea94957d81b1c1caf87ef5319fa6b467-Paper-Conference.pdf",
       "locator": "第 10 页，表 6，自动评审",
       "access": "excerpt",
-      "text": "Claude-3.5 Pairwise 53.3 / Crux curator note, not a direct quotation: 人评分半一致率 56.1%，不是无噪声真值，表中数值不能推出两者显著不同。"
+      "text": "Claude-3.5 Pairwise 53.3",
+      "year": 2025,
+      "authors": [
+        "Chenglei Si",
+        "Diyi Yang",
+        "Tatsunori Hashimoto"
+      ],
+      "commentary": "人评分半一致率 56.1%，不是无噪声真值，表中数值不能推出两者显著不同。"
     },
     {
       "id": "M2",
-      "title": "Si 等，ICLR 2025",
+      "title": "Can LLMs Generate Novel Research Ideas? A Large-Scale Human Study with 100+ NLP Researchers",
       "url": "https://proceedings.iclr.cc/paper_files/paper/2025/file/ea94957d81b1c1caf87ef5319fa6b467-Paper-Conference.pdf",
       "locator": "第 5 页，表 1，轮次 5 与 6",
       "access": "excerpt",
-      "text": "5 6.42 4.69 1.73\n6 6.11 4.81 1.30 / Crux curator note, not a direct quotation: 1,200 篇已有投稿转写的固定池，前后各十名的平均人评分有差距。轮数按验证集表现选定，未反复改写。"
+      "text": "5 6.42 4.69 1.73\n6 6.11 4.81 1.30",
+      "year": 2025,
+      "authors": [
+        "Chenglei Si",
+        "Diyi Yang",
+        "Tatsunori Hashimoto"
+      ],
+      "commentary": "1,200 篇已有投稿转写的固定池，前后各十名的平均人评分有差距。轮数按验证集表现选定，未反复改写。"
     },
     {
       "id": "M3",
-      "title": "Pan 等",
+      "title": "Spontaneous Reward Hacking in Iterative Self-Refinement",
       "url": "https://arxiv.org/html/2407.04549v1",
       "locator": "§4，GPT-3.5 对照，图 3 后的讨论",
       "access": "excerpt",
-      "text": "the Offline LLM Judge scores remain similar to the human scores / Crux curator note, not a direct quotation: 这是作文任务。脱离历史的离线评价也不再参与后续生成，两因素没有完全分开。"
+      "text": "the Offline LLM Judge scores remain similar to the human scores",
+      "year": 2024,
+      "authors": [
+        "Jane Pan",
+        "He He",
+        "Samuel R. Bowman",
+        "Shi Feng"
+      ],
+      "commentary": "这是作文任务。脱离历史的离线评价也不再参与后续生成，两因素没有完全分开。"
     },
     {
       "id": "M4",
-      "title": "Pan 等",
+      "title": "Spontaneous Reward Hacking in Iterative Self-Refinement",
       "url": "https://arxiv.org/html/2407.04549v1",
       "locator": "§4，GPT-4 结果段",
       "access": "excerpt",
-      "text": "the later scores demonstrate an upward trend / Crux curator note, not a direct quotation: 这里的 later scores 指人评。模型条件不同，不能将一种趋势推广给所有模型。"
+      "text": "the later scores demonstrate an upward trend",
+      "year": 2024,
+      "authors": [
+        "Jane Pan",
+        "He He",
+        "Samuel R. Bowman",
+        "Shi Feng"
+      ],
+      "commentary": "这里的 later scores 指人评。模型条件不同，不能将一种趋势推广给所有模型。"
     },
     {
       "id": "M5",
-      "title": "Sinhahajari 等",
+      "title": "On the Limits of LLM-as-Judge for Scientific Novelty Assessment",
       "url": "https://arxiv.org/html/2606.12071v1",
       "locator": "表 5 与 Reliability of LLM-as-a-Judge 段",
       "access": "excerpt",
-      "text": "agreement between humans and LLMs dropped to as low as 22% / Crux curator note, not a direct quotation: 50 个计算机领域问题，按非显然性维度比较。22% 是最低一组，并非跨领域平均。"
+      "text": "agreement between humans and LLMs dropped to as low as 22%",
+      "year": 2026,
+      "authors": [
+        "Soumitra Sinhahajari",
+        "Navonil Majumder",
+        "Soujanya Poria"
+      ],
+      "commentary": "50 个计算机领域问题，按非显然性维度比较。22% 是最低一组，并非跨领域平均。"
     },
     {
       "id": "M6",
-      "title": "Zhang",
+      "title": "Budgeted Subset Refinement for Execution-Aware LLM Research Ideation",
       "url": "https://arxiv.org/html/2607.14118v1",
       "locator": "§5.5，表 3，跨模型盲评",
       "access": "excerpt",
-      "text": "Rerank only  | 5.29  | 5.50\nFixed refine all  | 7.01  | 1.75 / Crux curator note, not a direct quotation: 72 个样本上四个外部模型的综合评分，评审仍为代理。数值顺序为综合分和平均名次，不能替代人类实验验证。"
+      "text": "Rerank only  | 5.29  | 5.50\nFixed refine all  | 7.01  | 1.75",
+      "year": 2026,
+      "authors": [
+        "Micah Zhang"
+      ],
+      "commentary": "72 个样本上四个外部模型的综合评分，评审仍为代理。数值顺序为综合分和平均名次，不能替代人类实验验证。"
     }
   ],
   "search": "local",

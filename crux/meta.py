@@ -1,7 +1,7 @@
 """Periodic system critique, recurrent review and the top-ten research overview."""
 import time
 
-from .evidence import CITATION
+from .evidence import CITATION, attribution
 from .generation import check_grounding
 from .providers import schema
 from .review.contracts import compact, require
@@ -43,10 +43,30 @@ def partition(ctx, cycle, level, rows):
                     idx=idx, count=len(batches), material=batch)
 
 
+def contact_options(state, ids):
+    """Only names explicitly credited on work cited during review of the contenders."""
+    options, seen = [], set()
+    for hid in ids:
+        for review in state["reviews"][hid]:
+            for ref in review["answer"].get("citations", []):
+                doc = state["sources"][ref["source"]]
+                if attribution(ref, doc) in {"provided", "commentary"}:
+                    continue
+                for author in doc.get("authors", [])[:5]:
+                    if author.casefold() not in seen:
+                        options.append({"author":author, "source":doc["id"], "title":doc["title"],
+                                        "id":f"A{len(options)+1}", "topic":ref["claim"]})
+                        seen.add(author.casefold())
+                        if len(options) == 30:
+                            return options
+    return options
+
+
 def schedule_overview(ctx, *, final, reason=None):
     ids = leaders(ctx.s["ideas"], 10)
     ctx.enqueue("meta", "overview", len(ctx.s["overviews"])+1, finalists=ids, final=final,
-                reason=reason, passages=ctx.documents(ctx.cfg["goal"]))
+                reason=reason, passages=ctx.documents(ctx.cfg["goal"]),
+                authors=contact_options(ctx.s, ids) if final else [])
 
 
 def request(ctx, job):
@@ -64,10 +84,19 @@ def request(ctx, job):
         contenders.append({"id":hid, "body":brief(h), "evidence":h.get("evidence"),
                            "reviews":[r["answer"] for r in ctx.s["reviews"][hid]
                                       if r["kind"] in {"full","recurrent","expert_review"}][-3:]})
+    authors = d.get("authors", [])
+    shape, guidance = OVERVIEW, ""
+    if authors:
+        shape = schema(**OVERVIEW["properties"],
+                       contacts=[schema(id=tuple(a["id"] for a in authors), reason=str)])
+        guidance = (" Optionally suggest up to three candidate reviewers by author ID only. "
+                    "Justify relevance from the cited work. Do not infer personal details, expertise "
+                    "beyond that work, availability or endorsement. No duplicate IDs.")
     return ctx.call(job, "Include competing explanations and the proposed tests that distinguish them. "
                     "Cite only the supplied passages, distinguish prediction from actual evidence. "
-                    "Flag missing evidence and unresolved objections. Give candidate IDs for each direction.",
-                    OVERVIEW, template="short_overview", context={"hypotheses":contenders,
+                    "Flag missing evidence and unresolved objections. Give candidate IDs for each direction."
+                    + guidance, shape, template="short_overview", context={"hypotheses":contenders,
+                        "possible_reviewers":authors,
                         "sources":d["passages"], "stage":"final" if d["final"] else "interim"},
                     output=1800)
 
@@ -77,7 +106,12 @@ def apply(ctx, job, answer):
     if job.kind == "overview":
         require(answer["directions"] and answer["next_tests"], "incomplete overview")
         a = check_grounding(ctx, job, answer)
-        s["overviews"].append({"final":d["final"], "ids":d["finalists"],
+        options = {v["id"]:v for v in d.get("authors", [])}
+        ids = [c["id"] for c in a.get("contacts", [])]
+        require(set(ids) <= options.keys() and len(set(ids)) == len(ids) <= 3,
+                "invalid suggested reviewers")
+        contacts = [{**options[v["id"]], "reason":v["reason"]} for v in a.get("contacts", [])]
+        s["overviews"].append({"final":d["final"], "ids":d["finalists"], "contacts":contacts,
                                "at_match":len(s["matches"]), "answer":a})
         if d["final"]:
             s.update(phase="completed", stop=d["reason"])

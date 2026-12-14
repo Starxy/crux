@@ -2,6 +2,7 @@
 import re
 from urllib.parse import urlsplit
 
+from .evidence import LEGACY_NOTE
 from .review.contracts import compact, require, string
 
 # Default values are Crux policy. Only the ten-turn ceiling comes from Note 9.
@@ -86,7 +87,7 @@ def prepare(data, *, provider="openai", allow_search=False, codex_model=None, mo
     seen = set()
     for item in sources:
         keys = {"id", "title", "url", "locator", "text", "access"}
-        require(isinstance(item, dict) and keys <= item.keys() <= keys | {"authors", "year"},
+        require(isinstance(item, dict) and keys <= item.keys() <= keys | {"authors", "year", "commentary"},
                 "invalid source fields")
         require(all(string(item[k], k) for k in keys), "invalid source")
         require(re.fullmatch(r"[A-Za-z][A-Za-z0-9._-]{0,49}", item["id"])
@@ -94,6 +95,9 @@ def prepare(data, *, provider="openai", allow_search=False, codex_model=None, mo
         seen.add(item["id"])
         require(item["access"] in {"abstract", "full_text", "excerpt", "provided"}, "invalid access")
         require(len(item["text"]) <= 250000, "source too large")
+        require(LEGACY_NOTE not in item["text"], "move curator notes to commentary")
+        if "commentary" in item:
+            require(len(string(item["commentary"], "commentary")) <= 3000, "note too long")
         u = urlsplit(item["url"])
         require((u.scheme in {"https", "http"} and u.hostname and u.username is None)
                 or item["url"].startswith("local:"), "invalid reference, use https: or local:")

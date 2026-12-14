@@ -33,3 +33,29 @@ class Scope(unittest.TestCase):
         ]}})
         self.assertEqual([x["text"] for x in result], ["Test & public data."])
         self.assertEqual(result[0]["access"], "abstract")
+
+    def test_editorial_context_is_visible_but_never_quotable(self):
+        ref = {"source":"S1", "quote":"theory", "claim":"proposed", "relation":"context"}
+        note = {**SOURCE, "commentary": "Our theory"}
+        config = prepare({"goal":"Why?", "sources":[note]})
+        doc = select({"S1": config["sources"][0]}, "water")[0]
+        self.assertEqual(doc["commentary"], "Our theory")
+        with self.assertRaises(ValueError):
+            citations([ref], [doc])
+        old = {**SOURCE, "text": SOURCE["text"]+" / Crux curator note, not a direct quotation: theory"}
+        with self.assertRaises(ValueError):
+            citations([ref], [old])
+        with self.assertRaises(ValueError):
+            prepare({"goal":"Why?", "sources":[old]})
+
+    def test_author_suggestions_use_credited_review_sources_only(self):
+        from crux.meta import contact_options
+        s = {"sources":{"S1":{**SOURCE,"authors":["Jane Doe"]},
+                        "S2":{**SOURCE,"id":"S2","authors":["Unreviewed"]}},
+             "reviews":{"H1":[{"kind":"full","answer":{"citations":[
+                 {"source":"S1","quote":"Water was scarce.","claim":"dry", "relation":"context"}]}}]}}
+        choices = contact_options(s, ["H1"])
+        self.assertEqual(len(choices),1)
+        self.assertEqual(choices[0]["author"], "Jane Doe")
+        self.assertEqual(choices[0]["source"], "S1")
+        self.assertFalse(contact_options(s,[]))

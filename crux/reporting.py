@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 import tempfile
 
-from .evidence import citations
+from .evidence import attribution, citations
 from .prompts import catalog
 from .providers import check
-from .review.contracts import compact, require
+from .review.contracts import compact, digest, require
 from .store import Store
 from .tournament import direction, edge_id, leaders, outcome, points
 
@@ -57,6 +57,33 @@ def replay(state):
     return statuses
 
 
+def citation_ledger(state, jobs, completed):
+    """Separate original text, supplied notes and rejected spans across all stages."""
+    rows, rejected, cleaned = [], [], {}
+    for key, answer in completed.items():
+        content = answer.get("proposal", answer)
+        if "citations" not in content:
+            continue
+        valid = []
+        passages = jobs[key]["data"].get("passages", [])
+        for ref in content["citations"]:
+            try:
+                citations([ref], passages, historical=True)
+            except ValueError:
+                rejected.append({"task":key, "reference":ref})
+                continue
+            source = state["sources"][ref["source"]]
+            span = next(p for p in passages if p["id"] == ref["source"])
+            offset = span["offset"] + span["text"].index(ref["quote"])
+            rows.append({"task":key, "kind":attribution(ref, source), "offset":offset,
+                         "locator":source["locator"], "url":source["url"], **ref})
+            valid.append(ref)
+        cleaned[key] = {**content, "citations":valid}
+    require(Counter(map(digest, rejected)) == Counter(map(digest, state["citation_errors"])),
+            "untracked citation rejection")
+    return rows, cleaned
+
+
 def audit(db):
     basic = db.verify()
     s = db.state
@@ -97,7 +124,17 @@ def audit(db):
         require(s["overviews"] and s["overviews"][-1]["final"] and
                 s["overviews"][-1]["ids"] == leaders(s["ideas"],10), "wrong finalists")
         require(len(s["matches"]) == len(s["comparisons"]), "open match")
-    refs = 0
+    ledger, cleaned = citation_ledger(s, by_key, completed)
+    kinds_of_quote = Counter(row["kind"] for row in ledger)
+    for idx, overview in enumerate(s["overviews"], 1):
+        key = f"overview:{idx}"
+        require(overview["answer"] == cleaned.get(key), "changed overview")
+        options = {v["id"]:v for v in by_key[key]["data"].get("authors", [])}
+        contacts = [{**options[c["id"]], "reason":c["reason"]}
+                    for c in overview["answer"].get("contacts", [])]
+        require(overview.get("contacts", []) == contacts and
+                all(c["author"] in s["sources"][c["source"]].get("authors", []) for c in contacts),
+                "unverified author")
     for hid,h in s["ideas"].items():
         require(all(s["ideas"][i]["created"] < h["created"] for i in h["parents"]),
                 "broken lineage")
@@ -106,19 +143,17 @@ def audit(db):
                            and j["key"] in completed and ("hypothesis" in completed[j["key"]]
                            or "proposal" in completed[j["key"]])), None)
         require(source_key, "missing proposal receipt")
-        job = by_key[source_key]
-        answer = completed[source_key]
-        answer = answer.get("proposal", answer)
-        require(all(answer[k] == v for k,v in h["body"].items() if k != "citations"),
-                "mutated version")
-        refs += len(citations(h["body"]["citations"], job["data"].get("passages",[])))
+        require(cleaned.get(source_key) == h["body"], "mutated version")
+        slot = s["slots"][hid]
+        if "reading" in slot:
+            require(cleaned.get(f"read:{hid}") == slot["reading"], "changed reading")
         log = s["reviews"][hid]
         for r in log:
             if r["kind"] == "expert_review":
                 continue
-            require(r["key"] in completed, "missing review")
-            refs += len(citations(r["answer"].get("citations",[]),
-                                  by_key[r["key"]]["data"].get("passages",[])))
+            key = r["key"]
+            require(key in completed and r["answer"] == cleaned.get(key, completed[key]),
+                    "missing or changed review")
         if h["elo"] is not None:
             types = Counter(r["kind"] for r in log)
             require({"screen","full","simulation","decompose"} <= types.keys()
@@ -126,7 +161,9 @@ def audit(db):
                     and types["observation"] == h["observations_required"]
                     and f"admit:{hid}" in completed, "incomplete review")
     return {**basic, "edges":len(s["edges"]), "expected_edges":len(expected),
-            "traceable_citations":refs, "discarded_citations":len(s["citation_errors"]),
+            "traceable_citations":len(ledger)-kinds_of_quote["commentary"],
+            "by_access":dict(kinds_of_quote), "citation_ledger_hash":digest(ledger),
+            "discarded_citations":len(s["citation_errors"]),
             "scored":outcomes["scored"], "outcomes":dict(outcomes), "actions":dict(kinds),
             "attempt_issues":dict(errors), "templates":dict(used), "reported_models":dict(models),
             "unused_note9":[k for k,r in catalog().items() if r["note"].startswith("9.") and k not in used],
@@ -146,6 +183,14 @@ def _safe(text):
         "<","&lt;").replace("](","] (")
 
 
+def cite(s, ref):
+    kind = attribution(ref, s["sources"][ref["source"]])
+    label = {"commentary":"编者注，不能算作原文", "provided":"提供者材料",
+             "abstract":"摘要", "excerpt":"摘录", "full_text":"正文"}[kind]
+    return (f"- [{ref['source']}] {label} · {ref['relation']} · "
+            f"{_safe(ref['claim'])} · “{_safe(ref['quote'])}”")
+
+
 def markdown(s, verification):
     cfg, cost = s["spec"], s["used"]
     rows = ["# Crux · 研究记录", "", _safe(cfg["goal"]), "",
@@ -161,7 +206,15 @@ def markdown(s, verification):
             rows.extend(["", f"### {title}", ""])
             rows += ["- "+_safe(x) for x in note[key]]
         for ref in note["citations"]:
-            rows.append(f"- [{ref['source']}] {_safe(ref['claim'])} · “{_safe(ref['quote'])}”")
+            rows.append(cite(s, ref))
+        if record["final"]:
+            rows += ["", "### 可考虑的文献作者", ""]
+            if record.get("contacts"):
+                rows.append("按已引用论文的署名列出。请核实研究专长和利益冲突，尚未联系任何人。")
+                for c in record["contacts"]:
+                    rows.append(f"- {_safe(c['author'])} [{c['source']}] · {_safe(c['reason'])}")
+            else:
+                rows.append("本轮没有可由已审文献追溯的作者建议。")
     if s.get("ideas"):
         rows.extend(["", "## 候选与比赛", "",
                      "只给已参赛且仍有效的假设排序。其他版本在下方保留。", "",
@@ -184,8 +237,7 @@ def markdown(s, verification):
                            ("基线","baseline"),("推翻条件","falsifier"),("局限","limitations")):
                 rows.append(f"- **{name}**　{_safe(b[k])}")
             for ref in b["citations"]:
-                rows.append(f"- [{ref['source']}] {ref['relation']} · {_safe(ref['claim'])} · "
-                            f"“{_safe(ref['quote'])}”")
+                rows.append(cite(s, ref))
             for r in s["reviews"][hid]:
                 a = r["answer"]
                 if r["kind"] in {"full", "recurrent", "expert_review"}:
@@ -212,6 +264,9 @@ def markdown(s, verification):
         for key,item in s["sources"].items():
             rows.append(f"- **{_safe(key)}**　{_safe(item['title'])} · {item['access']} · "
                         f"{_safe(item['locator'])} · {_safe(item['url'])}")
+    if verification.get("by_access",{}).get("commentary"):
+        n = verification["by_access"]["commentary"]
+        rows += ["",f"**旧材料说明**　运行中有 {n} 次匹配到编者注，已单列，均不算作原文。"]
     rows += ["","## 完整性检查", "",f"有效比赛 {verification.get('scored',0)} 场。"
              f"语义边 {verification.get('edges',0)}/{verification.get('expected_edges',0)}。"
              f"隔离未匹配的摘引 {verification.get('discarded_citations',0)} 条。",
@@ -221,6 +276,11 @@ def markdown(s, verification):
 
 def publish(db):
     report = audit(db)
+    if "plan" in db.state:
+        snap = Store.snapshot(db.root)
+        ledger, _ = citation_ledger(db.state, {j["key"]:j for j in snap["jobs"]},
+            {r["task"]:r["response"]["answer"] for r in snap["attempts"] if r["status"] == "done"})
+        save(db.root/"citations.json", json.dumps(ledger, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"audit.json", json.dumps(report, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"study.json", json.dumps(db.state, ensure_ascii=False, indent=2)+"\n")
     save(db.root/"report.md", markdown(db.state, report))

@@ -11,6 +11,7 @@ from collections import Counter
 from .providers import NoRedirect, Reply, schema
 from .review.contracts import parse, require, string
 
+LEGACY_NOTE = " / Crux curator note, not a direct quotation: "
 CITATION = schema(source=str, quote=str, claim=str,
                   relation=("support", "contradict", "context", "unclear"))
 
@@ -50,12 +51,21 @@ def select(sources, query, limit=5, width=1800):
     return list(chosen.values())
 
 
-def citations(records, passages):
+def attribution(ref, source):
+    """The first saved example used mixed passages. Never count its notes as quotations."""
+    text, marker, _ = source["text"].partition(LEGACY_NOTE)
+    if marker and ref["quote"] not in text:
+        return "commentary"
+    return source["access"]
+
+
+def citations(records, passages, *, historical=False):
     seen = {row["id"]: row for row in passages}
     for item in records:
         doc = seen.get(item["source"])
         require(doc and string(item["quote"], "quote") in doc["text"],
                 "citation not found in supplied passage")
+        require(historical or attribution(item, doc) != "commentary", "curator notes are not evidence")
     return records
 
 
