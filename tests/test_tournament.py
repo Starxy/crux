@@ -54,3 +54,11 @@ class Tournament(unittest.TestCase):
         groups = neighborhoods(ideas,edges)
         self.assertEqual(groups,[["H1","H2"],["H3"],["H4"]])
         self.assertEqual(neighborhoods(ideas,edges,["H3","H2"]),[["H3","H2"]])
+
+    def test_panel_guidance_drops_named_winners_and_keeps_shared_criteria(self):
+        from crux.tournament import shared_guidance
+        state = {"feedback":[{"actions":["Try a holdout.", "H1 should win.", "Use Elo 1212."],
+                              "gaps":["Identify missing controls."]}],
+                 "direction":["Use a smaller data set.","Promote H12."]}
+        self.assertEqual(shared_guidance(state),
+                         ["Use a smaller data set.","Try a holdout.","Identify missing controls."])

@@ -86,6 +86,14 @@ def start(ctx, pairing):
     ctx.db.event("paired", match=mid, swap=swap, **pairing)
 
 
+def shared_guidance(state):
+    """Pass general feedback to judges without exposing structural rank and ballot identifiers."""
+    latest = state["feedback"][-1] if state["feedback"] else {}
+    notes = state["direction"][-5:] + latest.get("actions",[]) + latest.get("gaps",[])
+    unsafe = re.compile(r"(?i)(?:[HM]\d+|\belo\b|better\s+(?:idea|hypothesis)\s*[:：]|排名|胜者|第[一二三\d]+名)")
+    return [note for note in notes if not unsafe.search(note)][:8]
+
+
 def anonymous_reviews(ctx, hid):
     # Hide the author, proposal ID, rating, win count, and every previous pair result.
     entries = ctx.s["reviews"][hid]
@@ -118,7 +126,9 @@ def request(ctx, job):
     a, b = m["pair"][:: -1 if d["side"] else 1]
     left, right = (anonymous_reviews(ctx, h) for h in (a, b))
     fields = {"hypothesis 1": compact(brief(s["ideas"][a])), "hypothesis 2": compact(brief(s["ideas"][b])),
-              "review 1": left, "review1": left, "review 2": right, "notes": "Respect evidence limits."}
+              "review 1": left, "review1": left, "review 2": right,
+              "notes": "Respect evidence limits. Consider these shared caveats critically. "
+                       + compact(shared_guidance(s))}
     n, last = d["turn"], ctx.limits["debate_turns"]
     terminal = job.kind == "pairwise" or n == last
     instructions = ("Write one concise panel contribution for this turn. "

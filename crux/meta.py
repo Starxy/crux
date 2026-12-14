@@ -133,7 +133,8 @@ def apply(ctx, job, answer):
             partition(ctx, d["cycle"], d["level"]+1, notes)
         return
     s["feedback"].append({"version":d["cycle"], "at_match":len(s["matches"]),
-                          "epoch":s["epoch"], "time":time.time(), **answer})
+                          "epoch":s["epoch"], "time":time.time(),
+                          "active_seconds":ctx.limits["max_seconds"]-ctx.db.seconds_left(), **answer})
     s["feedback_pending"] = False
     ids = leaders(s["ideas"], 1)
     if ids:

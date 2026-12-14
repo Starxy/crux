@@ -1,5 +1,5 @@
 """Supervise continuous work. LLM proposals are constrained by the admissible frontier."""
-import time
+
 from collections import Counter
 
 from . import meta, tournament
@@ -218,8 +218,9 @@ def refill(ctx):
         tournament.start(ctx, match)
         return
     last = s["feedback"][-1] if s["feedback"] else None
+    since = stats["used"]["seconds"] - (last.get("active_seconds",0) if last else 0)
     due = (stats["since_meta"] >= limits["meta_every"] or
-           (last and stats["since_meta"] and time.time() - last["time"] >= limits["meta_seconds"]))
+           (stats["since_meta"] and since >= limits["meta_seconds"]))
     improve = room and stats["leaders"] and not need_depth and (
         stats["stable"] or stats["attempted_this_epoch"] >= 2 or last_opportunity or not match)
     if (calls_left >= 3 and (due or improve or not match)

@@ -110,3 +110,36 @@ class JournalBoundaries(unittest.TestCase):
                 db.con.execute("UPDATE attempts SET start=start+1")
                 with self.assertRaisesRegex(ValueError,"attempt"):
                     db.verify()
+
+    def test_actual_process_exit_releases_the_lock_without_replaying_a_committed_claim(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)/"lost"
+            Store.create(root,SPEC)
+            child = """
+import os, sys
+sys.path.insert(0,sys.argv[1])
+from crux.store import Store
+from crux.providers import Call, schema
+with Store(sys.argv[2]) as db:
+    with db.transaction():
+        db.enqueue("lost","reflection","observation",{})
+        db.state["phase"] = "running"
+        db.tick()
+    db.claim(db.pending()[0],Call("observation","test",schema(summary=str),200))
+    os._exit(17)
+"""
+            proc = subprocess.run([sys.executable,"-I","-B","-c",child,
+                                   str(Path(__file__).resolve().parents[1]),str(root)],
+                                  capture_output=True,timeout=15)
+            self.assertEqual(proc.returncode,17,proc.stderr)
+            self.assertEqual(Store.snapshot(root)["attempts"][0]["status"], "running")
+            with Store(root) as db:
+                self.assertEqual((db.state["phase"],db.state["stop"]),("paused","interrupted"))
+                self.assertEqual(db.unresolved(),["lost"])
+                self.assertFalse(db.pending())
+                self.assertEqual(db.verify()["usage"]["estimated_tokens"],CALL.reservation())
+            with Store(root) as db:
+                self.assertEqual(len(db.receipts()),1)
+                self.assertEqual(db.state["used"]["tokens"],CALL.reservation())
