@@ -13,6 +13,9 @@ dependencies = []
 [project.scripts]
 crux = "crux.cli:main"
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 include = ["crux", "crux.*"]
 namespaces = false
