@@ -13,7 +13,9 @@ class Tournament(unittest.TestCase):
         self.assertEqual(direction("better idea: 1"), 1)
         self.assertEqual(direction("Because it tests the claim.\nbetter hypothesis: 2."), 2)
         for invalid in ("1 is good", "better hypothesis: 1\nbetter idea: 2",
-                        "better idea: 3", "better idea: 1 but uncertain", "abstain"):
+                        "better idea: 3", "better idea: 1 but uncertain", "abstain",
+                        "ABSTAIN\nbetter idea: 2","not better idea: 1", "better idea: 9\nbetter idea: 2",
+                        "better idea: 11", "better hypothesis: 2\nbetter idea: 2"):
             self.assertIsNone(direction(invalid))
         self.assertEqual(points(1200, 1200), (1212, 1188))
         self.assertEqual(outcome(["H1", "H2"]), ("disputed", None))

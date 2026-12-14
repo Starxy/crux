@@ -298,3 +298,36 @@ class CompleteCycle(unittest.TestCase):
             self.assertEqual(db.verify()["usage"]["reported_requests"],final["used"]["calls"])
             with self.assertRaises(ValueError):
                 db.extend({"max_calls":200},"already done")
+
+    def test_abstentions_stop_without_fabricating_a_leader(self):
+        class Abstain(ScriptedPeer):
+            def respond(self, call):
+                if call.name == "pairwise":
+                    return {"statement":"ABSTAIN"}
+                return super().respond(call)
+        self.cfg["limits"].update(initial=2, max_ideas=3, max_invalid_matches=2)
+        s = self.start(Abstain())
+        self.assertEqual((s["phase"],s["stop"]),("insufficient","no_valid_comparison"))
+        self.assertEqual([m["status"] for m in s["matches"]],["invalid","invalid"])
+        self.assertTrue(all(m["before"] == m["after"] for m in s["matches"]))
+        self.assertFalse(any(h["games"] for h in s["ideas"].values()))
+        self.assertFalse(s["overviews"])
+        with Store(self.root) as db:
+            from crux.reporting import audit
+            self.assertEqual(audit(db)["outcomes"],{"invalid":2})
+
+    def test_exhausted_evidence_does_not_certify_novelty(self):
+        class AssertNovel(ScriptedPeer):
+            def respond(self,call):
+                answer = super().respond(call)
+                if call.name == "full":
+                    answer["novelty"] = "novel"
+                return answer
+        self.cfg.update(novelty_required=True, sources=[])
+        self.cfg["limits"].update(initial=2, max_ideas=3)
+        s = self.start(AssertNovel())
+        self.assertEqual(s["phase"], "insufficient")
+        self.assertTrue(s["citation_errors"])
+        self.assertTrue(all(h["status"] == "rejected" and h["elo"] is None
+                            for h in s["ideas"].values()))
+        self.assertFalse(s["matches"])

@@ -114,7 +114,8 @@ def apply(ctx, job, answer):
     if k == "generation_debate":
         n = d["turn"]
         if n == 1:
-            require(len(set(answer["alternatives"])) == 3, "expected three alternatives")
+            require(len(answer["alternatives"]) == len(set(answer["alternatives"])) == 3,
+                    "expected three alternatives")
         slot["turns"].append(answer)
         if n < ctx.limits["debate_turns"]:
             ctx.enqueue("generation", k, f"{hid}:{n+1}", hid=hid, turn=n+1)

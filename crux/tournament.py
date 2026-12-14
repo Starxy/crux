@@ -24,12 +24,14 @@ def leaders(ideas, k=None):
 
 def direction(statement):
     # The direct-comparison prompt contains two different terminators.
-    pattern = r"better\s+(?:idea|hypothesis)\s*:\s*<?([12])>?"
-    clean = statement.lower().strip().replace("*", "").replace("'", "").replace('"', "").replace('，', ',')
-    votes = set(re.findall(pattern, clean))
-    if len(votes) == 1 and re.search(pattern + r"[.。! ]*\Z", clean):
-        return int(votes.pop())
-    return None
+    marker = r"\bbetter\s+(?:idea|hypothesis)\s*:\s*"
+    clean = statement.lower().strip().replace("*", "").replace("'", "").replace('"', "")
+    if len(re.findall(marker,clean)) != 1 or re.search(r"\babstain(?:ed|ing)?\b|弃权",clean):
+        return None
+    match = re.search(marker + r"(?:([12])|<([12])>)[.。! ]*\Z", clean)
+    if not match or re.search(r"\b(?:no|not|never)\s*\Z",clean[:match.start()]):
+        return None
+    return int(match[1] or match[2])
 
 
 def outcome(votes):
