@@ -1,11 +1,13 @@
 """Offline guards using the recorded research case. No model calls or simulated providers."""
 
 import argparse
+import asyncio
 import copy
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = ROOT / "examples" / "reviewer-bias"
@@ -105,6 +107,57 @@ class ExternalReview(unittest.TestCase):
         for key in ("locator", "material_id", "excerpt", "claim_id"):
             finding = {**self.answer["findings"][0], key: "wrong"}
             self.assertRaises(Invalid, validate_answer, self.task, {**self.answer, "findings": [finding]})
+
+    def test_proxy_settings_reach_review_processes(self):
+        network = {"HTTP_PROXY": "http://localhost:8080", "HTTPS_PROXY": "http://localhost:8080",
+                   "NO_PROXY": "localhost,127.0.0.1"}
+        with patch.object(channels.os, "environ", {**network, "UNRELATED_PROJECT_VAR": "local"}):
+            env = channels.child_env()
+        self.assertEqual({k: env.get(k) for k in network}, network)
+        self.assertNotIn("UNRELATED_PROJECT_VAR", env)
+
+    def test_antigravity_reviews(self):
+        for channel, verdict in (("cli", "reject"), ("acp", "revise")):
+            with self.subTest(channel=channel):
+                task = validate_task(read(CASE / "antigravity" / f"{channel}-task.json"))
+                answer = read(CASE / "antigravity" / f"{channel}-answer.json")
+                self.assertEqual(validate_answer(task, answer), verdict)
+
+    def test_antigravity_finish_is_progress_only(self):
+        # CLI1, reduced to the observed event types and final answer, with a local session alias.
+        init = {"event": "init", "conversation_id": "local", "init": {"permission_mode": "strict"}}
+        steps = [
+            {"event": "step_update",
+             "step_update": {"conversation_id": "local", "step_type": step, "state": "DONE"}}
+            for step in ("user_input", "agent_response", "finish")
+        ]
+        answer = read(CASE / "antigravity" / "cli-answer.json")
+        result = {"event": "result", "result": {
+            "conversation_id": "local", "status": "SUCCESS", "structured_output": answer}}
+
+        async def replay(*events):
+            stream = asyncio.StreamReader()
+            for event in events:
+                stream.feed_data((compact(event) + "\n").encode())
+            stream.feed_eof()
+            pipe = channels.Pipe(argparse.Namespace(stdout=stream), {})
+            return await channels.antigravity_result(pipe)
+
+        self.assertEqual(asyncio.run(replay(init, *steps, result)), answer)
+        with self.assertRaises(channels.UnknownOutcome):
+            asyncio.run(replay(init, *steps))
+        for change in ({"state": "FAILED"}, {"state": "ACTIVE"}, {"step_type": "tool"},
+                       {"tool_name": "run_command"}, {"subagent_info": {"id": "unexpected"}},
+                       {"conversation_id": "other"}, {"step_type": "error_message"}):
+            with self.subTest(change=change), self.assertRaises(Invalid):
+                bad = {"event": "step_update", "step_update": {**steps[-1]["step_update"], **change}}
+                asyncio.run(replay(init, *steps[:-1], bad, result))
+        for change in ({"status": "FAILED"}, {"structured_output": None}):
+            with self.subTest(change=change), self.assertRaises(Invalid):
+                bad = {"event": "result", "result": {**result["result"], **change}}
+                asyncio.run(replay(init, *steps, bad))
+        with self.assertRaises(Invalid):
+            asyncio.run(replay(init, *steps, result, result))
 
     def test_changed_answer_invalidates_ledger(self):
         with tempfile.TemporaryDirectory() as tmp:

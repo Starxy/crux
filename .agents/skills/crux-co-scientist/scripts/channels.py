@@ -183,9 +183,30 @@ async def codex_cli(pipe, prompt, root):
     return answer
 
 
+def antigravity_step(data, receipt):
+    """Record progress only. The final result still requires a separate event."""
+    step, state = data.get("step_type"), data.get("state")
+    stage = label(step) + "." + label(state)
+    steps = receipt.setdefault("steps", {})
+    steps[stage] = steps.get(stage, 0) + 1
+    if step in ("user_input", "agent_response", "checkpoint") and state in ("ACTIVE", "DONE"):
+        return
+    # agy 1.5.20 can emit this marker before a structured result.
+    if step == "finish" and state == "DONE":
+        return
+    receipt["diagnostic"] = error_category(data)
+    if step == "error_message":
+        raise Invalid("Antigravity service error: " + receipt["diagnostic"])
+    raise Invalid("unexpected Antigravity action or failure")
+
+
 async def antigravity_cli(pipe, prompt):
     await pipe.send({"event": "user", "message": {"content": prompt}})
     pipe.process.stdin.close()
+    return await antigravity_result(pipe)
+
+
+async def antigravity_result(pipe):
     session, answer = None, None
     while (event := await pipe.receive()) is not None:
         verify_event(event)
@@ -196,11 +217,7 @@ async def antigravity_cli(pipe, prompt):
         if isinstance(data, dict) and data.get("error"):
             pipe.receipt["provider_error"] = error_category(data["error"])
         if kind == "step_update" and isinstance(data, dict):
-            stage = label(data.get("step_type")) + "." + label(data.get("state"))
-            steps = pipe.receipt.setdefault("steps", {})
-            steps[stage] = steps.get(stage, 0) + 1
-            if data.get("step_type") not in ("user_input", "agent_response", "checkpoint"):
-                pipe.receipt["diagnostic"] = error_category(data)
+            antigravity_step(data, pipe.receipt)
         verify_event(data)
         if kind == "init":
             pipe.receipt["permission_mode"] = data.get("permission_mode")
@@ -212,13 +229,7 @@ async def antigravity_cli(pipe, prompt):
                 pipe.receipt["reported_model"] = data["model"]
             continue
         require(session and data.get("conversation_id") == session, "wrong Antigravity session")
-        if kind == "step_update":
-            if data.get("step_type") == "error_message":
-                raise Invalid("Antigravity service error: " + error_category(data))
-            require(data.get("state") in ("ACTIVE", "DONE") and
-                    data.get("step_type") in ("user_input", "agent_response", "checkpoint"),
-                    "unexpected Antigravity action or failure")
-        else:
+        if kind == "result":
             require(data.get("status") == "SUCCESS" and isinstance(data.get("structured_output"), dict),
                     "missing successful structured result")
             answer = data["structured_output"]
