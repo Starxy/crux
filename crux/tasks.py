@@ -54,11 +54,16 @@ class Context:
     def evidence_task(self, role, kind, key, query, **data):
         q = " ".join(query.split())[:300]
         # Reserve the search slot logically when enqueuing, not after the network call.
-        if (self.cfg["search"] == "crossref" and q and q not in self.s["requested"]
+        waiting = self.s.setdefault("waiting_searches", {})
+        if q in waiting:
+            waiting[q].append({"role":role, "kind":kind, "key":key, "data":data})
+            self.db.event("joined_search", target=f"{kind}:{key}", query_hash=digest(q))
+        elif (self.cfg["search"] == "crossref" and q and q not in self.s["requested"]
                 and len(self.s["requested"]) < self.limits["max_searches"]):
             self.s["requested"].append(q)
+            waiting[q] = []
             self.enqueue(role, "search", f"{kind}:{key}", query=q, after=kind,
-                         suffix=key, payload=data)
+                         target=key, payload=data)
         else:
             self.queue_evidence(role, kind, key, q, data)
 
@@ -75,7 +80,9 @@ class Context:
         self.s["retrieval"].append({"key": job.key, "query": d["query"], "method": "crossref",
                                     "status": result["status"],
                                     "sources": [v["id"] for v in result["documents"]]})
-        self.queue_evidence(job.role, d["after"], d["suffix"], d["query"], d["payload"])
+        self.queue_evidence(job.role, d["after"], d["target"], d["query"], d["payload"])
+        for follow in self.s["waiting_searches"].pop(d["query"]):
+            self.queue_evidence(follow["role"],follow["kind"],follow["key"],d["query"],follow["data"])
 
     def call(self, job, instructions, shape, *, template=None, fields=None, context=None,
              isolated=False, output=1100):

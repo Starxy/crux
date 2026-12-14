@@ -124,6 +124,7 @@ def audit(db):
         require(0 <= row["score"] <= 100 and row["task"] in completed, "graph result missing")
     if finished and s["spec"]["mode"] == "team":
         require(expected == set(s["edges"]), "incomplete graph")
+        require(not s.get("waiting_searches"), "unfinished search")
         require(len(s["slots"]) == len(s["ideas"]), "unresolved proposal")
         require(s["overviews"] and s["overviews"][-1]["final"] and
                 s["overviews"][-1]["ids"] == leaders(s["ideas"],10), "wrong finalists")

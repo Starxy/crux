@@ -59,10 +59,13 @@ def request(ctx, job):
                         output=350+len(ids)*290)
     if k == "decompose":
         n = ctx.limits["max_assumptions"]
+        public = ctx.cfg["search"] == "crossref"
+        extra = {"query":str} if public else {}
         return ctx.call(job, f"Give 1 to {n} priority assumptions. For each, break the premise into "
                         "a fundamental, testable, self-contained subassumption for an independent critic. "
-                        "Indicate whether falsity would invalidate the core explanation.",
-                        schema(assumptions=[schema(premise=str, subassumption=str, critical=bool)]),
+                        "Indicate whether falsity would invalidate the core explanation."
+                        + (" Give concise public bibliographic keywords only for query." if public else ""),
+                        schema(assumptions=[schema(premise=str, subassumption=str, critical=bool, **extra)]),
                         template="short_decompose", context=h, output=900)
     if k == "verify":
         return ctx.call(job, "Independently evaluate the stated subassumption against available evidence. "
@@ -149,8 +152,8 @@ def apply(ctx, job, result):
         idea["checks_required"] = len(parts)
         for i, part in enumerate(parts):
             sub = part["subassumption"]
-            ctx.enqueue("reflection", "verify", f"{hid}:{i}", hid=hid, claim=sub,
-                        critical=part["critical"], passages=ctx.documents(sub))
+            ctx.evidence_task("reflection", "verify", f"{hid}:{i}", part.get("query", sub),
+                              hid=hid, claim=sub, critical=part["critical"])
     if k == "verify":
         reviews[-1].update(critical=d["critical"], claim=d["claim"])
     if k == "simulation":

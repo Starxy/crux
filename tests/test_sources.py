@@ -59,3 +59,37 @@ class Scope(unittest.TestCase):
         self.assertEqual(choices[0]["author"], "Jane Doe")
         self.assertEqual(choices[0]["source"], "S1")
         self.assertFalse(contact_options(s,[]))
+
+
+class SearchScheduling(unittest.TestCase):
+    def test_concurrent_identical_queries_join_one_search_and_see_the_same_receipt(self):
+        from pathlib import Path
+        import tempfile
+        from crux.science import Research
+        from crux.store import Store
+        from crux.providers import Reply
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)/"run"
+            spec = prepare({"goal":"water", "search":"crossref",
+                            "limits":{"max_searches":1}}, provider="fixture", allow_search=True)
+            Store.create(root,spec)
+            with Store(root) as db:
+                ctx = Research(db)
+                with db.transaction():
+                    ctx.initialize()
+                    ctx.evidence_task("generation","read","H1","water",hid="H1")
+                    ctx.evidence_task("reflection","full","H2","water ",hid="H2")
+                searches = [j for j in db.pending() if j.kind=="search"]
+                self.assertEqual(len(searches),1)
+                self.assertNotIn("full:H2",[j.key for j in db.pending()])
+                ticket = db.claim(searches[0],None,search=True)
+                with db.transaction():
+                    result = {"documents":[SOURCE],"status":"retrieved"}
+                    db.finish(ticket,"done",Reply(result))
+                    ctx.retrieved(searches[0],result)
+                tasks = [j for j in db.pending() if j.kind!="plan"]
+                self.assertEqual({j.key for j in tasks},{"read:H1","full:H2"})
+                self.assertTrue(all(j.data["passages"][0]["id"] == "S1" for j in tasks))
+                self.assertEqual(db.state["used"]["searches"],1)
+                self.assertFalse(db.state["waiting_searches"])
+                db.verify()
