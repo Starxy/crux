@@ -1,6 +1,6 @@
 # Crux 项目开发约定
 
-Crux 是面向通用智能体的科研假设发现 Skill 包。仓库名为 `crux`，项目级 Skill 放在 `.agents/skills/crux-*`。
+Crux 是开发仓库。交付物是独立的 Co-Scientist Skills 包，源码位于 `.agents/skills/co-scientist*`。技能运行不依赖本仓库、仓库指令或开发工具。
 
 - 开始前读 README、docs/01、docs/03、docs/04、START_CODEX 和 references/README。论文依据见 docs/02。
 - 保持一个主 Skill 和六个独立编写的科研模块。研究决策由宿主做出，支持原生搜索、获准的子任务、MCP 和受控 CLI。不要把研究流程改成固定的程序队列、预算或深度控制。
