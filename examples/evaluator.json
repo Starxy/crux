@@ -1,0 +1,99 @@
+{
+  "domain": "Computer science / controlled assessment of iterative scientific idea selection",
+  "goal": "如何区分反复使用同一自动评审器筛选与修订研究提案时的真实方法改进和对评审偏好的适配？",
+  "criteria": [
+    "可证伪性",
+    "区分两种解释的能力",
+    "证据边界",
+    "成本与可复现性"
+  ],
+  "constraints": [
+    "只使用给定公开摘录和标记的编者注。不同任务和模型的证据不可直接外推。",
+    "只提出可在小规模公开材料上比较的研究方案，不声称已做实验。",
+    "区分人类独立验证与其他自动代理的偏好。"
+  ],
+  "language": "简体中文",
+  "sources": [
+    {
+      "id": "M1",
+      "title": "Si 等，ICLR 2025",
+      "url": "https://proceedings.iclr.cc/paper_files/paper/2025/file/ea94957d81b1c1caf87ef5319fa6b467-Paper-Conference.pdf",
+      "locator": "第 10 页，表 6，自动评审",
+      "access": "excerpt",
+      "text": "Claude-3.5 Pairwise 53.3 / Crux curator note, not a direct quotation: 人评分半一致率 56.1%，不是无噪声真值，表中数值不能推出两者显著不同。"
+    },
+    {
+      "id": "M2",
+      "title": "Si 等，ICLR 2025",
+      "url": "https://proceedings.iclr.cc/paper_files/paper/2025/file/ea94957d81b1c1caf87ef5319fa6b467-Paper-Conference.pdf",
+      "locator": "第 5 页，表 1，轮次 5 与 6",
+      "access": "excerpt",
+      "text": "5 6.42 4.69 1.73\n6 6.11 4.81 1.30 / Crux curator note, not a direct quotation: 1,200 篇已有投稿转写的固定池，前后各十名的平均人评分有差距。轮数按验证集表现选定，未反复改写。"
+    },
+    {
+      "id": "M3",
+      "title": "Pan 等",
+      "url": "https://arxiv.org/html/2407.04549v1",
+      "locator": "§4，GPT-3.5 对照，图 3 后的讨论",
+      "access": "excerpt",
+      "text": "the Offline LLM Judge scores remain similar to the human scores / Crux curator note, not a direct quotation: 这是作文任务。脱离历史的离线评价也不再参与后续生成，两因素没有完全分开。"
+    },
+    {
+      "id": "M4",
+      "title": "Pan 等",
+      "url": "https://arxiv.org/html/2407.04549v1",
+      "locator": "§4，GPT-4 结果段",
+      "access": "excerpt",
+      "text": "the later scores demonstrate an upward trend / Crux curator note, not a direct quotation: 这里的 later scores 指人评。模型条件不同，不能将一种趋势推广给所有模型。"
+    },
+    {
+      "id": "M5",
+      "title": "Sinhahajari 等",
+      "url": "https://arxiv.org/html/2606.12071v1",
+      "locator": "表 5 与 Reliability of LLM-as-a-Judge 段",
+      "access": "excerpt",
+      "text": "agreement between humans and LLMs dropped to as low as 22% / Crux curator note, not a direct quotation: 50 个计算机领域问题，按非显然性维度比较。22% 是最低一组，并非跨领域平均。"
+    },
+    {
+      "id": "M6",
+      "title": "Zhang",
+      "url": "https://arxiv.org/html/2607.14118v1",
+      "locator": "§5.5，表 3，跨模型盲评",
+      "access": "excerpt",
+      "text": "Rerank only  | 5.29  | 5.50\nFixed refine all  | 7.01  | 1.75 / Crux curator note, not a direct quotation: 72 个样本上四个外部模型的综合评分，评审仍为代理。数值顺序为综合分和平均名次，不能替代人类实验验证。"
+    }
+  ],
+  "search": "local",
+  "initial_methods": [
+    "literature",
+    "debate",
+    "assumptions"
+  ],
+  "evolution": [
+    "feasibility",
+    "out_of_box",
+    "combine",
+    "grounding",
+    "simplify",
+    "inspiration"
+  ],
+  "swap_top": true,
+  "limits": {
+    "initial": 3,
+    "max_ideas": 5,
+    "workers": 3,
+    "min_games": 1,
+    "debate_turns": 3,
+    "max_matches": 8,
+    "max_matches_per_idea": 6,
+    "top_group": 3,
+    "max_tokens": 440000,
+    "max_calls": 104,
+    "max_seconds": 1200,
+    "meta_every": 3,
+    "max_assumptions": 2,
+    "max_observations": 1,
+    "max_sources": 5,
+    "timeout": 100
+  }
+}

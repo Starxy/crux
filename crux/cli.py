@@ -1,0 +1,115 @@
+"""Local CLI for creating, running and auditing a bounded study."""
+import argparse
+import asyncio
+import json
+from pathlib import Path
+import sqlite3
+import sys
+
+from .config import prepare
+from .engine import TERMINAL, execute
+from .providers import Codex, OpenAI, TERRA
+from .review.contracts import read, require
+from .store import Budget, Busy, Store
+from .tournament import leaders
+
+
+def describe(s):
+    return {"phase":s["phase"], "stop":s["stop"], "used":s["used"],
+            "ideas":len(s.get("ideas",{})), "edges":len(s.get("edges",{})),
+            "matches":len(s.get("matches",[])), "ranking":leaders(s.get("ideas",{})),
+            "feedback":len(s.get("feedback",[])), "provider":s["spec"]["provider"]}
+
+
+def progress(task, state, error):
+    print(f"Task {task} | {error or 'done'} | calls {state['used']['calls']} | "
+          f"ideas {len(state['ideas'])} | matches {len(state['matches'])}", file=sys.stderr, flush=True)
+
+
+def runner(parser):
+    parser.add_argument("--steps", type=int, help="graceful pause after N tasks including local actions")
+    parser.add_argument("--ask-key", action="store_true", help="prompt privately for a Platform key")
+    parser.add_argument("--quiet", action="store_true")
+
+
+def arguments():
+    parser = argparse.ArgumentParser(prog="crux", description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    start = commands.add_parser("start", help="create a new study and start its queue")
+    start.add_argument("study", type=Path)
+    start.add_argument("--out", required=True, type=Path)
+    start.add_argument("--provider", choices=["openai","codex"], required=True)
+    start.add_argument("--codex-model")
+    start.add_argument("--prepare-only", action="store_true", help="validate and create without inference")
+    start.add_argument("--allow-search", action="store_true", help="allow configured public Crossref queries")
+    runner(start)
+    for action in ["resume","status","audit","resolve","pause"]:
+        sub = commands.add_parser(action)
+        sub.add_argument("out", type=Path)
+        if action == "resume":
+            runner(sub)
+        elif action == "resolve":
+            sub.add_argument("key")
+            sub.add_argument("decision", choices=["retry","stop"])
+            sub.add_argument("--note", required=True)
+    return parser
+
+
+def conduct(args):
+    root = args.out
+    if args.action == "start":
+        spec = prepare(read(args.study), provider=args.provider, codex_model=args.codex_model,
+                       allow_search=args.allow_search)
+        Store.create(root, spec)
+        if args.prepare_only:
+            return describe(Store.snapshot(root)["state"])
+    if args.action == "status":
+        snapshot = Store.snapshot(root)
+        return {**describe(snapshot["state"]), "outstanding": {
+            j["key"]:j["status"] for j in snapshot["jobs"]
+            if j["status"] in {"queued","running","unknown","failed"}}}
+    if args.action == "pause":
+        require((root/"crux.sqlite3").is_file(), "not a Crux run")
+        (root/"PAUSE").touch(exist_ok=True)
+        return {"requested":"pause after in-flight work"}
+    if args.action == "resolve":
+        with Store(root) as db:
+            db.resolve(args.key, args.decision, args.note)
+            return {"unresolved":db.unresolved()}
+    if args.action == "audit":
+        with Store(root) as db:
+            return {**db.verify(), **describe(db.state)}
+    with Store(root) as db:
+        s = db.state
+        if db.unresolved() or s["phase"] in TERMINAL:
+            return {**describe(s), "unresolved":db.unresolved()}
+        spec = s["spec"]
+        if args.action == "resume":
+            (root/"PAUSE").unlink(missing_ok=True)
+    timeout = spec["limits"]["timeout"]
+    require(spec["provider"] in {"openai","codex"}, "not a live run")
+    if spec["provider"] == "codex":
+        require(not args.ask_key, "Codex uses its own sign-in")
+        model = Codex(spec["codex_model"], timeout)
+    else:
+        model = OpenAI.prompt(timeout) if args.ask_key else OpenAI(timeout=timeout)
+    state = asyncio.run(execute(root, model, steps=args.steps, progress=None if args.quiet else progress))
+    return describe(state)
+
+
+def main():
+    args = arguments().parse_args()
+    try:
+        info = conduct(args)
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        interrupted = info.get("phase") in {"insufficient","stopped","paused"}
+        if args.action in {"resume","start"} and interrupted and info.get("stop") not in {
+                "step_limit","operator_pause"}:
+            return 3
+        return 0
+    except KeyboardInterrupt:
+        print("Interrupted. Check status before resuming.", file=sys.stderr)
+        return 130
+    except (OSError, ValueError, sqlite3.Error, Budget, Busy) as exc:
+        print("crux:", exc, file=sys.stderr)
+        return 2
