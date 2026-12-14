@@ -8,6 +8,25 @@ from .tasks import brief
 OBSERVATIONS = ("already explained", "other explanations more likely", "missing piece", "neutral", "disproved")
 
 
+def evidence_checks(ctx, idea, review):
+    # Match each claim with its actual source and a local window around the quote.
+    # The critic receives no IDs of contenders, tournament results, or prior judgements.
+    claims, passages = [], []
+    for ref in idea["body"]["citations"] + review["citations"]:
+        if any(c["citation"] == ref for c in claims):
+            continue
+        source = ctx.s["sources"][ref["source"]]
+        at = source["text"].index(ref["quote"])
+        start = max(0,at-550)
+        end = at+len(ref["quote"])+550
+        claims.append({"id":f"C{len(claims)+1}", "citation":ref})
+        passages.append({**source, "offset":start, "text":source["text"][start:end]})
+    idea["evidence_review_required"] = bool(claims)
+    if claims:
+        ctx.enqueue("reflection", "evidence_review", idea["id"], hid=idea["id"],
+                    claims=claims, passages=passages)
+
+
 def request(ctx, job):
     d, k = job.data, job.kind
     h = brief(ctx.s["ideas"][d["hid"]])
@@ -25,6 +44,19 @@ def request(ctx, job):
                                novelty=("novel", "covered", "uncertain"), known=[str],
                                objections=[str], critique=str, citations=[CITATION]),
                         template="short_full_review", context={"proposal": h, "sources": docs})
+    if k == "evidence_review":
+        ids = tuple(c["id"] for c in d["claims"])
+        items = [{**claim, "passage":{k:v for k,v in doc.items() if k != "commentary"}}
+                 for claim,doc in zip(d["claims"],docs,strict=True)]
+        return ctx.call(job, "Check every supplied citation exactly once, independently. Judge whether "
+                        "the source text actually establishes the stated relationship to the claim. "
+                        "Use opposite only for direct contradiction of that relationship, insufficient "
+                        "for overreach, untested conditions or missing context. Separate reported facts "
+                        "from interpretation and conjecture. Explain each finding briefly.",
+                        schema(checks=[schema(id=ids, verdict=("consistent","opposite","insufficient"),
+                                              kind=("reported_fact","interpretation","conjecture"),
+                                              reason=str)]), isolated=True, context=items,
+                        output=350+len(ids)*290)
     if k == "decompose":
         n = ctx.limits["max_assumptions"]
         return ctx.call(job, f"Give 1 to {n} priority assumptions. For each, break the premise into "
@@ -82,6 +114,7 @@ def apply(ctx, job, result):
         if ctx.cfg["novelty_required"] and not a["citations"]:
             idea.update(status="rejected", reason="missing_novelty_evidence")
             return
+        evidence_checks(ctx, idea, a)
         if not docs:
             ctx.db.event("omitted", hid=hid, review="observation", reason="no_readable_source")
         ctx.enqueue("reflection", "decompose", hid, hid=hid)
@@ -93,6 +126,23 @@ def apply(ctx, job, result):
         if a["verdict"] == "block":
             idea.update(status="withdrawn", reason="recurrent")
         return
+    if k == "evidence_review":
+        checks = a["checks"]
+        require(sorted(row["id"] for row in checks) == sorted(c["id"] for c in d["claims"]),
+                "unverified or duplicate claim")
+        mapped = {c["id"]:c["citation"] for c in d["claims"]}
+        reviews[-1]["claims"] = mapped
+        conflicts = [row for row in checks if row["kind"] == "reported_fact"
+                     and row["verdict"] == "opposite" and mapped[row["id"]] in idea["body"]["citations"]]
+        uncertain = any(row["verdict"] != "consistent" for row in checks)
+        if conflicts:
+            idea["evidence"] = "contradicted"
+        elif uncertain:
+            idea["evidence"] = "insufficient"
+        elif idea["evidence"] == "traceable":
+            idea["evidence"] = "model_checked"
+    if k == "observation" and a["conclusion"] == "missing piece" and a["citations"]:
+        idea.setdefault("positive_observations", []).append({"key":job.key, "analysis":a["analysis"]})
     if k == "decompose":
         parts = a["assumptions"]
         require(1 <= len(parts) <= ctx.limits["max_assumptions"], "wrong number of assumptions")
@@ -107,12 +157,17 @@ def apply(ctx, job, result):
         require(a["steps"], "empty simulation")
     kinds = [r["kind"] for r in reviews]
     if ("simulation" not in kinds or "decompose" not in kinds
+            or (idea.get("evidence_review_required") and "evidence_review" not in kinds)
             or kinds.count("observation") != idea["observations_required"]
             or kinds.count("verify") != idea["checks_required"]):
         return
     failures = [r["key"] for r in reviews if
                 (r["kind"] == "verify" and r["critical"] and r["answer"]["verdict"] == "false") or
                 (r["kind"] == "observation" and r["answer"]["conclusion"] == "disproved")]
+    if (idea["evidence"] == "contradicted" or
+            (ctx.cfg["novelty_required"] and idea.get("evidence_review_required") and
+             idea["evidence"] != "model_checked")):
+        failures.append(f"evidence_review:{hid}")
     if failures:
         idea.update(status="rejected", reason="critical_review", failed_checks=failures)
         return

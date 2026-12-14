@@ -165,6 +165,10 @@ def audit(db):
         for r in log:
             if r["kind"] == "expert_review":
                 continue
+            if r["kind"] == "evidence_review":
+                items = by_key[r["key"]]["data"]["claims"]
+                require(r["claims"] == {c["id"]:c["citation"] for c in items},
+                        "changed citation checks")
             key = r["key"]
             require(key in completed and r["answer"] == cleaned.get(key, completed[key]),
                     "missing or changed review")
@@ -172,6 +176,7 @@ def audit(db):
             types = Counter(r["kind"] for r in log)
             require({"screen","full","simulation","decompose"} <= types.keys()
                     and types["verify"] == h["checks_required"]
+                    and types["evidence_review"] == int(h.get("evidence_review_required",False))
                     and types["observation"] == h["observations_required"]
                     and f"admit:{hid}" in completed, "incomplete review")
     return {**basic, "edges":len(s["edges"]), "expected_edges":len(expected),
@@ -277,6 +282,11 @@ def markdown(s, verification):
                 if r["kind"] in {"full", "recurrent", "expert_review"}:
                     rows.append(f"- **{r['kind']}**　{_safe(a['critique'])}")
                     rows.extend(f"  - {_safe(x)}" for x in a.get("objections",[]))
+                if r["kind"] == "evidence_review":
+                    for check in a["checks"]:
+                        ref = r["claims"][check["id"]]
+                        rows.append(f"- 独立核对 [{ref['source']}] {_safe(ref['claim'])} · "
+                                    f"{check['verdict']} · {_safe(check['reason'])}")
                 if r["kind"] == "verify":
                     rows.append(f"- 前提 {_safe(r['claim'])} · {a['verdict']} · {_safe(a['reason'])}")
                 if r["kind"] == "observation":

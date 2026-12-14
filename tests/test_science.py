@@ -58,11 +58,35 @@ class ReviewCycle(unittest.TestCase):
         self.assertEqual(self.db.state["ideas"]["H1"]["status"], "rejected")
         self.assertNotIn("full", [j.kind for j in self.db.pending()])
 
+    def check_evidence(self, verdict="consistent"):
+        return self.answer("evidence_review", checks=[{"id":"C1","verdict":verdict,
+                                                       "kind":"reported_fact","reason":"close reading"}])
+
+    def test_isolated_fact_check_does_not_see_the_parent_claim_or_rating(self):
+        self.generate()
+        self.answer("screen", verdict="pass", reason="safe", query="error")
+        self.answer("full", verdict="viable", novelty="uncertain", critique="limited",
+                    known=[], objections=[], citations=[CITE])
+        prompt = self.check_evidence("opposite")
+        self.assertNotIn("Try fresh",prompt)
+        self.assertIn("Fewer errors",prompt)
+        self.assertIn(DOC["text"],prompt)
+        self.assertEqual(self.db.state["ideas"]["H1"]["evidence"], "contradicted")
+        self.answer("decompose",assumptions=[{"premise":"test","subassumption":"unit","critical":True}])
+        self.answer("simulation",steps=["test"],failure="unknown",mitigation="control")
+        self.answer("observation",analysis="new explanation",conclusion="missing piece",citations=[CITE])
+        self.answer("verify",verdict="plausible",reason="testable",citations=[])
+        h = self.db.state["ideas"]["H1"]
+        self.assertEqual(h["status"],"rejected")
+        self.assertEqual(h["positive_observations"][0]["key"],"observation:H1:0")
+        self.assertIsNone(h["elo"])
+
     def test_no_seed_score_before_review_and_independent_verification(self):
         self.generate()
         self.answer("screen", verdict="pass", reason="safe", query="error")
         self.answer("full", verdict="viable", novelty="uncertain", critique="limited data",
                     known=["trend"], objections=["confounding"], citations=[CITE])
+        self.check_evidence()
         self.answer("decompose", assumptions=[{"premise":"testable", "subassumption":"observable",
                                                 "critical":True}])
         self.answer("simulation", steps=["try"], failure="inconclusive", mitigation="stratify")
@@ -78,6 +102,7 @@ class ReviewCycle(unittest.TestCase):
         self.answer("screen", verdict="pass", reason="safe", query="error")
         self.answer("full", verdict="viable", novelty="uncertain", critique="weak signal",
                     known=["trend"], objections=["confounding"], citations=[CITE])
+        self.check_evidence()
         self.answer("decompose", assumptions=[{"premise":"testable", "subassumption":"measured",
                                                 "critical":True}])
         self.answer("verify", verdict="plausible", reason="supported", citations=[CITE])

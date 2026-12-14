@@ -82,7 +82,8 @@ def request(ctx, job):
               "Hypothesis3": compact(parents[0]), "source_hypothesis": compact(parents),
               "instructions": instruction, "articles_with_reasoning": compact(docs)}
     critique = [r for i in slot["parents"] for r in s["reviews"][i]
-                if r["kind"] in {"full", "expert_review", "recurrent", "simulation"}]
+                if r["kind"] in {"full", "expert_review", "recurrent", "simulation",
+                                 "evidence_review", "verify", "observation"}]
     return ctx.call(job, base + instruction + " Identify necessary revisions. Re-establish each citation.",
                     PROPOSAL, template=templates.get(kind), fields=fields,
                     context={"parents": parents, "critiques": critique, "gap": slot.get("query"),

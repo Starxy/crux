@@ -39,6 +39,10 @@ class ScriptedPeer:
                 return {"contribution":"An objection"}
             self.number += 1
             return {"contribution":"HYPOTHESIS Improve it", "proposal":proposal(f"idea-{self.number}")}
+        if k == "evidence_review":
+            ids = call.schema["properties"]["checks"]["items"]["properties"]["id"]["enum"]
+            return {"checks":[{"id":key,"verdict":"consistent","kind":"reported_fact",
+                               "reason":"matched"} for key in ids]}
         if k == "neighbors":
             import json
             payload = json.loads(call.prompt.split("Task materials\n")[1].split("\n\n")[0])
@@ -238,10 +242,10 @@ class CompleteCycle(unittest.TestCase):
         self.assertTrue(s["overviews"][-1]["final"])
 
     def test_call_forecast_keeps_an_overview_instead_of_half_a_debate(self):
-        self.cfg["limits"].update(initial=2, max_ideas=2, max_calls=23)
+        self.cfg["limits"].update(initial=2, max_ideas=2, max_calls=25)
         s = self.start()
         self.assertEqual(s["phase"], "completed")
         self.assertTrue(s["overviews"][-1]["final"])
         self.assertEqual(len(s["matches"]),1)
         self.assertEqual(s["stop"],"reserved_for_overview")
-        self.assertLessEqual(s["used"]["calls"],23)
+        self.assertLessEqual(s["used"]["calls"],25)

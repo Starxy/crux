@@ -89,6 +89,11 @@ def anonymous_reviews(ctx, hid):
     entries = ctx.s["reviews"][hid]
     reviews = [{"type": r["kind"], "assessment": r["answer"]}
                for r in entries if r["kind"] in ("full", "screen", "simulation", "expert_review")]
+    for review in entries:
+        if review["kind"] == "evidence_review":
+            reviews.append({"type":"citation check", "findings":[
+                {"claim":review["claims"][c["id"]]["claim"], "verdict":c["verdict"], "reason":c["reason"]}
+                for c in review["answer"]["checks"]]})
     issues = [r["answer"] for r in entries if (r["kind"] == "verify" and
               r["answer"]["verdict"] != "plausible") or
               (r["kind"] == "observation" and r["answer"]["conclusion"] != "neutral")]

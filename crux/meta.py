@@ -83,6 +83,9 @@ def request(ctx, job):
     for hid in d["finalists"]:
         h = ctx.s["ideas"][hid]
         contenders.append({"id":hid, "body":brief(h), "evidence":h.get("evidence"),
+                           "potential_explanations":h.get("positive_observations", []),
+                           "citation_checks":[r["answer"] for r in ctx.s["reviews"][hid]
+                                              if r["kind"] == "evidence_review"],
                            "reviews":[r["answer"] for r in ctx.s["reviews"][hid]
                                       if r["kind"] in {"full","recurrent","expert_review"}][-3:]})
     authors = d.get("authors", [])

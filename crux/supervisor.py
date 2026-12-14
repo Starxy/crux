@@ -205,7 +205,7 @@ def refill(ctx):
                      for h in s["ideas"].values() if h["status"] == "active")
     target = limits["min_games"]
     # Conservative cost of one reviewed entrant, its new edges and one overview.
-    growth_calls = (7 + (len(s["ideas"])+5)//6 + limits["max_assumptions"] +
+    growth_calls = (8 + (len(s["ideas"])+5)//6 + limits["max_assumptions"] +
                     min(len(s["sources"]),limits["max_observations"]) + target)
     room = room and calls_left >= growth_calls and remaining >= target and (
         open_games >= target or (len(s["slots"])+2 <= limits["max_ideas"]
