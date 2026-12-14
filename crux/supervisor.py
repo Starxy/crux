@@ -4,7 +4,7 @@ from collections import Counter
 
 from . import meta, tournament
 from .providers import schema
-from .review.contracts import require
+from .review.contracts import digest, require
 
 
 def statistics(ctx):
@@ -29,6 +29,9 @@ def statistics(ctx):
         m["admitted"] += int(h["elo"] is not None)
         m["games"] += h["games"]
         m["wins"] += h["wins"]
+    for method in methods.values():
+        method["admission_rate"] = round(method["admitted"]/method["created"], 4)
+        method["win_rate"] = round(method["wins"]/method["games"], 4) if method["games"] else None
     # Pressure is recomputed on every dispatch, including after a concurrent completion.
     weights = {
         "supervisor": 6,
@@ -47,18 +50,34 @@ def statistics(ctx):
             "attempted_this_epoch":len(attempted),
             "debated":any(m["mode"] == "ranking_debate" for m in attempted),
             "debate_scored":any(m["mode"] == "ranking_debate" for m in epoch),
-            "by_method":methods, "used":dict(s["used"]), "weights":weights}
+            "by_method":methods, "used":dict(s["used"]), "weights":weights,
+            "remaining":{"calls":limits["max_calls"]-s["used"]["calls"],
+                         "tokens":limits["max_tokens"]-s["used"]["tokens"]-s["used"]["held"],
+                         "matches":limits["max_matches"]-len(s["matches"]),
+                         "seconds":round(max(0, ctx.db.seconds_left()),2)}}
+
+
+def sample(jobs, weights, active, draw):
+    """One weight per available role, then FIFO within the sampled role."""
+    loads = Counter(task.role for task in active)
+    available = sorted({job.role for job in jobs})
+    effective = {r:weights[r]/(1+loads[r]) for r in available}
+    cursor = draw * sum(effective.values())
+    for role, weight in effective.items():
+        cursor -= weight
+        if cursor < 0:
+            break
+    def priority(job):
+        return job.kind not in {"admit", "plan"}, job.role != role, job.ordinal
+    return sorted(jobs, key=priority), effective
 
 
 def prioritize(ctx, jobs, active):
     stats = statistics(ctx)
-    loads = Counter(task.role for task in active)
-    def priority(job):
-        value = stats["weights"][job.role] / (1+loads[job.role])
-        if job.kind in {"admit", "plan", "search"}:
-            value += 8
-        return -value, job.ordinal
-    return sorted(jobs, key=priority), stats["weights"]
+    seed = [ctx.cfg["seed"], stats["used"]["calls"], stats["used"]["searches"],
+            [j.key for j in jobs], sorted(j.key for j in active)]
+    draw = int(digest(seed)[:13],16)/2**52
+    return sample(jobs, stats["weights"], active, draw)
 
 
 def request(ctx, job):
@@ -122,6 +141,12 @@ def pair(ctx):
                                   semantic=ctx.cfg["semantic_neighbors"])
 
 
+def match_cost(ctx, match):
+    if match["mode"] == "pairwise":
+        return 1
+    return ctx.limits["debate_turns"] * (2 if ctx.cfg["swap_top"] else 1)
+
+
 def can_play(ctx, stats):
     return (stats["matches"] < ctx.limits["max_matches"]
             and stats["invalid"] < ctx.limits["max_invalid_matches"])
@@ -133,13 +158,19 @@ def refill(ctx):
     stats = statistics(ctx)
     pending = ctx.db.pending(running=True)
     if pending:
+        previous = s["statistics"][-1]["used"]["calls"] if s["statistics"] else 0
+        if stats["used"]["calls"] - previous >= max(8,2*limits["workers"]):
+            s["statistics"].append(stats)
+            ctx.db.event("policy", statistics=stats)
         # When ratings and both reviews are ready, one coverage match can overlap
         # unrelated still-running work. Never race a revision or a policy decision.
         if (stats["active"] >= 2 and stats["coverage_due"] and can_play(ctx, stats)
                 and not stats["edges_due"] and
                 not any(j.role in {"meta","ranking","supervisor"} or j.kind == "recurrent" for j in pending)):
             match = pair(ctx)
-            if match and match["missing"]:
+            if (match and match["missing"] and
+                    (not stats["valid"] or stats["used"]["calls"] + match_cost(ctx,match) + 1
+                     <= limits["max_calls"])):
                 tournament.start(ctx, match)
         return
     s["statistics"].append(stats)
@@ -153,13 +184,21 @@ def refill(ctx):
         else:
             s.update(phase="insufficient", stop="no_valid_comparison")
         return
+    calls_left = limits["max_calls"] - stats["used"]["calls"]
+    reserve = bool(scored and match and calls_left < match_cost(ctx,match)+1)
+    if reserve:
+        ctx.db.event("reserve_for_overview", remaining=calls_left, next_match=match_cost(ctx,match))
+        match = None
     # An inconclusive debate used its full budget even though neither Elo changed.
     # Protect the last available coverage games before repeating a panel.
     remaining = limits["max_matches"] - stats["matches"]
     open_games = sum(max(0, limits["max_matches_per_idea"]-h["games"])
                      for h in s["ideas"].values() if h["status"] == "active")
     target = limits["min_games"]
-    room = room and remaining >= target and (
+    # Conservative cost of one reviewed entrant, its new edges and one overview.
+    growth_calls = (7 + (len(s["ideas"])+5)//6 + limits["max_assumptions"] +
+                    min(len(s["sources"]),limits["max_observations"]) + target)
+    room = room and calls_left >= growth_calls and remaining >= target and (
         open_games >= target or (len(s["slots"])+2 <= limits["max_ideas"]
                                  and s["epoch"]+2 <= limits["max_epochs"]))
     last_opportunity = room and remaining == target and not stats["coverage_due"]
@@ -174,7 +213,8 @@ def refill(ctx):
            (last and stats["since_meta"] and time.time() - last["time"] >= limits["meta_seconds"]))
     improve = room and stats["leaders"] and not need_depth and (
         stats["stable"] or stats["attempted_this_epoch"] >= 2 or last_opportunity or not match)
-    if (due or improve or not match) and (not last or stats["since_meta"] or s.get("feedback_pending")):
+    if (calls_left >= 3 and (due or improve or not match)
+            and (not last or stats["since_meta"] or s.get("feedback_pending"))):
         meta.schedule_feedback(ctx)
         return
     if improve and can_play(ctx, stats):
@@ -185,7 +225,8 @@ def refill(ctx):
             strategy(ctx, stats)
         return
     if match:
-        if (last and len(s["feedback"]) % limits["overview_every"] == 0
+        if (calls_left > match_cost(ctx,match)+1 and
+                last and len(s["feedback"]) % limits["overview_every"] == 0
                 and stats["since_meta"] == 0
                 and (not s["overviews"] or s["overviews"][-1]["at_match"] != stats["matches"])):
             meta.schedule_overview(ctx, final=False)
@@ -195,7 +236,8 @@ def refill(ctx):
     if not stats["leaders"]:
         s.update(phase="insufficient", stop="no_active_leader")
         return
-    reason = ("max_matches" if stats["matches"] >= limits["max_matches"]
+    reason = ("reserved_for_overview" if reserve else
+              "max_matches" if stats["matches"] >= limits["max_matches"]
               else "invalid_limit" if stats["invalid"] >= limits["max_invalid_matches"]
               else "no_eligible_pairs")
     s["shortfall"] = {h["id"]:target-h["games"] for h in s["ideas"].values()

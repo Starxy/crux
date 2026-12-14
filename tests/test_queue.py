@@ -74,3 +74,20 @@ class DurableQueue(unittest.TestCase):
                 db.claim(b, expensive)
             self.assertEqual(db.state["used"]["calls"], 1)
             self.assertEqual(db.pending(), [b])
+
+
+class Sampling(unittest.TestCase):
+    def test_role_weight_is_shared_by_queued_tasks_and_discounted_by_busy_workers(self):
+        from crux.store import Job
+        from crux.supervisor import sample
+        a, b, c = [Job(str(i),role,role,{},i) for i,role in
+                   enumerate(["generation","generation","reflection"])]
+        jobs = [a,b,c]
+        weights = {"generation":4, "reflection":2}
+        # A role gets one draw regardless of how many of its tasks are queued.
+        self.assertEqual(sample(jobs,weights,[],.60)[0][0], a)
+        self.assertEqual(sample(jobs,weights,[],.70)[0][0], c)
+        self.assertEqual(sample(jobs,weights,[b],.60)[0][0], c)
+        selected, adjusted = sample(jobs,weights,[b],.3)
+        self.assertEqual(selected[:2],[a,b])
+        self.assertEqual(adjusted,{"generation":2,"reflection":2})

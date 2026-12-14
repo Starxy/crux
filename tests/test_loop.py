@@ -236,3 +236,12 @@ class CompleteCycle(unittest.TestCase):
         self.assertEqual((s["phase"],s["stop"]),("insufficient","coverage_shortfall"))
         self.assertEqual(s["shortfall"],{"H1":1,"H2":1})
         self.assertTrue(s["overviews"][-1]["final"])
+
+    def test_call_forecast_keeps_an_overview_instead_of_half_a_debate(self):
+        self.cfg["limits"].update(initial=2, max_ideas=2, max_calls=23)
+        s = self.start()
+        self.assertEqual(s["phase"], "completed")
+        self.assertTrue(s["overviews"][-1]["final"])
+        self.assertEqual(len(s["matches"]),1)
+        self.assertEqual(s["stop"],"reserved_for_overview")
+        self.assertLessEqual(s["used"]["calls"],23)
