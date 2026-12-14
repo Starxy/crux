@@ -128,3 +128,31 @@ class EloTest(unittest.TestCase):
         self.assertEqual(result["question"], book["question"])
         self.assertEqual(result["criterion"], book["criterion"])
         self.assertEqual([m["delta_first"] for m in result["matches"]], [-12, 0])
+
+    def test_order_matrix_has_only_two_decisive_votes_and_one_agreed_tie(self):
+        votes = ("A", "B", "tie", "abstain")
+        records = []
+        for ab in votes:
+            for ba in votes:
+                index = len(records) + 1
+                pair = (f"H{2 * index - 1}", f"H{2 * index}")
+                records.append(match(f"M{index}", pair, ab, ba))
+        report = self.run_cli(tournament(*records, count=32))
+        expected = [
+            ["disputed", "win", "disputed", "abstain"],
+            ["win", "disputed", "disputed", "abstain"],
+            ["disputed", "disputed", "draw", "abstain"],
+            ["abstain", "abstain", "abstain", "abstain"],
+        ]
+        self.assertEqual([m["status"] for m in report["matches"]],
+                         [item for row in expected for item in row])
+        self.assertEqual(report["coverage"]["scored_pairs"], 3)
+        self.assertEqual(len(report["unrated"]), 26)
+
+    def test_no_valid_comparison_means_no_leader(self):
+        for book in [tournament(count=1), tournament(match(ab="abstain")),
+                     tournament(match(ab="A", ba="A"))]:
+            with self.subTest(book=book):
+                result = self.run_cli(book)
+                self.assertEqual(result["groups"], [])
+                self.assertEqual(result["unrated"], sorted(book["candidates"]))
