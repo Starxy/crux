@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from contracts import ANSWER_LIMIT, Invalid, compact, parse, read, require, string, write
+from .contracts import ANSWER_LIMIT, Invalid, compact, parse, read, require, string, write
 
 STDOUT_LIMIT = 4 * 1024 * 1024
 STDERR_LIMIT = 512 * 1024

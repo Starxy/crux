@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from uuid import uuid4
 
-from contracts import (CANDIDATE, digest, fields, identifier, index,
+from .contracts import (CANDIDATE, digest, fields, identifier, index,
                        read, require, rows, run, string, texts, unique, validate_task, write)
 
 

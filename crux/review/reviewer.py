@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from channels import UnknownOutcome, command, executable, execute
-from contracts import (ANSWER_LIMIT, Invalid, compact, digest, fields, identifier, read, require,
+from .channels import UnknownOutcome, command, executable, execute
+from .contracts import (ANSWER_LIMIT, Invalid, compact, digest, fields, identifier, read, require,
                        run, schema, validate_answer, validate_task, write)
 
 

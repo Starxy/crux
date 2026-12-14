@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import copy
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,12 +10,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CASE = ROOT / "examples" / "reviewer-bias"
-sys.path.insert(0, str(ROOT / ".agents" / "skills" / "crux-co-scientist" / "scripts"))
 
-import channels
-import records
-import reviewer
-from contracts import Invalid, compact, digest, parse, read, validate_answer, validate_task, write
+from crux.review import channels, records, reviewer
+from crux.review.contracts import (Invalid, compact, digest, parse, read, validate_answer, validate_task, write)
 
 
 class Research(unittest.TestCase):
