@@ -174,5 +174,6 @@ def close(ctx, m):
     record = {k: m[k] for k in ("id","epoch","pair","mode","votes")}
     record.update(winner=win, status=status, before=before,
                   after={i: s["ideas"][i]["elo"] for i in pair})
+    record["leader"] = next(iter(leaders(s["ideas"])), None)
     s["matches"].append(record)
     ctx.db.event("match_closed", match_id=m["id"], status=status, winner=win)

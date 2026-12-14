@@ -1,5 +1,5 @@
 """Domain event router. Handlers and their follow-ups commit in one transaction."""
-from . import generation, reflection, tournament
+from . import generation, meta, reflection, supervisor, tournament
 from .providers import schema
 from .review.contracts import require
 from .tasks import Context
@@ -24,6 +24,10 @@ class Research(Context):
                              "Do not include private information in queries.",
                              schema(objective=str, boundaries=str, criteria=[str],
                                     queries=[str], priorities=[str]), output=750)
+        if job.kind == "strategy":
+            return supervisor.request(self, job)
+        if job.role == "meta":
+            return meta.request(self, job)
         if job.role in {"generation", "evolution"}:
             return generation.request(self, job)
         if job.role == "reflection":
@@ -41,6 +45,10 @@ class Research(Context):
             methods = self.cfg["initial_methods"]
             for n in range(self.limits["initial"]):
                 self.issue(methods[n % len(methods)])
+        elif job.kind == "strategy":
+            supervisor.apply(self, job, answer)
+        elif job.role == "meta":
+            meta.apply(self, job, answer)
         elif job.kind == "search":
             self.retrieved(job, answer)
         elif job.role in {"generation", "evolution"}:

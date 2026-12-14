@@ -81,6 +81,7 @@ class Context:
             common.update(goal=cfg["goal"], constraints=cfg["constraints"], criteria=cfg["criteria"],
                           novelty_required=cfg["novelty_required"], plan=self.s["plan"],
                           expert_direction=self.s["direction"][-5:],
+                          supervisor_guidance=[decision["focus"] for decision in self.s["decisions"][-1:]],
                           system_feedback=self.s["feedback"][-1:])
         sections = [GUARD, "Research context\n" + compact(common)]
         if context:
