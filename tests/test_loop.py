@@ -187,3 +187,28 @@ class CompleteCycle(unittest.TestCase):
                 db.state["ideas"]["H2"]["elo"] = 9999
             with self.assertRaisesRegex(ValueError,"replay"):
                 audit(db)
+
+    def test_scientist_can_add_review_proposal_and_make_a_final_selection(self):
+        from crux.scientist import steer
+        self.start(steps=2)
+        with Store(self.root) as db:
+            steer(db,{"action":"direction","text":"Distinguish selection and feedback."})
+            steer(db,{"action":"idea","text":"Another independent experiment."})
+            with self.assertRaises(ValueError):
+                steer(db,{"action":"review","id":"unknown","text":"reject"})
+            original = db.state["expert"][:]
+        peer = ScriptedPeer()
+        state = asyncio.run(execute(self.root, peer,steps=22))
+        key = next(iter(state["ideas"]))
+        with Store(self.root) as db:
+            steer(db, {"action":"review","id":key,"text":"Need a fixed pool."})
+            self.assertEqual(original,db.state["expert"][:2])
+        state = asyncio.run(execute(self.root,peer))
+        self.assertEqual(state["phase"], "completed")
+        self.assertTrue(any("Need a fixed pool." in c.prompt for c in peer.calls))
+        with Store(self.root) as db:
+            self.assertTrue(any(h["origin"]=="scientist" for h in db.state["ideas"].values()))
+            before = dict(db.state["used"])
+            steer(db,{"action":"select","id":key,"text":"Worth checking."})
+            self.assertEqual(before, db.state["used"])
+            self.assertEqual(db.state["expert"][-1]["action"],"select")

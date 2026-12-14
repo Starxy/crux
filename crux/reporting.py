@@ -202,6 +202,11 @@ def markdown(s, verification):
         for v in s["feedback"]:
             rows += ["", f"### 第 {v['version']} 次 · 已结束 {v['at_match']} 场", ""]
             rows += [f"- {_safe(a)}" for a in v["actions"]]
+    if s.get("expert"):
+        rows += ["", "## 研究者参与", ""]
+        for row in s["expert"]:
+            rows.append(f"- 第 {row['after_match']} 场后 · {row['action']} {row.get('id','')} · "
+                        f"{_safe(row['text'])}")
     if s.get("sources"):
         rows += ["","## 来源","","摘录或摘要只支持其实际表述，不能替代全文核查。",""]
         for key,item in s["sources"].items():

@@ -12,6 +12,7 @@ from .providers import Codex, OpenAI
 from .reporting import audit, publish
 from .review.contracts import read, require
 from .store import Budget, Busy, Store
+from .scientist import steer
 from .tournament import leaders
 
 
@@ -44,6 +45,9 @@ def arguments():
     start.add_argument("--prepare-only", action="store_true", help="validate and create without inference")
     start.add_argument("--allow-search", action="store_true", help="allow configured public Crossref queries")
     runner(start)
+    expert = commands.add_parser("steer", help="record a direction, hypothesis, review, or selection")
+    expert.add_argument("out", type=Path)
+    expert.add_argument("submission", type=Path)
     for action in ["resume","status","audit","resolve","pause","report"]:
         sub = commands.add_parser(action)
         sub.add_argument("out", type=Path)
@@ -69,6 +73,11 @@ def conduct(args):
         return {**describe(snapshot["state"]), "outstanding": {
             j["key"]:j["status"] for j in snapshot["jobs"]
             if j["status"] in {"queued","running","unknown","failed"}}}
+    if args.action == "steer":
+        with Store(root) as db:
+            row = steer(db, read(args.submission))
+            publish(db)
+            return {"recorded":row["action"],"interventions":len(db.state["expert"])}
     if args.action == "pause":
         require((root/"crux.sqlite3").is_file(), "not a Crux run")
         (root/"PAUSE").touch(exist_ok=True)
