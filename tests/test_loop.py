@@ -153,6 +153,8 @@ class CompleteCycle(unittest.TestCase):
             db.resolve("plan:0","retry","No process left")
         next_state = asyncio.run(execute(self.root,peer,steps=1))
         self.assertEqual(next_state["used"]["calls"],2)
+        attempts = Store.snapshot(self.root)["attempts"]
+        self.assertEqual(attempts[0]["request"],attempts[1]["request"])
 
     def test_output_cutoff_retries_only_that_request_and_charges_both(self):
         class Cutoff(ScriptedPeer):

@@ -277,6 +277,17 @@ class Store:
                    usage=measured, error=error, ended=ended)
         return True
 
+    def previous_call(self, key):
+        row = self.con.execute("SELECT request,error FROM attempts WHERE task=? ORDER BY id DESC LIMIT 1",
+                               (key,)).fetchone()
+        if not row or not row["request"]:
+            return None
+        request = parse(row["request"])
+        request["templates"] = tuple(request["templates"])
+        if row["error"] == "output_limit":
+            request["max_output"] = max(request["max_output"], min(12000,2*request["max_output"]))
+        return Call(**request)
+
     def prior_attempts(self, key):
         return self.con.execute("SELECT count(*) FROM attempts WHERE task=?", (key,)).fetchone()[0]
 

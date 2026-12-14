@@ -36,3 +36,9 @@ class StructuredCalls(unittest.TestCase):
                     {"verdict": "x", "reasons": []}, {"verdict": "pass", "reasons": [0]}):
             with self.assertRaises(ValueError):
                 check(self.call.schema, bad)
+
+    def test_unrequested_model_is_not_silently_accepted(self):
+        with self.assertRaises(ProviderError) as mismatch:
+            decode_response({**self.response,"model":"different"},self.call)
+        self.assertEqual(mismatch.exception.category, "model_mismatch")
+        self.assertEqual(mismatch.exception.usage["total_tokens"],133)

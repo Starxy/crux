@@ -1,6 +1,5 @@
 """Asynchronous workers; one supervisor owns all writes and logical transitions."""
 import asyncio
-from dataclasses import replace
 
 from . import checkpoints, evidence, supervisor
 from .baseline import Single
@@ -95,9 +94,7 @@ async def _drive(ctx, model, steps, progress):
                     ordered, weights = supervisor.prioritize(ctx, ready, [v[1] for v in active.values()])
                     task = ordered[0]
                     ready.remove(task)
-                    call = ctx.request(task)
-                    if call and (previous := db.prior_attempts(task.key)):
-                        call = replace(call, max_output=min(12000, call.max_output * 2**previous))
+                    call = db.previous_call(task.key) or ctx.request(task)
                     try:
                         ticket = db.claim(task, call, search=task.kind == "search", weights=weights)
                     except Budget as exc:

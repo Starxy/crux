@@ -1,6 +1,7 @@
 """One independent request per task. The model cannot enqueue work or run tools."""
 import asyncio
 import getpass
+import http.client
 import os
 import re
 import urllib.error
@@ -114,6 +115,8 @@ def decode_response(data, call):
             raise ProviderError("output_limit", usage=used)
         if data.get("status") != "completed" or data.get("error"):
             raise ProviderError("incomplete", usage=used)
+        if data.get("model") != TERRA:
+            raise ProviderError("model_mismatch", usage=used)
         messages = [part for part in data["output"] if part["type"] != "reasoning"]
         message, = messages
         part, = message["content"]
@@ -163,7 +166,7 @@ class OpenAI:
         except urllib.error.HTTPError as error:
             error.close()
             raise ProviderError(f"http_{error.code}", uncertain=error.code >= 500) from None
-        except (OSError, TimeoutError, EOFError):
+        except (OSError, TimeoutError, EOFError, http.client.HTTPException):
             raise ProviderError("network", uncertain=True) from None
         except (ValueError, UnicodeError):
             raise ProviderError("malformed_response") from None
