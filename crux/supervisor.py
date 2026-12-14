@@ -16,6 +16,7 @@ def statistics(ctx):
     edges_due = len(pool)*(len(pool)-1)//2 - len(s["edges"])
     successes = [m for m in s["matches"] if m["status"] == "scored"]
     epoch = [m for m in successes if m["epoch"] == s["epoch"]]
+    attempted = [m for m in s["matches"] if m["epoch"] == s["epoch"]]
     latest = s["feedback"][-1] if s["feedback"] else None
     since_meta = len(s["matches"]) - (latest["at_match"] if latest else 0)
     ranking = tournament.leaders(s["ideas"])
@@ -43,7 +44,9 @@ def statistics(ctx):
             "review_due":unreviewed, "coverage_due":coverage, "edges_due":edges_due,
             "matches":len(s["matches"]), "valid":len(successes), "invalid":len(s["matches"])-len(successes),
             "since_meta":since_meta, "epoch_matches":len(epoch), "stable":bool(stable),
-            "debated":any(m["mode"] == "ranking_debate" for m in epoch),
+            "attempted_this_epoch":len(attempted),
+            "debated":any(m["mode"] == "ranking_debate" for m in attempted),
+            "debate_scored":any(m["mode"] == "ranking_debate" for m in epoch),
             "by_method":methods, "used":dict(s["used"]), "weights":weights}
 
 
@@ -150,7 +153,18 @@ def refill(ctx):
         else:
             s.update(phase="insufficient", stop="no_valid_comparison")
         return
-    need_depth = match and match["mode"] == "ranking_debate" and not stats["debated"]
+    # An inconclusive debate used its full budget even though neither Elo changed.
+    # Protect the last available coverage games before repeating a panel.
+    remaining = limits["max_matches"] - stats["matches"]
+    open_games = sum(max(0, limits["max_matches_per_idea"]-h["games"])
+                     for h in s["ideas"].values() if h["status"] == "active")
+    target = limits["min_games"]
+    room = room and remaining >= target and (
+        open_games >= target or (len(s["slots"])+2 <= limits["max_ideas"]
+                                 and s["epoch"]+2 <= limits["max_epochs"]))
+    last_opportunity = room and remaining == target and not stats["coverage_due"]
+    need_depth = (match and match["mode"] == "ranking_debate"
+                  and not stats["debated"] and not last_opportunity)
     # Give new entrants a shot even when no incumbent can improve any further.
     if match and (match["missing"] or not scored):
         tournament.start(ctx, match)
@@ -159,7 +173,7 @@ def refill(ctx):
     due = (stats["since_meta"] >= limits["meta_every"] or
            (last and stats["since_meta"] and time.time() - last["time"] >= limits["meta_seconds"]))
     improve = room and stats["leaders"] and not need_depth and (
-        stats["stable"] or stats["epoch_matches"] >= 2 or not match)
+        stats["stable"] or stats["attempted_this_epoch"] >= 2 or last_opportunity or not match)
     if (due or improve or not match) and (not last or stats["since_meta"] or s.get("feedback_pending")):
         meta.schedule_feedback(ctx)
         return
@@ -184,4 +198,6 @@ def refill(ctx):
     reason = ("max_matches" if stats["matches"] >= limits["max_matches"]
               else "invalid_limit" if stats["invalid"] >= limits["max_invalid_matches"]
               else "no_eligible_pairs")
+    s["shortfall"] = {h["id"]:target-h["games"] for h in s["ideas"].values()
+                      if h["status"] == "active" and h["games"] < target}
     meta.schedule_overview(ctx, final=True, reason=reason)

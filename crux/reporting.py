@@ -210,6 +210,9 @@ def markdown(s, verification):
             f"运行状态 `{s['phase']}` · 结束原因 `{s['stop']}` · 通道 `{cfg['provider']}`",
             f"已使用 {cost['calls']} 次模型请求，账本计入 {cost['tokens']:,} Token，运行 {cost['seconds']:.1f} 秒。",
             "", "以下提案与审查来自模型或研究者输入。分数用于选择后续工作，尚无科研实验验证。"]
+    if s.get("shortfall"):
+        missing = "、".join(f"{i} 缺 {n} 场" for i,n in s["shortfall"].items())
+        rows += ["", f"**比较覆盖不足**　{missing}。此处只报告已有记录，结论仍待复核。"]
     if s.get("notebook"):
         draft = s["notebook"][-1]
         body = draft["proposal"]

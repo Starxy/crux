@@ -212,3 +212,27 @@ class CompleteCycle(unittest.TestCase):
             steer(db,{"action":"select","id":key,"text":"Worth checking."})
             self.assertEqual(before, db.state["used"])
             self.assertEqual(db.state["expert"][-1]["action"],"select")
+
+    def test_disagreement_cannot_take_the_only_match_available_to_a_child(self):
+        class PositionBias(ScriptedPeer):
+            def respond(self, call):
+                if call.name == "ranking_debate":
+                    return {"statement":"Order-sensitive. better idea: 1"}
+                return super().respond(call)
+        self.cfg["limits"].update(initial=2, max_ideas=3, max_matches=3, meta_every=2)
+        self.cfg["evolution"] = ["out_of_box"]
+        peer = PositionBias()
+        s = self.start(peer)
+        self.assertEqual(s["phase"], "completed")
+        self.assertEqual([m["status"] for m in s["matches"]], ["scored","disputed","scored"])
+        self.assertEqual(s["ideas"]["H3"]["method"], "out_of_box")
+        self.assertIn("H3",s["matches"][-1]["pair"])
+        self.assertEqual(s["matches"][1]["before"],s["matches"][1]["after"])
+        self.assertTrue(all(h["games"] for h in s["ideas"].values()))
+
+    def test_unreachable_coverage_is_explicit_and_never_ranked_as_complete(self):
+        self.cfg["limits"].update(initial=2, max_ideas=2, max_matches=1, min_games=2)
+        s = self.start()
+        self.assertEqual((s["phase"],s["stop"]),("insufficient","coverage_shortfall"))
+        self.assertEqual(s["shortfall"],{"H1":1,"H2":1})
+        self.assertTrue(s["overviews"][-1]["final"])

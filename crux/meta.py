@@ -114,7 +114,10 @@ def apply(ctx, job, answer):
         s["overviews"].append({"final":d["final"], "ids":d["finalists"], "contacts":contacts,
                                "at_match":len(s["matches"]), "answer":a})
         if d["final"]:
-            s.update(phase="completed", stop=d["reason"])
+            if s.get("shortfall"):
+                s.update(phase="insufficient", stop="coverage_shortfall", limit_reached=d["reason"])
+            else:
+                s.update(phase="completed", stop=d["reason"])
         return
     require(answer["actions"], "empty system feedback")
     if d["count"] > 1:
