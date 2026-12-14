@@ -1,5 +1,5 @@
 """Domain event router. Handlers and their follow-ups commit in one transaction."""
-from . import generation, reflection
+from . import generation, reflection, tournament
 from .providers import schema
 from .review.contracts import require
 from .tasks import Context
@@ -28,6 +28,8 @@ class Research(Context):
             return generation.request(self, job)
         if job.role == "reflection":
             return reflection.request(self, job)
+        if job.role in {"ranking", "proximity"}:
+            return tournament.request(self, job)
         raise ValueError("unknown scientific task")
 
     def apply(self, job, answer):
@@ -43,6 +45,9 @@ class Research(Context):
             self.retrieved(job, answer)
         elif job.role in {"generation", "evolution"}:
             generation.apply(self, job, answer)
+            hid = job.data["hid"]
+            if hid in self.s["ideas"]:
+                tournament.schedule_edges(self, hid)
         elif job.role == "reflection":
             reflection.apply(self, job, answer)
         elif job.kind == "admit":
@@ -50,5 +55,7 @@ class Research(Context):
             require(h["status"] == "reviewed" and h["elo"] is None, "candidate not newly reviewed")
             h.update(status="active", elo=1200.0)
             self.db.event("admitted", hid=h["id"], initial_elo=h["elo"])
+        elif job.role in {"ranking", "proximity"}:
+            tournament.apply(self, job, answer)
         else:
             raise ValueError("unknown scientific result")

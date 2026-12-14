@@ -73,3 +73,55 @@ class ReviewCycle(unittest.TestCase):
         self.assertNotIn("Try fresh", isolated)
         self.assertEqual(self.db.state["ideas"]["H1"]["status"], "rejected")
         self.assertNotIn("admit", [j.kind for j in self.db.pending()])
+
+    def admit(self, title):
+        self.answer("screen", verdict="pass", reason="safe", query="error")
+        self.answer("full", verdict="viable", novelty="uncertain", critique="weak signal",
+                    known=["trend"], objections=["confounding"], citations=[CITE])
+        self.answer("decompose", assumptions=[{"premise":"testable", "subassumption":"measured",
+                                                "critical":True}])
+        self.answer("verify", verdict="plausible", reason="supported", citations=[CITE])
+        self.answer("simulation", steps=["trial"], failure="inconclusive", mitigation="sample")
+        self.answer("observation", analysis="neutral", conclusion="neutral", citations=[CITE])
+        self.answer("admit")
+        self.assertEqual(self.db.state["ideas"][title]["elo"], 1200)
+
+    def test_independent_swapped_debate_and_fresh_child(self):
+        from crux.tournament import start
+        self.generate()
+        self.admit("H1")
+        with self.db.transaction():
+            self.flow.issue("expert", expert="different")
+        self.answer("expert", **proposal("different"))
+        self.admit("H2")
+        self.answer("neighbors", edges=[{"id":"H1", "score":70, "reason":"similar"}])
+        state = self.db.state
+        self.assertEqual(len(state["edges"]), 1)
+        pair = {"pair":["H1","H2"],"mode":"pairwise","epoch":0}
+        with self.db.transaction():
+            start(self.flow, pair)
+        self.answer("pairwise", statement="better hypothesis: 1")
+        self.assertEqual(state["ideas"]["H1"]["elo"], 1212)
+        with self.db.transaction():
+            start(self.flow, {**pair, "mode":"ranking_debate"})
+        for i in range(10):
+            prompt = self.answer("ranking_debate", statement="UniquePhrase better idea: 1")
+            self.assertNotIn("1212", prompt)
+            if i in (0,5):
+                self.assertNotIn("UniquePhrase", prompt)
+            else:
+                self.assertIn("UniquePhrase", prompt)
+        self.assertEqual(state["matches"][-1]["status"], "disputed")
+        self.assertEqual(state["ideas"]["H1"]["elo"], 1212)
+        self.assertEqual(state["ideas"]["H2"]["games"], 1)
+        with self.db.transaction():
+            self.flow.issue("combine", parents=["H1","H2"])
+        self.answer("combine", **proposal("child"))
+        child = state["ideas"]["H3"]
+        self.assertEqual(child["parents"], ["H1","H2"])
+        self.assertEqual(child["status"], "screening")
+        self.assertIsNone(child["elo"])
+        self.assertEqual(child["games"], 0)
+        self.assertFalse(child["body"]["citations"] == [])
+        self.assertEqual(state["ideas"]["H1"]["body"]["title"],"fresh")
+        self.db.verify()
