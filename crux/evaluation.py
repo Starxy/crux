@@ -67,3 +67,54 @@ def collect(root, packet, mapping, submissions=()):
             counts.setdefault(kind, {}).setdefault(group, Counter())[outcome] += 1
     return {"packet_hash":digest(packet), "reviewers":dict(reviewers), "counts":counts,
             "ballots":sorted(map(digest, registered.values()))}
+
+def comparison_page(result):
+    arms = {"team":"团队", "single":"单助手"}
+    rows = ["# 计算量与独立对照", "",
+            "各档共享预算上限，表中列出实际消耗。每一臂从同一运行按先后顺序截取，档位之间并不独立。",
+            "依靠这些用量和内部排名无法判断科研质量。", "",
+            "| 请求上限 | 方案 | 实际请求 | Token | 活动秒数 | 冻结提案 | 有效比赛 |",
+            "|---:|---|---:|---:|---:|---|---:|"]
+    points = {name:{p["budget"]:p for p in a["series"]} for name,a in result["arms"].items()}
+    for ceiling in result["budgets"]:
+        for arm,title in arms.items():
+            point = points[arm].get(ceiling)
+            if point is None:
+                rows.append(f"| {ceiling} | {title} | — | — | — | 未到达 | — |")
+                continue
+            u = point["used"]
+            games = point["valid"] if arm == "team" else "—"
+            rows.append(f"| {ceiling} | {title} | {u['calls']} | {u['tokens']:,} | "
+                        f"{u['seconds']:.1f} | {point['selected'] or '无可选提案'} | {games} |")
+    rows += ["","## 停止条件",""]
+    for arm,title in arms.items():
+        a = result["arms"][arm]
+        rows += [f"- [{title}]({arm}/report.md)　{a['phase']} · {a['stop'] or '尚未停止'}"
+                 if a["phase"] not in {"ready","running"} else f"- {title}　尚未完成"]
+    rows += ["","## 盲评",""]
+    if result["phase"] != "completed":
+        rows += ["尚未完成两臂采样。"]
+    else:
+        rows += [f"有 {result['questions']} 道可比题。仅向评审者提供 [匿名题包](blind.json) "
+                 "和 [选票模板](ballot-template.json)。本页和映射文件保留在组织者一侧。"]
+        for item in result["skipped"]:
+            pair = " 与 ".join(f"{arms[c['arm']]} {c['budget']} 次上限" for c in item["conditions"])
+            why = "提案完全相同" if item["reason"] == "identical_proposals" else "缺少可选提案"
+            rows += ["",f"- {pair}因{why}跳过。"]
+        if not result["evaluated"]:
+            rows += ["","尚未收到有效选票。目前没有外部评审结论。"]
+        else:
+            for kind,groups in result["assessment"]["counts"].items():
+                title = "人工评审" if kind == "human" else "自动评审"
+                rows += ["",f"### {title} · {result['assessment']['reviewers'][kind]} 份",""]
+                for key, votes in sorted(groups.items()):
+                    action, *values = key.split("_")
+                    if action == "matched":
+                        line = (f"上限 {values[0]} 次 · 团队 {votes.get('team',0)} 票，"
+                                f"单助手 {votes.get('single',0)} 票")
+                    else:
+                        arm,lo,hi = values
+                        line = (f"{arms[arm]} · 上限 {lo} 次 {votes.get('lower',0)} 票，"
+                                f"上限 {hi} 次 {votes.get('higher',0)} 票")
+                    rows.append(f"- {line}，平票 {votes.get('tie',0)}，弃权 {votes.get('abstain',0)}")
+    return "\n".join(rows)+"\n"

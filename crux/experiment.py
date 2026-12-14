@@ -111,6 +111,7 @@ def compare(root):
         _write_json(root,"key.json",{"packet_hash":packet_hash, "mapping":mapping})
         result.update(packet_hash=packet_hash, questions=len(mapping), skipped=missing)
     _write_json(root,"comparison.json",result)
+    save(root/"comparison.md",evaluation.comparison_page(result))
     return result
 
 
@@ -124,6 +125,7 @@ def assess(root, paths):
     score = evaluation.collect(root,packet,key["mapping"],paths)
     result.update(evaluated=bool(score["reviewers"]), assessment=score)
     _write_json(root,"comparison.json",result)
+    save(root/"comparison.md",evaluation.comparison_page(result))
     return score
 
 

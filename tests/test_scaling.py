@@ -72,6 +72,10 @@ class Scaling(unittest.TestCase):
         self.assertTrue(all(set(q)=={"id","A","B"} for q in blind["questions"]))
         self.assertEqual(compare(self.root),result)
         self.assertFalse(result["evaluated"])
+        page = (self.root/"comparison.md").read_text(encoding="utf-8")
+        self.assertIn("尚未收到",page)
+        self.assertIn("单助手",page)
+        self.assertIn("无法判断",page)
         prior = len(team.calls)
         asyncio.run(conduct(self.root, team))
         self.assertEqual(len(team.calls),prior)
@@ -101,6 +105,9 @@ class Scaling(unittest.TestCase):
         a = assess(self.root,[path])
         self.assertEqual(a["reviewers"], {"human":1})
         self.assertTrue(compare(self.root)["evaluated"])
+        page = (self.root/"comparison.md").read_text(encoding="utf-8")
+        self.assertIn("人工评审",page)
+        self.assertNotIn("尚未收到",page)
         self.assertEqual(assess(self.root,[path]),a)
         for i,bad in enumerate(({"packet_hash":"abc"}, {"answers":packet["answers"][:-1]},
                                 {"kind":"automated"}, {"reviewer":"../r2"})):
