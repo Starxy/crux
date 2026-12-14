@@ -1,19 +1,105 @@
 {
-  "type": "object",
+  "additionalProperties": false,
   "properties": {
-    "id": {"type":"string"},
-    "question_id": {"type":"string"},
-    "parent_ids": {"type":"array","items":{"type":"string"}},
-    "statement": {"type":"string"},
-    "mechanism": {"type":"string"},
-    "assumptions": {"type":"array","items":{"type":"string"}},
-    "competing_explanations": {"type":"array","items":{"type":"string"}},
-    "supporting_evidence": {"type":"array","items":{"type":"string"}},
-    "contradicting_evidence": {"type":"array","items":{"type":"string"}},
-    "testable_predictions": {"type":"array","items":{"type":"string"}},
-    "falsification_conditions": {"type":"array","items":{"type":"string"}},
-    "status": {"type":"string","enum":["proposed","reviewing","eligible","prioritized","planned","experimenting","supported","refuted","inconclusive","blocked","rejected"]}
+    "assumptions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Assumptions",
+      "type": "array"
+    },
+    "competing_explanations": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Competing Explanations",
+      "type": "array"
+    },
+    "contradicting_evidence": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Contradicting Evidence",
+      "type": "array"
+    },
+    "falsification_conditions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Falsification Conditions",
+      "type": "array"
+    },
+    "id": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "mechanism": {
+      "minLength": 1,
+      "title": "Mechanism",
+      "type": "string"
+    },
+    "parent_ids": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Parent Ids",
+      "type": "array"
+    },
+    "question_id": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "title": "Question Id",
+      "type": "string"
+    },
+    "statement": {
+      "minLength": 1,
+      "title": "Statement",
+      "type": "string"
+    },
+    "supporting_evidence": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Supporting Evidence",
+      "type": "array"
+    },
+    "testable_predictions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Testable Predictions",
+      "type": "array"
+    }
   },
-  "required":["id","question_id","parent_ids","statement","mechanism","assumptions","supporting_evidence","contradicting_evidence","testable_predictions","falsification_conditions","status"],
-  "additionalProperties":false
+  "required": [
+    "supporting_evidence",
+    "contradicting_evidence",
+    "statement",
+    "mechanism",
+    "assumptions",
+    "testable_predictions",
+    "falsification_conditions",
+    "competing_explanations",
+    "id",
+    "question_id",
+    "parent_ids"
+  ],
+  "title": "Hypothesis",
+  "type": "object"
 }

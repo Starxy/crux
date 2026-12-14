@@ -9,7 +9,7 @@ from pathlib import Path
 
 import crux
 from crux.files import read_json
-from tests.test_contracts import EXAMPLE
+from tests.support import EXAMPLE
 
 
 class CommandTests(unittest.TestCase):
@@ -30,27 +30,32 @@ class CommandTests(unittest.TestCase):
             inputs = [EXAMPLE / "research-goal.md", "--evidence", EXAMPLE / "evidence.json"]
             default = cli("check", *inputs)
             self.assertIn("3 条证据", default)
-            self.assertIn("多智能体", default)
+            self.assertIn("Co-Scientist", default)
+            help_text = cli("--help")
+            for name in ("assess", "paper", "experiment", "design", "verify-plan", "blind", "skills"):
+                self.assertNotIn(name, help_text)
             config = root / "config.json"
-            original = '{"agent_mode":"single"}'
+            original = '{"evolution":{"max_rounds":0}}'
             config.write_text(original, encoding="utf-8")
             preview = cli("check", *inputs, "--config", config)
-            self.assertIn("单智能体", preview)
-            self.assertIn("含重试最多调用 2 次", preview)
-            self.assertIn("3 个视角", default)
-            self.assertIn("多智能体", cli("check", *inputs, "--config", config, "--agent-mode", "multi"))
-            cli("check", *inputs, "--mode", "unknown", expected=2)
+            self.assertIn("演化 0 轮", preview)
+            cli("check", *inputs, "--mode", "single", expected=2)
             cli("check", *inputs, "--project", "../outside", expected=2)
             self.assertFalse((root / "workspace").exists())
-            self.assertIn("paused", cli("assess", *inputs, "--config", config, "--mode", "multi",
+            self.assertIn("paused", cli("ideate", *inputs, "--config", config,
                                         "--pause-after", "1"))
             self.assertEqual(config.read_text(encoding="utf-8"), original)
             run = next(root.glob("workspace/projects/pilot/runs/*"))
-            self.assertIn("tasks/assess-domain/1/response.json", (run / "report.md").read_text("utf-8"))
+            self.assertIn("tasks/plan/1/response.json", (run / "report.md").read_text("utf-8"))
             cli("resume", run, "--mode", "single", expected=2)
             self.assertIn("succeeded", cli("resume", run))
-            self.assertEqual(read_json(run / "summary.json")["agent_mode"], "multi")
+            self.assertEqual(read_json(run / "summary.json")["workflow"], "ideate")
             self.assertEqual(read_json(run / "summary.json")["backend"], "fake")
             self.assertIn("校验通过", cli("verify", run))
+            self.assertIn("succeeded", cli("baseline", run))
+            solo = next(path for path in root.glob("workspace/projects/pilot/runs/*") if path != run)
+            self.assertIn('"calls_matched": true', cli("compare", solo, run))
+            self.assertIn('"new_calls": 0', cli("replay", solo))
+            cli("baseline", solo, expected=2)
             (run / "report.md").write_bytes(b"changed")
             cli("verify", run, expected=2)

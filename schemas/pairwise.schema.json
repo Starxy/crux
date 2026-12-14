@@ -1,13 +1,59 @@
 {
-  "type":"object",
-  "properties":{
-    "candidate_a":{"type":"string"},
-    "candidate_b":{"type":"string"},
-    "winner":{"type":"string","enum":["a","b","tie","abstain"]},
-    "rationale":{"type":"string"},
-    "evidence_ids":{"type":"array","items":{"type":"string"}},
-    "uncertainty":{"type":"array","items":{"type":"string"}}
+  "additionalProperties": false,
+  "properties": {
+    "candidate_a": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "title": "Candidate A",
+      "type": "string"
+    },
+    "candidate_b": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "title": "Candidate B",
+      "type": "string"
+    },
+    "evidence_ids": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Evidence Ids",
+      "type": "array"
+    },
+    "rationale": {
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "uncertainty": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Uncertainty",
+      "type": "array"
+    },
+    "winner": {
+      "enum": [
+        "a",
+        "b",
+        "tie",
+        "abstain"
+      ],
+      "title": "Winner",
+      "type": "string"
+    }
   },
-  "required":["candidate_a","candidate_b","winner","rationale","evidence_ids","uncertainty"],
-  "additionalProperties":false
+  "required": [
+    "candidate_a",
+    "candidate_b",
+    "winner",
+    "rationale",
+    "evidence_ids",
+    "uncertainty"
+  ],
+  "title": "Pairwise",
+  "type": "object"
 }

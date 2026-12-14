@@ -11,9 +11,8 @@ from typing import Annotated, Literal
 
 from pydantic import StringConstraints
 
-from ..files import digest
+from ..files import digest, local_file
 from ..models import Record
-from ..protocol import local_file
 from .search import Choice, Work
 from .sources import ARXIV_PATTERN, PMC, Paper, family, fetch, normalize, words, xml
 

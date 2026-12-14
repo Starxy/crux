@@ -5,8 +5,7 @@ from pathlib import Path
 from ..engine import Job
 from ..files import digest, encode, parse_json, read_json
 from ..storage import RunSpec, verify
-from .assessment import assess
-from .ideation import ideate
+from .supervisor import explore, initial_state
 
 
 class ReadOnlyRun:
@@ -30,7 +29,6 @@ class Replay:
         self.run = run
         self.completed = {}
         self.completed_attempts = {}
-        self.limits = run.spec.config.limits
         self.results = {}
         for name in sorted(run.hashes):
             if name.startswith("tasks/") and name.endswith("/result.json"):
@@ -70,28 +68,13 @@ async def replay_run(path: Path) -> dict:
     run = ReadOnlyRun(path)
     spec = run.spec
     replay = Replay(run)
-    summary = {"workflow": spec.workflow, "backend": spec.backend, "agent_mode": spec.config.agent_mode,
-               "reviews": [], "decisions": []}
+    summary = initial_state(spec)
     if "parent.json" in run.hashes:
         summary["parent"] = run.read("parent.json")
-    if spec.budget:
-        summary["budget"] = spec.budget.model_dump()
-    await (assess if spec.workflow == "assess" else ideate)(replay, summary)
+    await explore(replay, summary)
     if replay.completed.keys() != replay.results.keys():
         raise ValueError("replay did not use all successful results")
     summary.update(status="succeeded", calls=sum(replay.completed_attempts.values()))
-    # Earlier runs did not serialize the mode or the expanded selection log.
-    saved_config = run.read("run.json")["config"]
-    if "agent_mode" not in saved_config:
-        summary.pop("agent_mode")
-        if "selections" not in result:
-            summary.pop("selections", None)
-        if "skipped_matches" not in result and not summary.get("skipped_matches"):
-            summary.pop("skipped_matches", None)
-    if "strategies" not in saved_config.get("evolution", {}):
-        for row in summary.get("selections", []):
-            row.pop("parent_ids")
-            row.pop("strategy")
     if summary != result:
         raise ValueError("saved summary differs from replay with this version")
     return {"replayed": True, "workflow": spec.workflow, "backend": spec.backend,

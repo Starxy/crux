@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "crux"
 version = "0.1.0"
-description = "Local research workflows for evidence review and hypothesis exploration"
+description = "Local Co-Scientist hypothesis generation, review and evolution"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["pydantic>=2.11,<3"]

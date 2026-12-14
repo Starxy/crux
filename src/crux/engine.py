@@ -15,6 +15,11 @@ from .storage import Run, artifact_path, now
 T = TypeVar("T", bound=Record)
 
 
+def remaining(engine: "Engine") -> int:
+    # Schedule from the replayed prefix only. The ledger enforces the live cap.
+    return engine.run.spec.invocation_limit - sum(engine.completed_attempts.values())
+
+
 @dataclass
 class Job(Generic[T]):
     request: Request
@@ -121,12 +126,12 @@ class Engine:
             return cached
         while True:
             left = self.run.deadline - time.monotonic()
-            if left <= 0 or self.calls >= self.limits.max_agent_invocations:
+            if left <= 0 or self.calls >= self.run.spec.invocation_limit:
                 raise Halt("incomplete", f"{task.id}: 已达时间或调用上限")
             if self.pause_at is not None and self.calls >= self.pause_at:
                 raise Halt("paused", f"{task.id}: 到达指定暂停点")
             try:
-                self.run.ledger.claim(task, self.limits.max_agent_invocations)
+                self.run.ledger.claim(task, self.run.spec.invocation_limit)
             except BudgetExhausted as exc:
                 raise Halt("incomplete", f"{task.id}: 共享预算 {exc} 已用尽，未启动新调用") from exc
             prefix = f"tasks/{task.id}/{task.attempts}"
@@ -184,7 +189,6 @@ class Engine:
             ended = now()
             self.run.record(f"{prefix}/result.json", {
                 **task.model_dump(), "backend": self.adapter.name, "cli_version": self.adapter.version,
-                "agent_mode": self.run.spec.config.agent_mode,
                 "model": result.model, "session_id": result.session_id, "usage": result.usage,
                 "started_at": timestamp, "ended_at": ended, "duration_seconds": time.monotonic() - start,
                 "timings": timings,

@@ -1,137 +1,80 @@
-"""Compare observables only. Never infer research quality from schema validity."""
+"""Measure observable differences against the strong single-agent control."""
 
 from pathlib import Path
 
-from .config import AgentMode
+from .budget import load_budget
 from .diagnostics import history
 from .files import digest, encode, parse_json
-from .ranking import neighbors, replay
-from .storage import RunSpec, verify
+from .ranking import replay
+from .storage import Control, RunSpec, now, search_source, verify
 
 
-def accounting(path: Path, summary: dict) -> tuple[list[dict], int, float]:
-    """Retain the original return order, newest run first, for callers of accounting."""
-    trace = history(path, summary)
-    by_run = {run["run_id"]: [] for run in trace.runs}
-    for attempt in trace.attempts:
-        if attempt.result is not None:
-            by_run[attempt.run_id].append(attempt.result)
-    results = [result for batch in reversed(by_run.values()) for result in batch]
-    return results, len(trace.attempts), trace.metrics()["wall_seconds"]
+def matched_baseline(path: Path, backend: str, budget: str | None = None) -> tuple[Path, RunSpec]:
+    """Bind the comparison to the input and cost, keeping the search's answers private."""
+    path = path.resolve()
+    workspace, original, result = search_source(path, backend)
+    trace = history(path, result)
+    control = Control(run_id=path.name, manifest_sha256=trace.runs[-1]["manifest_sha256"],
+                      reference_calls=len(trace.attempts))
+    selected = load_budget(workspace, budget, backend) if budget is not None else original.budget
+    return workspace, RunSpec.model_validate({
+        **original.model_dump(), "workflow": "baseline", "control": control,
+        "budget": selected, "created_at": now(),
+    })
 
 
-def measure(path: Path, expected: AgentMode) -> tuple[RunSpec, dict]:
+def measure(path: Path, workflow: str) -> tuple[RunSpec, dict]:
     path = path.resolve()
     result = verify(path)
     spec = RunSpec.model_validate(parse_json((path / "run.json").read_text("utf-8")))
-    if result["status"] != "succeeded" or spec.config.agent_mode != expected:
-        raise ValueError(f"expected a completed {expected}-agent run: {path.name}")
-    if result.get("agent_mode", expected) != expected or result["workflow"] != spec.workflow:
-        raise ValueError("workflow or agent mode does not match the input snapshot")
-    if spec.workflow == "ideate" and expected == "multi":
+    if result["status"] != "succeeded" or spec.workflow != workflow or result["workflow"] != workflow:
+        raise ValueError(f"expected a completed {workflow} run")
+    if workflow == "ideate":
         eligible = [d["target_id"] for d in result["decisions"] if d["outcome"] == "eligible"]
         if result["ranking"] != replay(eligible, result["matches"], spec.config.ranking):
             raise ValueError("ranking does not match saved decisions")
-    metrics = {
-        **history(path, result).metrics(),
-        "run_id": path.name, "project_id": spec.inputs.question.project_id,
-        "agent_mode": expected, "workflow": spec.workflow, "reviews": len(result["reviews"]),
-        "final_run_slots": result["calls"], "parent": result.get("parent"),
-    }
-    if spec.budget:
-        metrics["budget"] = spec.budget.model_dump()
-    if spec.workflow == "assess":
-        metrics.update({
-            "review_verdicts": {r["role"]: r["verdict"] for r in result["reviews"]},
-            "outcome": result["decisions"][0]["outcome"],
-            "evidence_ids": sorted({
-                eid for r in result["reviews"] for eid in r["supporting_evidence"] + r["contradicting_evidence"]
-            }),
-        })
-        return spec, metrics
-    initial = [h for h in result["hypotheses"] if not h["parent_ids"]]
-    cited = [h for h in initial if h["supporting_evidence"] or h["contradicting_evidence"]]
+    initial = [h for h in result["hypotheses"] if h["id"] in result["initial_ids"]]
     sources = {e.id: e.source_id for e in spec.inputs.evidence}
-    used = {
-        eid for h in initial for eid in h["supporting_evidence"] + h["contradicting_evidence"]
-    }
-    metrics.update({
+    if len(initial) != spec.config.generation.initial_count:
+        raise ValueError("incomplete initial candidate pool")
+    return spec, {
+        **history(path, result).metrics(), "run_id": path.name,
         "initial_candidates": len(initial),
-        "initial_with_evidence": len(cited),
-        "distinct_sources_cited": len({sources[key] for key in used}),
-        "exact_duplicates": len(result["duplicates"]),
-        "initial_text_neighbors": neighbors(initial),
-        "children": len(result["hypotheses"]) - len(initial),
-        "meta_reviews": len(result.get("meta_reviews", [])),
-        "graph_rounds": len(result.get("graphs", [])),
-        "debates": len(result.get("debates", [])),
-        "stop": result.get("stop"),
-        "feedback_responses": [r["decision"] for batch in result.get("feedback_responses", [])
-                               for r in batch["responses"]],
-        "comparisons": len(result["matches"]),
-        "skipped_matches": result.get("skipped_matches", []),
-        "eligible": len(result["ranking"].get("standings", [])) if expected == "multi" else None,
-    })
-    return spec, metrics
-
-
-def shared_inputs(a: RunSpec, b: RunSpec) -> dict:
-    # Storage labels may differ. Question text, scope, criteria and evidence must match.
-    exclude = {"question": {"project_id"}}
-    data = a.inputs.model_dump(exclude=exclude)
-    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend or a.skills != b.skills
-            or a.literature != b.literature
-            or a.config.with_mode("multi") != b.config.with_mode("multi")):
-        raise ValueError("comparison requires identical inputs, configuration and backend")
-    return data
-
-
-FACTORS = {"feedback": ("evolution", "feedback"), "strategies": ("evolution", "strategies"),
-           "adaptive": ("ranking", "adaptive"), "proximity": ("ranking", "proximity"),
-           "debate_rounds": ("ranking", "debate_rounds")}
-
-
-def contrast(control: Path, treatment: Path, factor: str) -> dict:
-    """Same workflow and conditions except for a single declared change."""
-    a, left = measure(control, "multi")
-    b, right = measure(treatment, "multi")
-    if factor not in FACTORS or a.workflow != "ideate" or b.workflow != "ideate":
-        raise ValueError("expected a supported factor and two multi-agent ideation runs")
-    section, key = FACTORS[factor]
-    first, second = a.config.model_dump(), b.config.model_dump()
-    old, new = first[section][key], second[section][key]
-    if old == new:
-        raise ValueError("selected factor did not change")
-    second[section][key] = old
-    data = shared_inputs(a, b.model_copy(update={"config": type(b.config).model_validate(second)}))
-    return {"factor": factor, "from": old, "to": new, "control": left, "treatment": right,
-            "backend": a.backend, "limits": a.config.limits.model_dump(), "inputs_sha256": digest(encode(data)),
-            "limitations": ["仅核对输入和调用上限。实际消耗、模型版本和人工复核需另行对照。"]}
+        "distinct_sources_cited": len({sources[key] for h in initial
+                                       for key in h["supporting_evidence"] + h["contradicting_evidence"]}),
+        "expert_inputs": len(spec.seeds), "candidates": len(result["hypotheses"]),
+        "children": sum(bool(h["parent_ids"]) for h in result["hypotheses"]),
+        "exact_duplicates": len(result["duplicates"]), "reviews": len(result["reviews"]),
+        "comparisons": len(result["matches"]), "debates": len(result["debates"]),
+        "meta_reviews": len(result["meta_reviews"]), "skipped_matches": result["skipped_matches"],
+        "eligible": len(eligible) if workflow == "ideate" else None, "stop": result.get("stop"),
+    }
 
 
 def compare(baseline: Path, ideate: Path) -> dict:
-    a, solo = measure(baseline, "single")
-    b, structured = measure(ideate, "multi")
-    # Preserve the public output keys for the original baseline/ideate command.
-    legacy = a.workflow == "baseline" and b.workflow == "ideate"
-    if not legacy and a.workflow != b.workflow:
-        raise ValueError("comparison requires the same workflow")
-    data = shared_inputs(a, b)
-    output = {
+    a, solo = measure(baseline, "baseline")
+    b, structured = measure(ideate, "ideate")
+    exclude = {"question": {"project_id"}}
+    data = a.inputs.model_dump(exclude=exclude)
+    if (data != b.inputs.model_dump(exclude=exclude) or a.backend != b.backend or a.skills != b.skills
+            or a.library != b.library or a.literature != b.literature
+            or a.scientist != b.scientist or a.steering != b.steering
+            or a.config != b.config):
+        raise ValueError("comparison requires identical inputs, configuration and backend")
+    if (a.control.run_id != structured["run_id"] or a.control.reference_calls != structured["calls"]
+            or a.control.manifest_sha256 != digest((ideate / "manifest.json").read_bytes())):
+        raise ValueError("baseline is paired with a different search snapshot")
+    data.update(scientist=a.scientist.model_dump() if a.scientist else None,
+                steering=a.steering.model_dump() if a.steering else None,
+                library=a.library.manifest_sha256 if a.library else None,
+                audit=a.literature["manifest_sha256"] if a.literature else None)
+    return {
         "inputs_sha256": digest(encode(data)), "backend": a.backend,
-        "limits": a.config.limits.model_dump(),
+        "limits": a.config.limits.model_dump(), "baseline": solo, "ideate": structured,
+        "baseline_target": a.invocation_limit, "calls_matched": solo["calls"] == structured["calls"],
         "limitations": [
-            "共同预算是单次运行上限。调用数和耗时含失败前序运行，复用任务仅计一次。",
-            "未返回的模型标识和用量无法核实。研究输入哈希排除项目目录标识。",
-            "引用计数只表示 ID 可追溯。语义重复、主张支持程度与科学价值需人工核查。",
+            "调用数含失败前序运行，复用任务只计一次。单次运行仍受原上限约束。",
+            "调用次数相同不表示用量、费用或耗时相同。单智能体只接收自己的前一版草稿。",
+            "引用数、候选数与 Elo 不衡量科学价值。研究结论须另行独立验证。",
         ],
     }
-    if legacy:
-        output.update(baseline=solo, ideate=structured)
-    else:
-        output.update(workflow=b.workflow, single=solo, multi=structured)
-    if a.budget or b.budget:
-        output["limitations"].append(
-            "共享预算可能受其他运行占用。请核对各组预算及开始时的余额，再解释成本差异。"
-        )
-    return output

@@ -4,11 +4,12 @@ from pathlib import Path
 
 from crux.adapters.base import Response
 from crux.adapters.fake import FakeAdapter
+from crux.comparison import matched_baseline
 from crux.config import Ranking
 from crux.files import encode, parse_json, read_json
-from crux.ranking import neighbors, replay, schedule, similarities, update
+from crux.ranking import replay, update
 from crux.workflow.runner import retry, start
-from tests.test_assessment import spec
+from tests.support import spec
 
 
 class RankingTests(unittest.TestCase):
@@ -31,26 +32,6 @@ class RankingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ineligible"):
             replay(["H1"], [match], Ranking())
 
-    def test_position_swap_and_reproducibility(self):
-        ids = ["H1", "H2"]
-        result = schedule(ids, set(ids), 2, Ranking(), 0)
-        self.assertEqual(result, schedule(ids, set(ids), 2, Ranking(), 0))
-        self.assertEqual(result[0], result[1][::-1])
-
-    def test_similar_mechanism_is_only_a_hint(self):
-        original = dict(id="H1", statement="One Idea", mechanism="same")
-        self.assertEqual(similarities([original], dict(original, statement="one  IDEA")), ("H1", []))
-        self.assertEqual(similarities([original], dict(original, statement="different")), (None, ["H1"]))
-
-    def test_mutual_neighbors_do_not_merge(self):
-        data = [
-            dict(id="H1", statement="分组误差增加", mechanism="分组测量误差变化"),
-            dict(id="H2", statement="训练步数不同", mechanism="不同随机种子影响比较"),
-            dict(id="H3", statement="测量误差可能升高", mechanism="存在分组测量误差"),
-        ]
-        self.assertEqual(neighbors(data), [["H1", "H3"]])
-        self.assertEqual(len(data), 3)
-
 
 class DuplicateFake(FakeAdapter):
     async def invoke(self, request, *, workdir):
@@ -69,13 +50,13 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(temp.name)
 
     async def test_generation_competition_and_revision(self):
-        setup = spec("ideate", generation={"workers": 1, "ideas_per_worker": 2})
+        setup = spec("ideate", generation={"workers": 1, "ideas_per_worker": 2, "expand": False})
         path, result = await start(self.root, setup, FakeAdapter())
         self.assertEqual(result["status"], "succeeded")
         self.assertEqual(len(result["hypotheses"]), 3)
-        self.assertEqual(len(result["reviews"]), 6)
+        self.assertEqual(len(result["reviews"]), 9)
         self.assertEqual(len(result["matches"]), 4)
-        self.assertTrue(result["ranking"]["disagreements"])
+        self.assertTrue(result["debates"])
         self.assertEqual(result["ranking"], replay(
             ["H001", "H002", "H003"], result["matches"], setup.config.ranking,
         ))
@@ -83,7 +64,7 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         parent = child["parent_ids"][0]
         self.assertEqual(read_json(path / f"hypotheses/{parent}.json")["parent_ids"], [])
         inputs = read_json(path / f"tasks/evolve-1-{parent}/1/request.json")["data"]
-        self.assertEqual(len(inputs["feedback"]), 2)
+        self.assertEqual(len(inputs["feedback"]), 3)
         judge = read_json(path / "tasks/M001/1/request.json")["data"]
         self.assertEqual(set(judge["targets"]), {"A", "B"})
         self.assertNotIn("reviews", judge)
@@ -95,7 +76,7 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         path, result = await start(self.root, setup, DuplicateFake())
         self.assertEqual(result["duplicates"], {"H002": "H001"})
         self.assertTrue((path / "hypotheses/H002.json").is_file())
-        self.assertEqual(len(result["reviews"]), 2)
+        self.assertEqual(len(result["reviews"]), 3)
         self.assertEqual(result["matches"], [])
 
     async def test_wrong_pair_binding_is_not_an_abstention(self):
@@ -121,14 +102,14 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
                     return Response(exit_code=1)
                 return await super().invoke(request, workdir=workdir)
 
-        setup = spec("ideate", generation={"workers": 1})
+        setup = spec("ideate", generation={"workers": 1, "expand": False})
         path, original = await start(self.root, setup, MissingReverse())
         self.assertEqual(original["status"], "failed")
         child, result = await retry(path, FakeAdapter(), skip_failed_matches=True)
         self.assertEqual([m["id"] for m in result["skipped_matches"]], ["M002"])
         self.assertEqual([m["id"] for m in result["matches"]], ["M001", "M003", "M004"])
         self.assertIn("排名不完整", (child / "report.md").read_text("utf-8"))
-        self.assertEqual(len(result["reviews"]), 6)
+        self.assertEqual(len(result["reviews"]), 9)
         self.assertEqual(sum(row["played"] for row in result["ranking"]["standings"]), 6)
 
     async def test_no_ranking_when_blocked(self):
@@ -139,11 +120,10 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("stop", result)
 
     async def test_zero_matches_is_exploration_not_a_win(self):
-        setup = spec("ideate", generation={"workers": 1}, ranking={"max_matches": 0})
+        setup = spec("ideate", generation={"workers": 1, "expand": False}, ranking={"max_matches": 0})
         _, result = await start(self.root, setup, FakeAdapter())
         self.assertEqual(result["matches"], [])
-        self.assertEqual(result["selections"][0]["parent_id"], "H001")
-        self.assertIn("没有有效裁决", result["selections"][0]["reason"])
+        self.assertEqual(result["selections"][0]["parent_ids"], ["H001"])
         self.assertEqual(result["hypotheses"][-1]["parent_ids"], ["H001"])
 
     async def test_partial_run_preserves_old_hypotheses(self):
@@ -152,14 +132,16 @@ class IdeationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual(result["calls"], 4)
         self.assertEqual(len(list((path / "hypotheses").glob("*.json"))), 4)
-        self.assertEqual(len(result["decisions"]), 4)
+        self.assertEqual(len(result["decisions"]), 0)
+        self.assertEqual(len(result["reviews"]), 4)
         self.assertEqual(result["matches"], [])
 
     async def test_equal_input_single_agent_baseline(self):
-        setup = spec("baseline")
-        path, result = await start(self.root, setup, FakeAdapter())
-        self.assertEqual(result["calls"], 1)
+        search, reference = await start(self.root, spec(), FakeAdapter())
+        workspace, setup = matched_baseline(search, "fake")
+        path, result = await start(workspace, setup, FakeAdapter())
+        self.assertEqual(result["calls"], reference["calls"])
         self.assertEqual(len(result["hypotheses"]), 4)
         self.assertEqual(result["reviews"], [])
-        self.assertEqual(read_json(path / "tasks/solo/1/request.json")["data"]["evidence"],
+        self.assertEqual(read_json(path / "tasks/solo-1/1/request.json")["data"]["evidence"],
                          setup.inputs.model_dump()["evidence"])

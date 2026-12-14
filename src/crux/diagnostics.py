@@ -97,7 +97,7 @@ def history(path: Path, summary: dict) -> History:
         runs.append({
             "run_id": path.name, "status": summary["status"], "wall_seconds": elapsed,
             "manifest_sha256": digest(raw), "started_at": events[0]["time"],
-            "backend": spec.backend, "workflow": spec.workflow, "agent_mode": spec.config.agent_mode,
+            "backend": spec.backend, "workflow": spec.workflow,
             "budget": spec.budget.model_dump() if spec.budget else None,
             "reason": summary.get("reason"), "parent_run_id": parent["run_id"] if parent else None,
             "calls": len(batch), "slots": summary["calls"], "reused_tasks": sorted(reused),
@@ -199,7 +199,7 @@ def diagnose(path: Path, *others: Path) -> dict:
     ids = {p.name for p in paths}
     selected = History([run for run in trace.runs if run["run_id"] in ids],
                        [t for t in trace.attempts if t.run_id in ids])
-    fields = ("run_id", "backend", "agent_mode", "workflow", "status", "reason")
+    fields = ("run_id", "backend", "workflow", "status", "reason")
     details = {k: selected.runs[0][k] for k in fields} if len(ids) == 1 else {}
     return {
         **details, **trace.totals(), "selected_only": selected.totals(),

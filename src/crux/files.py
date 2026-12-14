@@ -10,6 +10,17 @@ from .models import Inputs, ResearchQuestion
 MAX_INPUT = 1_048_576
 
 
+def local_file(root: Path, name: str) -> Path:
+    """Restrict a document named by a screening form to the supplied directory."""
+    relative = Path(name)
+    if relative.anchor or ".." in relative.parts or ":" in name:
+        raise ValueError("document paths must be relative to the document root")
+    file = root / relative
+    if file.resolve() != file or not file.is_file():
+        raise ValueError(f"missing or linked document: {name}")
+    return file
+
+
 def read_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
         data = stream.read(MAX_INPUT + 1)

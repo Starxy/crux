@@ -7,8 +7,7 @@ from ..engine import Engine, Halt
 from ..files import read_json
 from ..ledger import LEASE_SECONDS
 from ..storage import Run, RunSpec
-from .assessment import assess
-from .ideation import ideate
+from .supervisor import explore, initial_state
 from .report import render
 
 
@@ -51,17 +50,11 @@ async def run_workflow(run: Run, adapter: Adapter, pause_after: int | None) -> t
 
 async def execute(engine: Engine) -> tuple[Path, dict]:
     run = engine.run
-    spec = run.spec
-    summary = {
-        "workflow": spec.workflow, "backend": spec.backend, "agent_mode": spec.config.agent_mode,
-        "reviews": [], "decisions": [],
-    }
+    summary = initial_state(run.spec)
     if "parent.json" in run.hashes:
         summary["parent"] = read_json(run.path / "parent.json")
-    if spec.budget:
-        summary["budget"] = spec.budget.model_dump()
     try:
-        await {"assess": assess, "ideate": ideate, "baseline": ideate}[spec.workflow](engine, summary)
+        await explore(engine, summary)
         summary["status"] = "succeeded"
     except Halt as exc:
         summary.update(status=exc.status, reason=str(exc))

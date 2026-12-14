@@ -99,16 +99,42 @@ class Proposal(Idea):
     competing_explanations: Nonempty
 
 
-class Hypothesis(Idea):
+class ScientistInput(Record):
+    """Untrusted research content only. Operational parameters belong to Config."""
+
+    constraints: list[str] = Field(default_factory=list, max_length=16)
+    criteria: list[str] = Field(default_factory=list, max_length=16)
+    feedback: list[str] = Field(default_factory=list, max_length=16)
+    hypotheses: list[Proposal] = Field(default_factory=list, max_length=8)
+    require_novelty: bool = False
+
+
+class ReviewedIdea(Record):
+    target_id: Identifier
+    comment: str
+    proposal: Proposal
+
+
+class PriorOverview(Record):
+    """Carry research questions forward without old rankings, votes or eligibility."""
+
+    synthesis: str
+    open_questions: list[str]
+    next_searches: list[str]
+
+
+class Steering(Record):
+    run_id: Identifier
+    manifest_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    prior_goal: str
+    prior_overview: PriorOverview | None
+    reviews: list[ReviewedIdea] = Field(max_length=8)
+
+
+class Hypothesis(Proposal):
     id: Identifier
     question_id: Identifier
     parent_ids: list[Identifier]
-    # Original templates predate this field. New proposals must supply it.
-    competing_explanations: list[str] = Field(default_factory=list)
-    status: Literal[
-        "proposed", "reviewing", "eligible", "prioritized", "planned", "experimenting",
-        "supported", "refuted", "inconclusive", "blocked", "rejected",
-    ]
 
 
 class Review(Cited):

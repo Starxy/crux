@@ -9,7 +9,7 @@ from crux.files import encode, read_json
 from crux.literature import search
 from crux.literature.cli import read
 from crux.literature.sources import NoRedirect, Paper, Query, Result, fetch, parse_result
-from tests.test_skills import invoke
+from tests.support import invoke
 
 ATOM = """<feed xmlns="http://www.w3.org/2005/Atom">
     <entry><id>http://arxiv.org/abs/2501.01234v1</id><title>Same title</title>

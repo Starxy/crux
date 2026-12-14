@@ -11,6 +11,7 @@ from ..files import read_json
 from ..methods import guided
 from ..models import Identifier, Record, check_references
 from ..ranking import normalized
+from .plan import materials
 
 
 class Advice(Record):
@@ -20,8 +21,16 @@ class Advice(Record):
     recheck: str = Field(max_length=500)
 
 
+class Opportunity(Record):
+    basis: str = Field(max_length=500)
+    sources: list[Identifier] = Field(min_length=1, max_length=12)
+    direction: str = Field(max_length=500)
+    search_query: str = Field(max_length=200)
+
+
 class Findings(Record):
     advice: list[Advice] = Field(min_length=1, max_length=5)
+    opportunities: list[Opportunity] = Field(max_length=3)
 
 
 class ResponseToAdvice(Record):
@@ -34,12 +43,15 @@ def sources(engine: Engine, summary: dict) -> tuple[dict, list[dict]]:
     records = {}
     repeats = defaultdict(list)
     for review in summary["reviews"]:
-        records[review["id"]] = {key: review[key] for key in
-                                 ("target_id", "role", "verdict", "weaknesses", "uncertainty", "next_actions")}
+        records[review["id"]] = review
         for text in dict.fromkeys(normalized(w) for w in review["weaknesses"]):
             repeats[text].append(review["id"])
     for match in summary["matches"]:
         records[match["id"]] = match
+    for debate in summary["debates"]:
+        records[f"debate-{debate['round']}"] = {
+            key: debate[key] for key in ("candidate_a", "candidate_b", "turns")
+        }
     for skip in summary["skipped_matches"]:
         records[skip["id"]] = {**skip, "status": "skipped"}
     for decision in summary["decisions"]:
@@ -68,21 +80,25 @@ async def summarize(engine: Engine, summary: dict, step: int, deps: tuple[str, .
         id=f"meta-{step}", kind="meta", role="meta-review",
         instructions="从 records 和相互矛盾的裁决中提炼 1 到 5 项本轮最值得复查的问题。"
         "优先检查重复弱点和未解决的反馈。sources 只引用 records 的键。给出改动和复查方法。"
+        "归纳值得保留的优点、尚未探索的方向及可用于补检的词组，记录到 opportunities。"
+        "无依据时留空，不能仅凭当前候选推断文献空白。"
         "执行失败不代表假设错误。不更改资格或预算，不把身份和得分写入建议。",
-        data={**engine.run.spec.inputs.model_dump(), "round": step, "records": records,
+        data={**materials(engine, summary), "round": step, "records": records,
+              "candidates": {h["id"]: h["statement"] for h in summary["hypotheses"]},
               "recurring": recurring, "disagreements": summary["ranking"]["disagreements"],
               "history": summary["meta_reviews"], "responses": summary["feedback_responses"]},
     )
 
     def check(result: Findings):
-        for item in result.advice:
+        for item in [*result.advice, *result.opportunities]:
             check_references(item.sources, set(records))
 
     job = Job(guided(request, engine.run.spec.skills), Findings, check, deps)
     result = await engine.execute(job)
     advice = [dict(row.model_dump(), id=f"F{step}-{i}") for i, row in enumerate(result.advice, 1)]
     entry = {"task_id": request.id, "round": step, "applies_to": step + 1,
-             "recurring": recurring, "advice": advice}
+             "recurring": recurring, "advice": advice,
+             "opportunities": [row.model_dump() for row in result.opportunities]}
     engine.run.record(f"feedback/{request.id}.json", entry)
     summary["meta_reviews"].append(entry)
     return request.id, advice

@@ -8,28 +8,27 @@ from typing import Literal
 from pydantic import Field
 
 from ..bundles import load, manifest_bytes, publish, snapshot
-from ..files import digest, encode, read_json
+from ..files import digest, encode
 from ..models import Record
-from . import audit, forms, gaps, search
+from . import audit, forms, search
 from .documents import Collection, collect, extract
 from .sources import PROVIDERS, normalize
 
 
 class Origin(Record):
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    version: Literal[1, 2]
+    version: Literal[2]
     timestamp: str
     expected: list[str]
     count: int = Field(ge=1, le=12)
 
 
 class Packet(Record):
-    version: Literal[1, 2] = 2
+    version: Literal[2] = 2
     search: search.Search
     origins: list[Origin] | None = Field(default=None, min_length=2, max_length=12)
     collection: Collection | None = None
     checks: list[audit.Check] | None = None
-    questions: list[gaps.Question] | None = None
 
 
 def merge(inputs: list[list[str]], expected: list[str]) -> Packet:
@@ -71,8 +70,6 @@ def bind_origins(packet: Packet, report: dict):
 
 
 def render(packet: Packet):
-    if packet.questions is not None and not packet.checks:
-        raise ValueError("gap analysis requires audited claims")
     works, report = search.index(packet.search)
     if packet.origins:
         bind_origins(packet, report)
@@ -81,14 +78,7 @@ def render(packet: Packet):
     summary = {k: v for k, v in report.items() if k not in ("queries", "timestamp")}
     if packet.collection is not None:
         texts = extract(works, packet.collection)
-        if packet.version == 1:
-            # Original packets predate HTML region labels. Still apply current audit restrictions.
-            legacy = {k: dict(doc, passages={pid: {"locator": row["locator"], "text": row["text"]}
-                                            for pid, row in doc["passages"].items()})
-                      for k, doc in texts.items()}
-            files["documents.json"] = encode(legacy)
-        else:
-            files["documents.json"] = encode(texts)
+        files["documents.json"] = encode(texts)
         files["screen.json"] = encode([c.model_dump() for c in packet.collection.choices])
         summary.update(included=len(texts), full_texts=sum(t["access"] == "body" for t in texts.values()),
                        unavailable={k: t["error"] for k, t in texts.items() if t["error"]})
@@ -97,10 +87,6 @@ def render(packet: Packet):
             summary.update(result["metrics"])
             files.update({"evidence.json": encode(records), "audit.json": encode(result),
                           "report.md": audit.report(result)})
-            if packet.questions is not None:
-                analysis = gaps.analyze(packet.questions, result, packet.collection, texts, report)
-                files.update({"gaps.json": encode(analysis), "gaps.md": gaps.report(analysis)})
-                summary["gaps"] = {k: v["disposition"] for k, v in analysis["questions"].items()}
     elif packet.checks is not None:
         raise ValueError("audit requires screened sources")
     return files, summary
@@ -139,8 +125,7 @@ def register(commands):
     verify.add_argument("--sha256", help="独立保留的清单哈希")
     for action, title in [("prepare", "为当前检索或采集快照生成待填写的筛选表或主张核查表"),
                           ("collect", "筛选并定位原文"), ("find", "离线查找原文片段"),
-                          ("audit", "核对逐条主张、原文定位与反证，导出摘记"),
-                          ("gaps", "对照局限、已覆盖主张与反例，保留检索缺口")]:
+                          ("audit", "核对逐条主张、原文定位与反证，导出摘记")]:
         step = actions.add_parser(action, help=title)
         step.add_argument("directory", type=Path)
         step.add_argument("--sha256", help="核对上一步清单哈希")
@@ -154,9 +139,6 @@ def register(commands):
             step.add_argument("--online", action="store_true", help="按 arXiv 或 PMC 标识请求公开正文")
         elif action == "audit":
             step.add_argument("checks", type=Path, help="核查表或逐项核查记录 JSON 数组")
-            step.add_argument("out", type=Path, help="新目录")
-        elif action == "gaps":
-            step.add_argument("questions", type=Path, help="局限和最近工作对照 JSON 数组")
             step.add_argument("out", type=Path, help="新目录")
         else:
             step.add_argument("term")
@@ -198,14 +180,6 @@ def command(args):
         packet = Packet(search=result)
     elif args.action == "merge":
         packet = merge(args.input, args.expect)
-    elif args.action == "gaps":
-        packet, _, _ = read(args.directory, args.sha256)
-        if not packet.checks or packet.questions is not None:
-            raise ValueError("start from a completed audit")
-        data = read_json(args.questions)
-        if not isinstance(data, list):
-            raise ValueError("gap analyses must be an array")
-        packet.questions = [gaps.Question.model_validate(row) for row in data]
     elif args.action == "audit":
         packet, _, sha = read(args.directory, args.sha256)
         if packet.collection is None or packet.checks is not None:
@@ -219,7 +193,6 @@ def command(args):
         works, _ = search.index(packet.search)
         choices = forms.read_rows(args.screen, sha, "choices")
         packet.collection = collect(works, choices, args.documents, args.online)
-    packet.version = 2
     files, summary = render(packet)
     sha = publish(args.out, files)
     print(json.dumps(dict(summary, sha256=sha), ensure_ascii=False))

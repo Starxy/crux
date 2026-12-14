@@ -1,16 +1,93 @@
 {
-  "type":"object",
-  "properties":{
-    "target_id":{"type":"string"},
-    "verdict":{"type":"string","enum":["eligible","revise","reject","blocked"]},
-    "strengths":{"type":"array","items":{"type":"string"}},
-    "weaknesses":{"type":"array","items":{"type":"string"}},
-    "supporting_evidence":{"type":"array","items":{"type":"string"}},
-    "contradicting_evidence":{"type":"array","items":{"type":"string"}},
-    "nearest_work":{"type":"array","items":{"type":"string"}},
-    "uncertainty":{"type":"array","items":{"type":"string"}},
-    "next_actions":{"type":"array","items":{"type":"string"}}
+  "additionalProperties": false,
+  "properties": {
+    "contradicting_evidence": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Contradicting Evidence",
+      "type": "array"
+    },
+    "nearest_work": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Nearest Work",
+      "type": "array"
+    },
+    "next_actions": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Next Actions",
+      "type": "array"
+    },
+    "strengths": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Strengths",
+      "type": "array"
+    },
+    "supporting_evidence": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Supporting Evidence",
+      "type": "array"
+    },
+    "target_id": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+      "title": "Target Id",
+      "type": "string"
+    },
+    "uncertainty": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Uncertainty",
+      "type": "array"
+    },
+    "verdict": {
+      "enum": [
+        "eligible",
+        "revise",
+        "reject",
+        "blocked"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "weaknesses": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "title": "Weaknesses",
+      "type": "array"
+    }
   },
-  "required":["target_id","verdict","strengths","weaknesses","supporting_evidence","contradicting_evidence","nearest_work","uncertainty","next_actions"],
-  "additionalProperties":false
+  "required": [
+    "supporting_evidence",
+    "contradicting_evidence",
+    "target_id",
+    "verdict",
+    "strengths",
+    "weaknesses",
+    "nearest_work",
+    "uncertainty",
+    "next_actions"
+  ],
+  "title": "Review",
+  "type": "object"
 }

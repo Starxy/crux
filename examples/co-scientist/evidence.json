@@ -1,0 +1,29 @@
+[
+  {
+    "id": "E01",
+    "source_id": "https://doi.org/10.1038/s41586-026-10644-y",
+    "locator": "Ranking agent, PDF p.13",
+    "claim": "作者用两两比较和 Elo 为研究假设排序。高排名候选采用多轮辩论，低排名候选采用单轮比较。",
+    "polarity": "support",
+    "accessed_at": "2026-12-14",
+    "verification_status": "fulltext_checked"
+  },
+  {
+    "id": "E02",
+    "source_id": "https://doi.org/10.1038/s41586-026-10644-y",
+    "locator": "Ablation analysis, PDF p.14",
+    "claim": "作者报告，比较优质假设时，科学辩论提示较简单比较提示提高了排序准确性，并减小了位置偏差。该报告未直接回答本题的全部预算配平条件。",
+    "polarity": "support",
+    "accessed_at": "2026-12-14",
+    "verification_status": "fulltext_checked"
+  },
+  {
+    "id": "E03",
+    "source_id": "https://doi.org/10.1038/s41586-026-10644-y",
+    "locator": "System analysis and evaluation, Fig. 2, PDF pp.4–5",
+    "claim": "文中分别报告了系统内部 Elo 趋势和独立专家评价，评价覆盖的目标集合与规模不同。",
+    "polarity": "context",
+    "accessed_at": "2026-12-14",
+    "verification_status": "fulltext_checked"
+  }
+]

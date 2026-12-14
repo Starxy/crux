@@ -22,14 +22,13 @@ from crux.files import parse_json, read_json
 from crux.models import Task
 from crux.storage import Run, verify
 from crux.workflow.runner import resume, retry, start
-from tests.test_assessment import spec
-from tests.test_contracts import EXAMPLE
+from tests.support import EXAMPLE, small as spec
 from tests.test_recovery import Tracked
 
 
 class FailLast(FakeAdapter):
     async def invoke(self, request, *, workdir):
-        if request.role == "experiment":
+        if request.kind == "overview":
             return Response(exit_code=2)
         return await super().invoke(request, workdir=workdir)
 
@@ -51,11 +50,11 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
     async def test_two_projects_pause_resume_and_stop_before_unfunded_work(self):
         setup = self.setup_budget(3)
         first, _ = await start(self.root, setup, FakeAdapter(), pause_after=1)
-        other = spec(agent_mode="single")
+        other = spec()
         other.inputs.question.project_id = "another"
         other.budget = setup.budget
-        second, finished = await start(self.root, other, FakeAdapter())
-        self.assertEqual(finished["status"], "succeeded")
+        second, finished = await start(self.root, other, FakeAdapter(), pause_after=1)
+        self.assertEqual(finished["status"], "paused")
         _, result = await resume(first, FakeAdapter())
         self.assertEqual(result["status"], "incomplete")
         self.assertIn("共享预算", result["reason"])
@@ -63,7 +62,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.status()["by_run"], {first.name: 2, second.name: 1})
         self.assertEqual(self.status()["remaining"], 0)
         self.assertEqual(diagnose(first, second)["calls"], 3)
-        self.assertFalse((first / "tasks/assess-experiment").exists())
+        self.assertFalse((first / "tasks/r0-initial").exists())
         self.assertEqual(read_json(first / "run.json")["budget"], setup.budget.model_dump())
         self.assertIn("共享预算 group", (first / "report.md").read_text("utf-8"))
 
@@ -72,15 +71,15 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             async def invoke(self, request, *, workdir):
                 return Response(b"{}")
 
-        setup = self.setup_budget(1, agent_mode="single")
+        setup = self.setup_budget(1)
         path, result = await start(self.root, setup, Invalid())
         self.assertEqual(result["status"], "incomplete")
         self.assertEqual(self.status()["reserved"], 1)
         self.assertEqual(diagnose(path)["failed_attempts"], 1)
-        self.assertFalse((path / "tasks/assess-solo/2").exists())
+        self.assertFalse((path / "tasks/plan/2").exists())
 
     async def test_retry_branches_do_not_reset_or_double_charge(self):
-        setup = self.setup_budget(4)
+        setup = self.setup_budget(7)
         first, _ = await start(self.root, setup, FailLast())
         create_budget(self.root, "other", "fake", 50)
         with self.assertRaisesRegex(ValueError, "cannot replace"):
@@ -89,9 +88,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         third, stopped = await retry(first, FakeAdapter(), budget="group")
         self.assertEqual(done["status"], "succeeded")
         self.assertEqual(stopped["status"], "incomplete")
-        self.assertEqual(stopped["parent"]["inherited_calls"], 2)
-        self.assertEqual(self.status()["by_run"], {first.name: 3, second.name: 1})
-        self.assertEqual(diagnose(second, third)["calls"], 4)
+        self.assertEqual(stopped["parent"]["inherited_calls"], 5)
+        self.assertEqual(self.status()["by_run"], {first.name: 6, second.name: 1})
+        self.assertEqual(diagnose(second, third)["calls"], 7)
         self.assertEqual(budget_status(self.root, "other")["reserved"], 0)
 
     async def test_explicit_budget_can_cover_new_costs_of_unbound_retry(self):
@@ -105,7 +104,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(verify(failed), prior)
 
     async def test_cancelled_attempt_is_not_refunded(self):
-        setup = self.setup_budget(1, agent_mode="single")
+        setup = self.setup_budget(2)
         tracked = Tracked()
         running = asyncio.create_task(start(self.root, setup, tracked))
         await asyncio.wait_for(tracked.started.wait(), 5)
@@ -114,8 +113,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "cancelled")
         _, resumed = await resume(path, FakeAdapter())
         self.assertEqual(resumed["status"], "incomplete")
-        self.assertEqual(self.status()["reserved"], 1)
-        self.assertEqual(diagnose(path)["calls"], 1)
+        self.assertEqual(self.status()["reserved"], 2)
+        self.assertEqual(diagnose(path)["calls"], 2)
+        self.assertEqual(diagnose(path)["attempts"][1]["state"], "cancelled")
 
     async def test_missing_and_replaced_budget_do_not_allow_resume(self):
         setup = self.setup_budget(3)
@@ -161,7 +161,7 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(parse_json(output.getvalue())["remaining"], 2)
             self.assertEqual(main(action), 2)
             self.assertEqual(main(["budget", "show", "demo", *common]), 0)
-            self.assertEqual(main(["assess", str(EXAMPLE / "research-goal.md"),
+            self.assertEqual(main(["ideate", str(EXAMPLE / "research-goal.md"),
                                    "--budget", "demo", *common]), 2)
             self.assertEqual(main(["budget", "show", "../demo", *common]), 2)
         self.assertFalse((self.root / "projects").exists())
@@ -172,8 +172,9 @@ class BudgetTests(unittest.IsolatedAsyncioTestCase):
         jobs = []
         for n in range(4):
             command = [
-                sys.executable, "-X", "utf8", "-m", "crux", "assess", str(EXAMPLE / "research-goal.md"),
-                "--mode", "single", "--project", f"p{n}", "--budget", "group", "--workspace", str(self.root),
+                sys.executable, "-X", "utf8", "-m", "crux", "ideate", str(EXAMPLE / "research-goal.md"),
+                "--pause-after", "1",
+                "--project", f"p{n}", "--budget", "group", "--workspace", str(self.root),
             ]
             jobs.append(subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.root,

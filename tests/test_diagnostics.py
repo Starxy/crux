@@ -1,4 +1,4 @@
-"""Offline reconstruction, including partial Codex streams and old snapshots."""
+"""Offline reconstruction, including partial Codex streams."""
 
 import io
 import shutil
@@ -13,12 +13,12 @@ from crux.adapters.base import Response
 from crux.adapters.codex import invoke_process
 from crux.adapters.fake import FakeAdapter
 from crux.cli import main
-from crux.comparison import accounting, compare
+from crux.comparison import compare, matched_baseline
 from crux.diagnostics import diagnose
 from crux.files import parse_json
 from crux.storage import Run, verify
 from crux.workflow.runner import resume, retry, start
-from tests.test_assessment import Fault, spec
+from tests.support import Fault, small as spec
 
 
 class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
@@ -32,7 +32,7 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
             async def invoke(self, request, *, workdir):
                 response = await super().invoke(request, workdir=workdir)
                 response.usage = {"input_tokens": 7}
-                if request.role == "experiment" and self.fail:
+                if request.kind == "overview" and self.fail:
                     response.exit_code = 1
                 return response
 
@@ -46,20 +46,20 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(main(["diagnose", str(right), str(left), str(left)]), 0)
         report = parse_json(output.getvalue())
         self.assertEqual(len(report["runs"]), 3)
-        self.assertEqual(report["calls_by_backend"], {"fake": 5})
-        self.assertEqual(report["usage"], {"input_tokens": 35})
-        self.assertEqual(report["succeeded_attempts"], 4)
+        self.assertEqual(report["calls_by_backend"], {"fake": 8})
+        self.assertEqual(report["usage"], {"input_tokens": 56})
+        self.assertEqual(report["succeeded_attempts"], 7)
         self.assertEqual(report["selected_only"]["calls"], 2)
         self.assertEqual(report["selected_only"]["usage"], {"input_tokens": 14})
         self.assertFalse(report["runs"][0]["selected"])
-        self.assertEqual(len(report["attempts"]), 5)
-        self.assertEqual(diagnose(parent, left, right)["selected_only"]["calls"], 5)
+        self.assertEqual(len(report["attempts"]), 8)
+        self.assertEqual(diagnose(parent, left, right)["selected_only"]["calls"], 8)
         self.assertEqual(diagnose(left, right)["attempts"], report["attempts"])
 
     async def test_snapshot_aliases_conflicting_ids_and_wrong_parent(self):
         parent, _ = await start(self.root, spec(), Fault("exit"))
         child, _ = await retry(parent, FakeAdapter())
-        other, _ = await start(self.root, spec(agent_mode="single"), FakeAdapter())
+        other, _ = await start(self.root, spec(), FakeAdapter(), pause_after=1)
         renamed = self.root / "different"
         shutil.copytree(other, renamed)
         with self.assertRaisesRegex(ValueError, "different IDs"):
@@ -75,18 +75,18 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_backend_totals_distinguish_local_fixtures(self):
         local, _ = await start(self.root, spec(), FakeAdapter())
-        stub, solo = FakeAdapter(), spec(agent_mode="single")
+        stub, solo = FakeAdapter(), spec()
         stub.name = solo.backend = "codex"  # offline stub, no CLI invocation
-        online, _ = await start(self.root, solo, stub)
+        online, _ = await start(self.root, solo, stub, pause_after=1)
         report = diagnose(local, online)
-        self.assertEqual(report["calls_by_backend"], {"fake": 3, "codex": 1})
-        self.assertEqual(report["missing_usage"], 4)
+        self.assertEqual(report["calls_by_backend"], {"fake": 6, "codex": 1})
+        self.assertEqual(report["missing_usage"], 7)
         self.assertNotIn("status", report)
 
     async def test_history_keeps_failures_and_does_not_count_reuse(self):
         class FailLast(FakeAdapter):
             async def invoke(self, request, *, workdir):
-                if request.role == "experiment":
+                if request.kind == "overview":
                     return Response(exit_code=2)
                 response = await super().invoke(request, workdir=workdir)
                 response.usage = {"input_tokens": 10}
@@ -98,19 +98,16 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
         failed, _ = await retry(original, FailLast())
         final, summary = await retry(failed, FakeAdapter())
         report = diagnose(final)
-        self.assertEqual([r["calls"] for r in report["runs"]], [3, 1, 1])
-        self.assertEqual([r["inherited_slots"] for r in report["runs"]], [0, 2, 2])
-        self.assertEqual(report["runs"][0]["reused_tasks"], ["assess-domain"])
-        self.assertEqual(report["calls"], 5)
+        self.assertEqual([r["calls"] for r in report["runs"]], [6, 1, 1])
+        self.assertEqual([r["inherited_slots"] for r in report["runs"]], [0, 5, 5])
+        self.assertEqual(report["runs"][0]["reused_tasks"], ["plan"])
+        self.assertEqual(report["calls"], 8)
         self.assertEqual(report["failed_attempts"], 2)
-        self.assertEqual(report["attempts"][2]["failure_stage"], "process_exit")
-        self.assertEqual(report["usage"], {"input_tokens": 20})
+        self.assertEqual(report["attempts"][5]["failure_stage"], "process_exit")
+        self.assertEqual(report["usage"], {"input_tokens": 50})
         self.assertEqual(report["missing_usage"], 3)
-        attempts, calls, elapsed = accounting(final, summary)
-        self.assertEqual(attempts[0]["id"], "assess-experiment")
-        self.assertEqual((calls, elapsed), (report["calls"], report["wall_seconds"]))
-        solo, _ = await start(self.root, spec(agent_mode="single"), FakeAdapter())
-        metrics = compare(solo, final)["multi"]
+        solo, _ = await start(*matched_baseline(final, "fake"), FakeAdapter())
+        metrics = compare(solo, final)["ideate"]
         for key in ("usage", "usage_reports", "calls", "wall_seconds", "failed_attempts"):
             self.assertEqual(report[key], metrics[key])
         (original / "events.jsonl").write_text("", encoding="utf-8")
@@ -120,7 +117,7 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
     async def test_validation_retry_and_last_visible_event(self):
         path, _ = await start(self.root, spec(), Fault("wrong"))
         attempts = diagnose(path)["attempts"]
-        domain = [a for a in attempts if a["task"] == "assess-domain"]
+        domain = [a for a in attempts if a["task"] == "r0-full"]
         self.assertEqual([a["attempt"] for a in domain], [1, 2])
         self.assertEqual(domain[0]["failure_stage"], "output_validation")
         self.assertEqual(domain[1]["state"], "succeeded")
@@ -140,7 +137,7 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
                 )
                 return await invoke_process([sys.executable, "-c", program], workdir, b"", workdir)
 
-        setup = spec(agent_mode="single", limits={"per_task_timeout_seconds": 1, "max_retries": 0})
+        setup = spec(limits={"per_task_timeout_seconds": 1, "max_retries": 0})
         setup.backend = "codex"
         path, _ = await start(self.root, setup, LocalProcess())
         before = (path / "events.jsonl").read_bytes()
@@ -161,7 +158,7 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(before, (path / "events.jsonl").read_bytes())
         self.assertEqual(verify(path)["status"], "failed")
 
-    def test_legacy_and_missing_results_remain_unknown(self):
+    def test_incomplete_and_missing_results_remain_unknown(self):
         run = Run.create(self.root, spec())
         self.addCleanup(run.ledger.close)
         run.event("started", task="old", attempt=1)
@@ -185,7 +182,7 @@ class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reject_tampered_logs_from_cli(self):
         path, _ = await start(self.root, spec(), FakeAdapter())
-        (path / "tasks/assess-domain/1/stdout.jsonl").write_bytes(b"tampered")
+        (path / "tasks/r0-full/1/stdout.jsonl").write_bytes(b"tampered")
         with redirect_stderr(io.StringIO()) as errors:
             self.assertEqual(main(["diagnose", str(path)]), 2)
         self.assertIn("changed artifact", errors.getvalue())

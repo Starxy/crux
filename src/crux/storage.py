@@ -8,23 +8,19 @@ from pathlib import Path
 from typing import Literal, Self
 from uuid import uuid4
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from .budget import Budget, load_budget
 from .config import Config
 from .files import digest, encode, parse_json
 from .ledger import Ledger
+from .literature.retrieval import Library
 from .methods import read_skill, versions
-from .models import Inputs, Record
+from .models import Identifier, Inputs, Proposal, Record, ScientistInput, Steering
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat()
-
-
-def compatible(skills: dict[str, str]) -> bool:
-    # New, unused methods may be added without invalidating old snapshots.
-    return bool(skills) and skills.items() <= versions().items()
 
 
 def atomic_write(path: Path, data: bytes) -> None:
@@ -40,24 +36,47 @@ def atomic_write(path: Path, data: bytes) -> None:
         temp.unlink(missing_ok=True)
 
 
+class Control(Record):
+    run_id: Identifier
+    manifest_sha256: str = Field(pattern="^[a-f0-9]{64}$")
+    reference_calls: int = Field(ge=1)
+
+
 class RunSpec(Record):
-    workflow: Literal["assess", "ideate", "baseline"]
+    workflow: Literal["ideate", "baseline"]
     backend: Literal["fake", "codex"]
     inputs: Inputs
     config: Config
     created_at: str
     budget: Budget | None = None
-    skills: dict[str, str] | None = None
+    skills: dict[str, str] = Field(default_factory=versions)
     literature: dict | None = None
+    library: Library | None = None
+    scientist: ScientistInput | None = None
+    steering: Steering | None = None
+    control: Control | None = None
 
     @model_validator(mode="after")
-    def baseline_is_single(self) -> Self:
+    def validate_inputs(self) -> Self:
+        if (self.workflow == "baseline") != (self.control is not None):
+            raise ValueError("a baseline must be paired with a completed search")
         if self.budget and self.budget.backend != self.backend:
             raise ValueError("budget backend does not match the run")
-        # This also gives pre-mode baseline snapshots their original semantics.
-        if self.workflow == "baseline" and self.config.agent_mode != "single":
-            self.config = self.config.with_mode("single")
+        for proposal in self.seeds:
+            proposal.check_evidence(self.inputs.evidence_ids)
         return self
+
+    @property
+    def invocation_limit(self) -> int:
+        cap = self.config.limits.max_agent_invocations
+        return min(cap, self.control.reference_calls) if self.control else cap
+
+    @property
+    def seeds(self) -> list[Proposal]:
+        seeds = list(self.scientist.hypotheses) if self.scientist else []
+        if self.steering:
+            seeds.extend(r.proposal for r in self.steering.reviews)
+        return seeds
 
 
 def artifact_path(path: Path, name: str) -> Path:
@@ -93,6 +112,21 @@ def verify(path: Path) -> dict:
         ledger.close()
 
 
+def search_source(path: Path, backend: str, *, allow_paused: bool = False) -> tuple[Path, RunSpec, dict]:
+    """Validate the exact search snapshot before creating a fresh, independent run."""
+    path = path.resolve()
+    result = verify(path)
+    spec = RunSpec.model_validate(parse_json((path / "run.json").read_text("utf-8")))
+    statuses = {"succeeded", "paused"} if allow_paused else {"succeeded"}
+    if (spec.workflow != "ideate" or result["workflow"] != "ideate" or result["status"] not in statuses
+            or spec.backend != backend or result["backend"] != backend):
+        raise ValueError("expected an eligible Co-Scientist run with the same explicit backend")
+    if (path.parent.name != "runs" or path.parents[1].name != spec.inputs.question.project_id
+            or path.parents[2].name != "projects"):
+        raise ValueError("unexpected source run location")
+    return path.parents[3], spec, result
+
+
 class Run:
     def __init__(self, path: Path, spec: RunSpec, ledger: Ledger):
         self.path = path
@@ -105,7 +139,7 @@ class Run:
 
     @classmethod
     def create(cls, workspace: Path, spec: RunSpec) -> "Run":
-        if spec.skills is not None and not compatible(spec.skills):
+        if spec.skills != versions():
             raise ValueError("skill versions differ from the package")
         root = workspace.resolve()
         project = spec.inputs.question.project_id
@@ -119,16 +153,21 @@ class Run:
         try:
             if spec.budget:
                 run.ledger.bind(root, spec.budget)
-            run.record("run.json", spec.model_dump(exclude_none=True))
+            # A paused source has no overview yet. Preserve explicit nulls so
+            # snapshots round-trip even when a required field is nullable.
+            run.record("run.json", spec.model_dump())
             if spec.literature is not None:
                 run.record("literature.json", spec.literature)
-            for name in spec.skills or {}:
+            if spec.scientist:
+                run.record("scientist.json", spec.scientist.model_dump())
+            if spec.steering:
+                run.record("steering.json", spec.steering.model_dump())
+            for name in spec.skills:
                 run.save(f"skills/{name}/SKILL.md", read_skill(name)[1].encode())
             run.save("research-goal.md", (spec.inputs.question.statement + "\n").encode())
             for item in spec.inputs.evidence:
                 run.record(f"evidence/{item.id}.json", item.model_dump())
-            run.event("created", workflow=spec.workflow, backend=spec.backend,
-                      agent_mode=spec.config.agent_mode)
+            run.event("created", workflow=spec.workflow, backend=spec.backend)
             return run
         except BaseException:
             run.ledger.close()
@@ -192,7 +231,7 @@ class Run:
             spec = RunSpec.model_validate(parse_json(artifact_path(path, "run.json").read_text("utf-8")))
             if backend != spec.backend:
                 raise ValueError(f"resume requires explicit matching backend: {spec.backend}")
-            if spec.skills is not None and not compatible(spec.skills):
+            if spec.skills != versions():
                 raise ValueError("skill versions differ from the original run")
             run = cls(path, spec, ledger)
             if "run.json" not in run.hashes:

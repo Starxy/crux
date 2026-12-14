@@ -11,7 +11,7 @@ from crux.ledger import Ledger
 from crux.models import Task
 from crux.storage import Run, verify
 from crux.workflow.runner import resume, retry, start
-from tests.test_assessment import spec
+from tests.support import small, spec
 
 
 class Tracked(FakeAdapter):
@@ -21,6 +21,8 @@ class Tracked(FakeAdapter):
         self.release = asyncio.Event()
 
     async def invoke(self, request, *, workdir):
+        if request.kind == "plan":
+            return await super().invoke(request, workdir=workdir)
         self.active += 1
         self.peak = max(self.peak, self.active)
         self.started.set()
@@ -45,30 +47,30 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(partial["calls"], 7)
         _, final = await resume(path, FakeAdapter())
         self.assertEqual(final["status"], "succeeded")
-        self.assertEqual(final["calls"], 11)
+        self.assertEqual(final["calls"], 20)
         self.assertEqual(verify(path), final)
         self.assertEqual((await resume(path, FakeAdapter()))[1], final)
         events = [parse_json(line) for line in (path / "events.jsonl").read_text("utf-8").splitlines()]
         invoked = [e["task"] for e in events if e["event"] == "started"]
         self.assertEqual(len(set(invoked)), len(invoked))
-        self.assertEqual(len(invoked), 11)
+        self.assertEqual(len(invoked), 20)
 
     async def test_explicit_retry_preserves_failed_run_and_inherits_successes(self):
         class FailLast(FakeAdapter):
             async def invoke(self, request, *, workdir):
-                if request.role == "experiment":
+                if request.kind == "overview":
                     return Response(exit_code=1)
                 return await super().invoke(request, workdir=workdir)
 
-        failed, original = await start(self.root, spec(), FailLast())
+        failed, original = await start(self.root, small(), FailLast())
         self.assertEqual(original["status"], "failed")
         child, result = await retry(failed, FakeAdapter())
         self.assertNotEqual(child, failed)
         self.assertEqual(verify(failed), original)
         self.assertEqual(verify(child), result)
         self.assertEqual(result["status"], "succeeded")
-        self.assertEqual(result["calls"], 3)
-        self.assertEqual(result["parent"]["inherited_calls"], 2)
+        self.assertEqual(result["calls"], 6)
+        self.assertEqual(result["parent"]["inherited_calls"], 5)
         with self.assertRaisesRegex(ValueError, "failed run"):
             await retry(child, FakeAdapter())
 
@@ -104,7 +106,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(adapter.active, 0)
         _, final = await resume(path, FakeAdapter())
         self.assertEqual(final["status"], "succeeded")
-        self.assertEqual(final["calls"], result["calls"] + 3)
+        self.assertEqual(final["calls"], 20)
+        self.assertEqual(result["calls"], 3)
 
     async def test_online_cancellation_does_not_resend(self):
         setup, adapter = spec(), Tracked()
@@ -122,7 +125,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_hash_mismatch_blocks_even_when_manifest_was_edited(self):
         path, _ = await start(self.root, spec(), FakeAdapter(), pause_after=1)
-        (path / "tasks/assess-domain/1/response.json").write_bytes(b"{}")
+        (path / "tasks/plan/1/response.json").write_bytes(b"{}")
         with self.assertRaisesRegex(ValueError, "changed artifact"):
             await resume(path, FakeAdapter())
         (path / "manifest.json").write_bytes(b"{}")
@@ -130,7 +133,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             verify(path)
 
     async def test_finished_attempt_recovered_after_simulated_interruption(self):
-        path, _ = await start(self.root, spec(), FakeAdapter(), pause_after=1)
+        path, _ = await start(self.root, small(), FakeAdapter(), pause_after=1)
         ledger = Ledger(path)
         with ledger.transaction():
             ledger.db.execute("UPDATE tasks SET state='running',ended_at=NULL")
@@ -138,8 +141,8 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         ledger.close()
         _, result = await resume(path, FakeAdapter())
         self.assertEqual(result["status"], "succeeded")
-        self.assertEqual(result["calls"], 3)
-        self.assertFalse((path / "tasks/assess-domain/2").exists())
+        self.assertEqual(result["calls"], 6)
+        self.assertFalse((path / "tasks/plan/2").exists())
 
     def test_ledger_rejects_duplicate_claim_and_unmet_dependency(self):
         run = Run.create(self.root, spec())

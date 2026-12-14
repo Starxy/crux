@@ -5,7 +5,7 @@ from crux.files import encode, parse_json, read_json
 from crux.literature import documents
 from crux.methods import read_skill
 from tests import test_evidence as evidence
-from tests.test_skills import invoke
+from tests.support import invoke
 
 
 class FormTests(TestCase):

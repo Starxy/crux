@@ -10,8 +10,8 @@ from crux.literature import documents
 from crux.literature.cli import read
 from crux.literature.inputs import research_inputs
 from crux.storage import verify
-from tests.test_contracts import EXAMPLE
-from tests.test_skills import invoke
+from tests.support import EXAMPLE
+from tests.support import invoke
 
 # Deliberately synthetic metadata and outcomes, only for offline protocol tests.
 CATALOG = [
@@ -80,12 +80,11 @@ class EvidenceTests(TestCase):
             self.assertEqual(provenance["trace"]["E01"]["queries"][0]["term"], "fixture")
             args = (self.goal, "--evidence", self.audit, "--evidence-sha256", result["sha256"])
             invoke("check", *args)
-            invoke("skills", "review", *args)
-            invoke("assess", *args, "--skills", "--workspace", self.root)
+            invoke("ideate", *args, "--workspace", self.root)
             run = next(self.root.glob("projects/pilot/runs/*"))
             self.assertEqual(read_json(run / "literature.json"), provenance)
             self.assertEqual(verify(run)["decisions"][0]["outcome"], "eligible")
-            self.assertNotIn("fixture annotation", (run / "tasks/assess-domain/1/request.json").read_text("utf8"))
+            self.assertNotIn("fixture annotation", (run / "tasks/r0-full/1/request.json").read_text("utf8"))
         invoke("check", self.goal, "--evidence", self.collection, expected=2)
         invoke("check", self.goal, "--evidence", self.audit, "--evidence-sha256", "0"*64, expected=2)
 
@@ -98,7 +97,7 @@ class EvidenceTests(TestCase):
         self.assertEqual(report["metrics"]["conflicts"], 1)
         self.assertEqual(report["metrics"]["support_rate"], 0)
         self.assertEqual(report["propositions"]["C01"]["study_groups"], ["same-study"])
-        invoke("assess", self.goal, "--evidence", self.audit, "--workspace", self.root)
+        invoke("ideate", self.goal, "--evidence", self.audit, "--workspace", self.root)
         self.assertEqual(verify(next(self.root.glob("projects/pilot/runs/*")))["decisions"][0]["outcome"],
                          "blocked")
 
@@ -229,26 +228,13 @@ class EvidenceTests(TestCase):
         self.assertEqual(result["E03"]["access"], "abstract")
         self.assertNotEqual(result["E03"]["verification_status"], "fulltext_checked")
 
-    def test_abstract_only_html_falls_back_and_v1_packets_replay(self):
-        from crux.bundles import publish
-        from crux.literature.cli import render
-
+    def test_abstract_only_html_falls_back(self):
         page = """<title>Fixture A</title><article><h2>Abstract</h2><p>Only an abstract</p></article>"""
         with patch.object(documents, "fetch", side_effect=[page, XML]):
             result = parse_json(self.collect("--online", expected=1))
         self.assertEqual(result["unavailable"], {"S001": "no_readable_body"})
         packet = read(self.collection)[0]
         self.assertEqual(packet.version, 2)
-        packet.version = 1
-        packet.collection.documents["S001"].raw = page.replace("</article>", "<h2>Body</h2><p>Text.</p></article>")
-        legacy = self.root / "legacy"
-        publish(legacy, render(packet)[0])
-        self.assertEqual(read(legacy)[0].version, 1)
-        self.assertNotIn("access", read_json(legacy / "documents.json")["S001"]["passages"]["P0001"])
-        self.collection = legacy
-        self.check_rows([check(anchors=[dict(passage="P0001", excerpt="Only an abstract")])], expected=2)
-        self.check_rows([check(anchors=[dict(passage="P0002", excerpt="Text.")])])
-        self.assertEqual(read(self.audit)[0].version, 2)
 
     def test_recompute_even_if_manifest_rewritten(self):
         self.remote()

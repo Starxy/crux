@@ -1,42 +1,54 @@
 import unittest
-from pathlib import Path
 
 from crux.config import Config
 from crux.files import load_inputs, parse_json, read_json
-from crux.models import Hypothesis, Inputs, Pairwise, Proposal, ResearchQuestion, Review, Task
-
-ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / "examples" / "review-transfer"
+from crux.models import Hypothesis, Inputs, Pairwise, Proposal, ResearchQuestion, Review, ScientistInput
+from crux.workflow.dialogue import Exchange
+from crux.workflow.feedback import Findings
+from crux.workflow.generation import Draft, Proposals, Revisions
+from crux.workflow.plan import Overview, ResearchPlan
+from crux.workflow.proximity import Links
+from crux.workflow.reflection import LiteratureReviews, ReviewBatch, VerificationReviews
+from crux.workflow.tournament import Comparison
+from tests.support import EXAMPLE, ROOT
 
 
 class ContractTests(unittest.TestCase):
+    def test_structured_outputs_are_closed_and_all_fields_are_required(self):
+        def check(node):
+            if isinstance(node, dict):
+                if node.get("type") == "object":
+                    self.assertIs(node["additionalProperties"], False)
+                    self.assertEqual(set(node["required"]), set(node["properties"]))
+                for value in node.values():
+                    check(value)
+            elif isinstance(node, list):
+                for value in node:
+                    check(value)
+
+        for model in (ResearchPlan, Proposals, Draft, ReviewBatch, LiteratureReviews, VerificationReviews,
+                      Links, Exchange, Comparison, Findings, Revisions, Overview):
+            with self.subTest(model=model.__name__):
+                check(model.model_json_schema())
+
     def test_repository_contracts(self):
-        templates = ROOT / "templates"
-        Hypothesis.model_validate(read_json(templates / "hypothesis.example.json"))
-        Task.model_validate(read_json(templates / "task.example.json"))
-        config = Config.model_validate(read_json(templates / "workflow-config.json"))
+        config = Config.model_validate(read_json(ROOT / "templates/workflow-config.json"))
         self.assertEqual(config.generation.workers, 3)
         for model in (Hypothesis, Review, Pairwise):
             schema = read_json(ROOT / "schemas" / f"{model.__name__.lower()}.schema.json")
-            self.assertEqual(set(model.model_fields), set(schema["properties"]))
-            self.assertEqual(set(model.model_json_schema()["required"]), set(schema["required"]))
+            self.assertEqual(model.model_json_schema(), schema)
 
     def test_known_evidence_only(self):
-        inputs = load_inputs(EXAMPLE / "research-goal.md", "paper", EXAMPLE / "evidence.json", None)
+        inputs = load_inputs(EXAMPLE / "research-goal.md", "demo", EXAMPLE / "evidence.json", None)
         self.assertEqual(inputs.evidence_ids, {"E01", "E02", "E03"})
         with self.assertRaisesRegex(ValueError, "duplicate"):
             Inputs(question=inputs.question, evidence=inputs.evidence * 2)
-        hypothesis = Hypothesis.model_validate(read_json(ROOT / "templates/hypothesis.example.json"))
-        hypothesis.supporting_evidence.append("E99")
+        proposal = ScientistInput.model_validate(read_json(EXAMPLE/"scientist.json")).hypotheses[0]
+        proposal.supporting_evidence.append("E99")
         with self.assertRaisesRegex(ValueError, "unknown evidence"):
-            hypothesis.check_evidence(inputs.evidence_ids)
-        data = hypothesis.model_dump(include=set(Proposal.model_fields))
+            proposal.check_evidence(inputs.evidence_ids)
         with self.assertRaises(ValueError):
-            Proposal.model_validate(data)
-        data["competing_explanations"] = ["不同的解释"]
-        Proposal.model_validate(data)
-        with self.assertRaises(ValueError):
-            Proposal.model_validate(dict(data, status="supported"))
+            Proposal.model_validate(dict(proposal.model_dump(), status="supported"))
 
     def test_strict_input(self):
         for bad in ('{"a":1,"a":2}', "NaN", "[Infinity]", "true trailing"):
@@ -52,11 +64,12 @@ class ContractTests(unittest.TestCase):
         for spec in (
             {"execution": {"default_backend": "codex"}},
             {"execution": {"allow_gpu": True}},
-            {"execution": {"allow_remote_execution": True}},
+            {"agent_mode": "single"}, {"preset": "compact"},
             {"limits": {"max_retries": -1}},
             {"limits": {"max_agent_invocations": True}},
             {"limits": {"max_concurrent_agents": 0}},
             {"generation": {"workers": "3"}},
+            {"generation": {"strategies": []}},
             {"evolution": {"max_rounds": 100}},
             {"ranking": {"extra": 24}},
         ):

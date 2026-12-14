@@ -1,8 +1,0 @@
-{
-  "evolution": {
-    "max_rounds": 2,
-    "survivors": 2,
-    "feedback": true,
-    "strategies": ["simplify", "combine", "alternative", "revision"]
-  }
-}
