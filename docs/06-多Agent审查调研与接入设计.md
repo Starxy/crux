@@ -114,7 +114,8 @@ agy --input-format stream-json --output-format stream-json --json-schema review.
 
 1. 按 UTF-8 在 stdin 写一行 `{"event":"user","message":{"content":"…"}}`，其中 `content` 是序列化后的任务说明和材料。只投一次任务，结束输入，持续读取 stdout 和 stderr 至终态。客户端另设墙钟超时。
 2. 检查 `init`、`step_update` 与唯一的终态 `result`。要求进程成功退出、会话一致、`result.status` 为 `SUCCESS`、无错误且 `result.structured_output` 有效。同时审查工具拒绝、越界动作与额外委派。按[官方说明](https://antigravity.google/docs/cli/headless/#permissions-in-headless-mode)，需要批准的动作可能被拒绝，进程仍返回 0。
-3. [CLI 参数](https://antigravity.google/docs/cli/reference/)中 `--disable-slash-commands` 控制打印模式的命令和 Skill 展开。`--sandbox` 针对终端，受平台可用性影响。这些参数不足以证明所有工具被禁用。执行前须确认有效权限和允许的工具，不能仅靠事后日志防止外发。脚本使用[会话设置](https://antigravity.google/docs/settings/?tab=cli)请求每次工具动作均需审核。本机已从 `init` 核实 `permission_mode=strict`。地区限制导致未返回可用审查意见。
+3. [CLI 参数](https://antigravity.google/docs/cli/reference/)中 `--disable-slash-commands` 控制打印模式的命令和 Skill 展开。`--sandbox` 针对终端，受平台可用性影响。这些参数不足以证明所有工具被禁用。执行前须确认有效权限和允许的工具，不能仅靠事后日志防止外发。脚本使用[会话设置](https://antigravity.google/docs/settings/?tab=cli)请求每次工具动作均需审核。本机已从 `init` 核实 `permission_mode=strict`。
+4. 实测 `agy 1.5.20` 可能在 `agent_response.DONE` 后发出 `finish.DONE`。这条进度消息只记入回执，继续等待 `result`。若此时断流，按终态未知处理。地区拒绝、工具动作、额外委派和重复结果仍不能通过验收。见[原始失败与复测结果](../VERIFICATION.md)。
 
 **Antigravity 主持，Codex 外审。** 在新建的临时 Git 根目录中使用 [Codex 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)，不恢复旧对话。
 
