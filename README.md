@@ -1,54 +1,35 @@
-# Crux · 本地 Co-Scientist
+# Crux · Skill 驱动的 Co-Scientist
 
-Crux 只做一件事，围绕研究者提出的问题，生成、审查、比较和演化可检验的假设，给出带有证据边界的研究综述。研究者可以提交自己的假设，或选取已有候选、附上意见，再开始一次探索。研究者负责最终判断和实验验证。
+Crux 帮研究者从一个问题走到一组可检验的研究方案。它在当前 Codex 或 Antigravity 会话中运行。宿主检索、阅读和安排原生子任务，Crux 提供六类科研方法、证据要求和交付模板。无需安装其他 Skill、启动后台服务或配置模型密钥。
 
-这是依据 [Co-Scientist 的 Nature 论文](https://www.nature.com/articles/s41586-026-10644-y)和补充材料编写的本地实现。默认后端 Fake 只演示控制流程。在线后端使用本机 Codex CLI，必须显式选择。尚未验证其科研效果能否达到论文水平。
+## 开始一次探索
 
-## 从一次离线探索开始
+在本地项目中打开本仓库，点名 [crux-co-scientist](.agents/skills/crux-co-scientist/SKILL.md)。在其他项目使用时复制整个 `.agents/skills/crux-co-scientist/` 目录到对应位置。交互入口为 Codex 的 `$crux-co-scientist` 和 Antigravity 的 `/crux-co-scientist`。
 
-需要 Python 3.12+ 和 uv。首次在新环境运行 `uv sync --locked` 会安装项目及锁定依赖。已同步的环境直接执行以下 PowerShell 命令，无需模型账号、PDF 或网络。
+> 我想研究针对自动评审器反复优化科研方案会不会导致过拟合。只查公开资料，找出相互竞争的解释，比较验证方法后至少尝试一次修订。保留反证和未决问题，不调用其他助手做外审。
 
-```powershell
-$ex = "examples/co-scientist"
-$goal = "$ex/research-goal.md"
-$ev = "$ex/evidence.json"
-$work = "workspace/demo-$([guid]::NewGuid().ToString('N'))"
-uv run --no-sync crux check $goal --evidence $ev
-uv run --no-sync crux ideate $goal --evidence $ev --workspace $work
-$run = (Get-ChildItem "$work/projects/pilot/runs" -Directory)[0].FullName
-Get-Content "$run/report.md" -Encoding utf8
-uv run --no-sync crux verify $run
-uv run --no-sync crux replay $run
-```
+默认在能力与预算允许时创建原生子任务。看不到真实委派记录时只能报告自审。可以要求只用一个助手，或只复核已有方案。没有联网工具时仅使用已提供的材料，不能声称做过在线调研。
 
-默认的离线样例演示 4 个初始候选、1 个演化子版本、4 场比较和 1 场多轮辩论。运行完成只表示程序执行完毕。没有合格候选时，报告会列出审查意见和证据缺口。
+## 看一轮实际研究
 
-| 看什么 | 打开运行目录下的文件 |
-|---|---|
-| 优先方向、区分检验、反证条件 | `report.md`、`overview.json` |
-| 研究目标、资源边界与评价标准 | `run.json`、`research-plan.json` |
-| 候选来自哪里，为什么通过或未通过 | `hypotheses/`、`reviews/`、`decisions/`、`summary.json` |
-| 比较顺序、相似性、辩论及分数 | `schedule/`、`graph/`、`debates/`、`matches/` |
-| 下一轮如何分配资源和使用反馈 | `memory/`、`feedback/` |
-| 请求、响应、失败、用量与完整性 | `tasks/`、`events.jsonl`、`manifest.json` |
+[评审器更喜欢新版，方法真的改进了吗？](examples/reviewer-bias/README.md) 从四篇论文中相互制约的证据出发，留下两个未晋级的旧版本、两种拟议验证方法和两票换序判断。Codex 原生子任务和 `codex exec` 已给出实际意见。当前环境下 Antigravity 的两条通道均被服务端地区限制拒绝，尚无该工具的有效审查。
 
-## 研究者如何参与
+## 想让另一款助手帮忙审查
 
-- 写一份 UTF-8 [研究目标](templates/research-goal.md)，可用 `--context` 增补约束。用 `--evidence` 提供[证据摘记](examples/co-scientist/evidence.json)或经过核查的文献目录。用 `--library` 检索已筛选的正文。见[文献检索](docs/10-文献检索与证据核查.md)。
-- 用 `--scientist` 提交[约束、评价偏好、意见或自拟假设](examples/co-scientist/scientist.json)。人工候选和生成候选接受相同的审查。设置 `"require_novelty": true` 时，新颖性证据不足的候选不能晋级。
-- 用 `steer` 在已完成或已暂停的探索中引入[新目标与反馈](examples/co-scientist/feedback.json)。`refined_goal` 会替换研究目标正文，请在新目标中保留仍然适用的限制。单独提交的约束、评价偏好及一般反馈会保留。已有综述提供探索线索。只有被点名评议的旧候选和本次新提交的假设会作为种子重新审查，重新计分。新运行使用相同预算配置，若原先绑定共享预算则继续占用该余额。
+说明接收方、允许发送的材料、次数和时限。主助手先准备匿名任务，按照[外审规程](.agents/skills/crux-co-scientist/references/external.md)使用可选脚本调用 `agy` 或 `codex exec`，也可通过 Antigravity 的 ACP 服务端审查。不会自动发送整个工作区。授权前先核对材料和环境权限，真实调用会消耗相应账户额度。
+
+## 离线检查
+
+核心流程无需脚本。可选工具使用 Python 3.12+ 标准库。下例复核已保存的真实案例，不调用模型。
 
 ```powershell
-uv run --no-sync crux steer $run "$ex/feedback.json"
-uv run --no-sync crux ideate $goal --evidence $ev --scientist "$ex/scientist.json" --config templates/workflow-config.json --workspace $work
+$tools = ".agents/skills/crux-co-scientist/scripts"
+python "$tools/records.py" check examples/reviewer-bias/study.json
+python "$tools/records.py" standings examples/reviewer-bias/study.json
+python "$tools/reviewer.py" check examples/reviewer-bias/task.json examples/reviewer-bias/answer.json
+python -m unittest discover -s tests
 ```
 
-## 范围与运行边界
+[文档索引](docs/01-建设方案.md) · [启动与验收](docs/04-本地启动与验收.md) · [完整设计](docs/05-Skill驱动的Co-Scientist.md) · [跨工具调研](docs/06-多Agent审查调研与接入设计.md) · [验证记录](VERIFICATION.md)
 
-默认最多 20 次模型尝试、2 个并发任务、900 秒。详见[调度、证据和恢复](docs/03-工程设计.md)。使用 `--backend codex` 会发送问题、约束、证据、选中的文献片段和任务所需的中间结果，消耗账号额度。只使用已获授权的材料。模型不能直接运行 Shell、查网或启动实验。文献工具只有显式指定 `--online` 才联网。
-
-本次重构移除了实验协议冻结、数值实验执行、写稿与模拟审稿，以及旧版独立工作流。旧运行目录不迁移，不支持用新版本续跑。请直接保留原始记录。
-
-可用 `uv run --no-sync crux baseline $run` 为一次已完成的探索运行单智能体对照。它读取同一份初始材料，按原探索的实际调用次数迭代自己的草稿，仍受单次运行上限约束。详见[验收与比较](docs/04-本地启动与验收.md)。
-
-[架构](docs/01-建设方案.md) · [论文对照与差距](docs/02-论文机制与复现要点.md) · [运行与验收](docs/04-本地启动与验收.md) · [实测记录](VERIFICATION.md) · [原始资料](references/README.md)
+当前版本不提供旧版 Python 工作流和历史格式兼容层。保留以前的研究材料与失败记录，本版本不自动迁移或覆盖它们。模型意见和 Elo 表示审查与比较结果，不能证明科学结论。
