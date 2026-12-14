@@ -2,7 +2,7 @@
 import asyncio
 from dataclasses import replace
 
-from . import evidence, supervisor
+from . import checkpoints, evidence, supervisor
 from .baseline import Single
 from .config import no_secrets
 from .providers import Codex, OpenAI, ProviderError, Reply, check
@@ -78,6 +78,8 @@ async def _drive(ctx, model, steps, progress):
             if not stopping and ctx.s["phase"] == "running":
                 with db.transaction():
                     db.tick()
+                    if not active:
+                        checkpoints.capture(db)
                     if isinstance(ctx, Single):
                         ctx.refill()
                     else:
@@ -85,7 +87,8 @@ async def _drive(ctx, model, steps, progress):
                 if ctx.s["phase"] != "running":
                     break
                 ready = db.pending()
-                while ready and len(active) < ctx.limits["workers"]:
+                while (ready and len(active) < ctx.limits["workers"]
+                       and not checkpoints.reached(ctx.s)):
                     if steps is not None and sent >= steps:
                         stopping = "step_limit"
                         break
@@ -132,6 +135,8 @@ async def _drive(ctx, model, steps, progress):
             for ticket, _, _ in active.values():
                 db.finish(ticket, "unknown", error="cancelled")
             db.tick(False)
+            if not db.unresolved():
+                checkpoints.capture(db)
             if ctx.s["phase"] == "running":
                 ctx.s.update(phase="paused", stop=stopping or "interrupted")
             db.event("halt", phase=ctx.s["phase"], reason=ctx.s.get("stop"))

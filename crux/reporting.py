@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
+from . import checkpoints
 from .evidence import attribution, citations
 from .prompts import catalog
 from .providers import check
@@ -91,7 +92,9 @@ def audit(db):
         return basic
     outcomes = replay(s)
     finished = s["phase"] == "completed"
-    jobs = Store.snapshot(db.root)["jobs"]
+    snapshot = Store.snapshot(db.root)
+    checkpoints.verify(s, snapshot["events"])
+    jobs = snapshot["jobs"]
     by_key = {j["key"]:j for j in jobs}
     used, kinds, models, errors = Counter(), Counter(), Counter(), Counter()
     completed = {}

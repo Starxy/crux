@@ -15,6 +15,7 @@ def steer(db, submission):
     require(len(note) <= 6000, "intervention too long")
     with db.transaction():
         s = db.state
+        require(not s["spec"].get("checkpoints"), "frozen experiment protocol")
         require(s["spec"]["mode"] == "team" and s.get("plan"), "requires an existing team plan")
         require(not db.unresolved(), "first resolve interrupted requests")
         i = submission.get("id")

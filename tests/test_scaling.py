@@ -47,3 +47,42 @@ class Scaling(unittest.TestCase):
             result = publish(db)
             self.assertEqual(result["traceable_citations"],5)
             self.assertIn("solo-5", (self.root/"report.md").read_text(encoding="utf-8"))
+
+    def test_budget_points_are_drained_causal_and_cannot_change_after_resume(self):
+        from crux.experiment import create, conduct, compare
+        from crux.review.contracts import read
+        create(self.root, self.cfg, "fixture", [2,24,55])
+        team = BaselinePeer()
+        first = asyncio.run(execute(self.root/"team", team, steps=9))
+        self.assertEqual(first["series"][0]["used"]["calls"], 2)
+        self.assertEqual(first["series"][0]["used"]["held"], 0)
+        self.assertIsNone(first["series"][0]["selected"])
+        first_point = first["series"][0]
+        result = asyncio.run(conduct(self.root, team))
+        self.assertEqual(result["phase"], "completed")
+        self.assertEqual(result["arms"]["team"]["series"][0], first_point)
+        self.assertEqual(result["arms"]["single"]["series"][-1]["used"]["calls"], 55)
+        for arm in result["arms"].values():
+            self.assertEqual(len(arm["series"]), 3)
+            for x in arm["series"]:
+                self.assertLessEqual(x["used"]["calls"],x["budget"])
+                self.assertEqual(x["used"]["held"],0)
+        blind = read(self.root/"blind.json")
+        self.assertGreaterEqual(len(blind["questions"]),3)
+        self.assertTrue(all(set(q)=={"id","A","B"} for q in blind["questions"]))
+        self.assertEqual(compare(self.root),result)
+        self.assertFalse(result["evaluated"])
+        prior = len(team.calls)
+        asyncio.run(conduct(self.root, team))
+        self.assertEqual(len(team.calls),prior)
+        self.assertEqual(read(self.root/"blind.json"),blind)
+
+    def test_cannot_adjust_benchmark_resources_or_use_changing_search_results(self):
+        from crux.experiment import create
+        for invalid in ([1], [10,10], [20,10], [5,999], [True,45]):
+            with self.assertRaises(ValueError):
+                create(self.root,self.cfg,"fixture",invalid)
+            self.assertFalse(self.root.exists())
+        with self.assertRaises(ValueError):
+            create(self.root,{**self.cfg, "search":"crossref"},"fixture",[20,50])
+        self.assertFalse(self.root.exists())

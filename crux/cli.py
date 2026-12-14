@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
+from . import experiment
 from .config import prepare
 from .engine import TERMINAL, execute
 from .providers import Codex, OpenAI
@@ -47,6 +48,16 @@ def arguments():
     start.add_argument("--prepare-only", action="store_true", help="validate and create without inference")
     start.add_argument("--allow-search", action="store_true", help="allow configured public Crossref queries")
     runner(start)
+    bench = commands.add_parser("benchmark", help="paired multi-budget team and single investigator")
+    bench.add_argument("study", type=Path)
+    bench.add_argument("--provider", choices=["openai","codex"], required=True)
+    bench.add_argument("--calls", required=True, help="increasing ceilings per arm, e.g. 24,48")
+    bench.add_argument("--out", required=True, type=Path)
+    bench.add_argument("--codex-model")
+    bench.add_argument("--prepare-only", action="store_true")
+    bench.add_argument("--ask-key", action="store_true")
+    bench.add_argument("--quiet", action="store_true")
+    commands.add_parser("compare", help="rebuild paired records offline").add_argument("out", type=Path)
     expert = commands.add_parser("steer", help="record a direction, hypothesis, review, or selection")
     expert.add_argument("out", type=Path)
     expert.add_argument("submission", type=Path)
@@ -62,8 +73,41 @@ def arguments():
     return parser
 
 
+def provider(spec, ask_key):
+    timeout = spec["limits"]["timeout"]
+    require(spec["provider"] in {"openai","codex"}, "not a live run")
+    if spec["provider"] == "codex":
+        require(not ask_key, "Codex uses its own sign-in")
+        return Codex(spec["codex_model"], timeout)
+    return OpenAI.prompt(timeout) if ask_key else OpenAI(timeout=timeout)
+
+
 def conduct(args):
     root = args.out
+    if args.action == "compare":
+        return experiment.compare(root)
+    if args.action == "benchmark":
+        points = [int(i) for i in args.calls.split(",")]
+        experiment.create(root, read(args.study), args.provider, points, args.codex_model)
+        if args.prepare_only:
+            return read(root/"protocol.json")
+    if (args.action == "benchmark" or
+            (args.action in {"resume","status","pause"} and (root/"protocol.json").is_file())):
+        if args.action == "status":
+            return {arm:describe(Store.snapshot(root/arm)["state"]) for arm in experiment.ARMS}
+        if args.action == "pause":
+            for arm in experiment.ARMS:
+                (root/arm/"PAUSE").touch(exist_ok=True)
+            return {"requested":"pause both arms"}
+        require(not getattr(args, "steps", None), "use --steps only in a standalone study")
+        spec = experiment.specification(root)
+        prior = experiment.compare(root)
+        if prior["phase"] == "completed" or any(v["outstanding"] for v in prior["arms"].values()):
+            return prior
+        model = provider(spec, args.ask_key)
+        for arm in experiment.ARMS:
+            (root/arm/"PAUSE").unlink(missing_ok=True)
+        return asyncio.run(experiment.conduct(root, model, progress=None if args.quiet else progress))
     if args.action == "start":
         spec = prepare(read(args.study), provider=args.provider, codex_model=args.codex_model,
                        allow_search=args.allow_search, mode=args.mode)
@@ -99,13 +143,7 @@ def conduct(args):
         spec = s["spec"]
         if args.action == "resume":
             (root/"PAUSE").unlink(missing_ok=True)
-    timeout = spec["limits"]["timeout"]
-    require(spec["provider"] in {"openai","codex"}, "not a live run")
-    if spec["provider"] == "codex":
-        require(not args.ask_key, "Codex uses its own sign-in")
-        model = Codex(spec["codex_model"], timeout)
-    else:
-        model = OpenAI.prompt(timeout) if args.ask_key else OpenAI(timeout=timeout)
+    model = provider(spec, args.ask_key)
     state = asyncio.run(execute(root, model, steps=args.steps, progress=None if args.quiet else progress))
     with Store(root) as db:
         publish(db)
@@ -118,7 +156,7 @@ def main():
         info = conduct(args)
         print(json.dumps(info, ensure_ascii=False, indent=2))
         interrupted = info.get("phase") in {"insufficient","stopped","paused"}
-        if args.action in {"resume","start"} and interrupted and info.get("stop") not in {
+        if args.action in {"resume","start","benchmark"} and interrupted and info.get("stop") not in {
                 "step_limit","operator_pause"}:
             return 3
         return 0
