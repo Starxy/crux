@@ -39,7 +39,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 1. 将 `co-scientist-skills.zip` 直接解压到宿主的技能目录，或从源码复制这七个目录。保留相对位置。以 [Codex 的项目级目录](https://developers.openai.com/codex/skills/)为例，主文件应位于 `目标项目/.agents/skills/co-scientist/SKILL.md`，其余六个目录与 `co-scientist` 并列。
 2. 在目标项目中使用 `$co-scientist`。宿主没有自动发现功能时，直接指定[主文件](.agents/skills/co-scientist/SKILL.md)并允许读取相邻模块。研究产物留在用户的工作目录。
-3. 已经知道想要什么时，可点名单个模块。各模块自带所需资料，可单独复制使用。
+3. 可以单独安装主入口或任一模块。主入口自带课题设计、分析复核和研究笔记指引。安装整套后，还能按需调用各模块的详细方法、报告模板和计算脚本。
 
 | 想完成的任务 | 调用 |
 |---|---|

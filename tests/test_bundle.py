@@ -1,4 +1,4 @@
-"""The seven installed directories must be usable without the checkout."""
+"""Each skill can be installed alone, including the Co-Scientist entry point."""
 
 import json
 import re
@@ -33,10 +33,9 @@ class PortableBundleTest(unittest.TestCase):
             if path in visited:
                 continue
             visited.add(path)
-            self.assertTrue(path.is_relative_to(self.root), path)
+            self.assertTrue(path.is_relative_to(directory), path)
             self.assertTrue(path.is_file(), path)
             if path.suffix == ".md":
-                owner = path.relative_to(self.root).parts[0]
                 for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
                     if link.startswith(("https://", "http://", "#")):
                         continue
@@ -44,19 +43,17 @@ class PortableBundleTest(unittest.TestCase):
                     self.assertNotRegex(relative, r"^(?:[a-zA-Z][\w+.-]*:|[/\\])")
                     self.assertNotIn("\\", relative)
                     target = (path.parent / relative).resolve()
-                    if owner != ENTRY:
-                        self.assertTrue(target.is_relative_to(self.root / owner), link)
                     pending.append(target)
         return visited
 
-    def test_entry_leads_to_each_role_and_its_local_resources(self):
-        self.assertEqual({p.parent.name for p in SOURCE.glob("*/SKILL.md")}, set(SKILLS))
-        required = {p for p in self.root.rglob("*") if p.is_file()
-                    and "__pycache__" not in p.parts}
-        self.assertEqual(self.reachable(self.root / ENTRY), required)
-
-    def test_roles_can_reach_all_their_resources_without_the_main_skill(self):
+    def test_workflow_offers_the_six_modules_by_name(self):
+        entry = (self.root / ENTRY / "SKILL.md").read_text(encoding="utf-8")
         for name in SKILLS[1:]:
+            self.assertIn(name, entry)
+            self.assertTrue((self.root / name / "SKILL.md").is_file())
+
+    def test_every_skill_can_reach_its_resources_when_installed_alone(self):
+        for name in SKILLS:
             with self.subTest(skill=name):
                 directory = self.root / name
                 required = {p for p in directory.rglob("*") if p.is_file()
