@@ -232,3 +232,37 @@ class PortableResultsTests(unittest.TestCase):
             archive.write_bytes(gzip.compress(matrix.encode(data).encode(), mtime=0))
             with self.assertRaisesRegex(ValueError, "settlement"):
                 measure.collect(archive)
+
+
+class RecordedTrials(unittest.TestCase):
+    def test_real_scoring_keeps_missing_outcomes_abstentions_and_actual_denominators(self):
+        import hashlib
+        import measure
+        import readout
+        root = ROOT / "examples/scaling"
+        archive = root / "real-v1.json.gz"
+        self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
+                         "84b04b7a87b815cf2f6e80550358de2ba4adf0440515a0331dac6d770598a613")
+        results = measure.collect(archive)
+        self.assertEqual(results["provider"], "codex")
+        self.assertEqual(readout.render(results), (root / "real-results.md").read_text(encoding="utf-8"))
+        rows = results["outcomes"]
+        self.assertEqual(len(rows), 48)
+        self.assertEqual([sum(r["availability"] == key for r in rows)
+                          for key in ("frozen", "early", "missing")], [37, 7, 4])
+        costs = readout.totals(rows)
+        self.assertEqual(sum(r["calls"] for r in costs.values()), 310)
+        self.assertEqual(sum(r["unmetered"] for r in costs.values()), 2)
+        self.assertEqual(sum(r["reported_tokens"] for r in costs.values()), 40250355)
+        self.assertEqual(costs["full"]["valid"], 0)
+        self.assertEqual(costs["single"]["valid"], 3)
+        self.assertEqual(costs["single"]["mae"], 0)
+        group = [r for r in rows if r["arm"] == "full" and r["at"] == 22]
+        self.assertEqual([r["best_seen_mae"] for r in group], [0] * 4)
+        self.assertEqual(sum(r["multiple"] for r in group), 2)
+        self.assertEqual(sum(len(r.get("children", [])) for r in rows), 0)
+        for cutoff, n in [(10, 2), (22, 0)]:
+            paired = measure.pairs(rows, ("full", cutoff), ("single", cutoff), "recommended_mae")
+            self.assertEqual(paired["valid"], n)
+        lost = [r for r in rows if r["problem"] == "mixture" and r["repeat"] == 2 and r["arm"] == "single"]
+        self.assertEqual([r["availability"] for r in lost], ["frozen", "frozen", "missing"])
