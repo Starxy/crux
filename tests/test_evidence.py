@@ -350,3 +350,102 @@ class IndependentSourceTests(Scenario):
         self.assertEqual(set(match["votes"]), {"ab", "ba"})
         self.assertEqual(match["outcome"]["status"], "excluded")
         self.assertFalse(audit(run)["revisions"][-1]["standings"]["groups"])
+
+    def test_same_observations_in_different_articles_do_not_count_as_independent_support(self):
+        class Shared(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "discover":
+                    a = result["leads"][0]
+                    result["leads"].append(dict(a, locator="https://example.org/y",
+                                                quote="second analysis", title="Follow-up"))
+                if packet["action"] == "confirm":
+                    result["checks"].append(dict(result["checks"][0], id="L2", quote="second analysis"))
+                return result
+
+        self.start(dict(STUDY, requirements=["external"]))
+        run = self.play(Shared("working"))
+        evidence = self.inputs(run, "decide")[0]["progress"]["source_coverage"]
+        self.assertEqual((evidence["passages"], evidence["origins"]), (3, 1))
+        self.assertEqual(evidence["unassigned"], ["s"])
+        overlap = evidence["shared"][0]
+        self.assertEqual(overlap["origin"], "lab")
+        self.assertEqual(len(set(overlap["sources"])), 2)
+        self.assertEqual(self.inputs(run, "full")[0]["source_coverage"], evidence)
+        self.assertIn("同源", report(run))
+        self.assertEqual(audit(run)["revisions"][-1]["strategy"]["source_coverage"], evidence)
+
+    def test_required_local_evidence_can_be_found_when_the_planner_omits_queries(self):
+        class Project(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "discover":
+                    result["leads"][0].update(kind="file", locator="readings.md line 4")
+                if packet["action"] == "generate":
+                    result["evidence"] = []
+                return result
+
+        self.start(dict(STUDY, sources={}, requirements=["sources"],
+                        resources={"local": "readings.md line 4 only. No external search."}))
+        snap = self.play(Project("working"))
+        self.assertEqual(len(self.inputs(snap, "discover")), 1)
+        self.assertEqual(len(self.inputs(snap, "confirm")), 1)
+        self.assertEqual(len(snap["samples"][-1]["eligible"]), 2)
+        self.assertTrue(all(not m["external"] for m in snap["state"]["research"]["study"]["catalog"].values()))
+
+    def test_a_prohibition_is_not_converted_to_a_requirement_to_search(self):
+        from evidence import requested
+        for goal in ("必须只用本地材料，不能外查。", "必须避免联网，必须先核实本地来源。",
+                     "不得将未公开的工作发给外部应用。一切判断必须只根据原表。",
+                     "You must not use web search. Verified sources are required.",
+                     "Do not use external sources before comparison.",
+                     "必须禁止外部检索，必须核实来源。"):
+            self.assertNotIn("external", requested(dict(STUDY, goal=goal)), goal)
+        self.assertEqual(requested(dict(STUDY, goal="必须核实本地来源且不得联网。")), ["sources"])
+        self.assertIn("external", requested(dict(STUDY, goal="比较之前必须核查外部先例。")))
+
+    def test_a_shell_event_without_a_reproducible_calculation_is_not_a_computed_result(self):
+        class MissingArtifact(Scripted):
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "simulation":
+                    answer.update(mode="computed", artifact="not run")
+                    if packet["inputs"]["proposal"]["title"] == "slow":
+                        answer.update(artifact="Recompute sum([1,2,3]) on the observations")
+                return answer
+
+            async def complete(self, packet):
+                result, receipt = await super().complete(packet)
+                receipt["tools"] = {"command_execution": 1}
+                return result, receipt
+
+        self.start(dict(STUDY, requirements=["computed"]), workers=1)
+        run = self.play(MissingArtifact())
+        self.assertEqual(run["samples"][-1]["eligible"], ["H000002"])
+        text = report(run)
+        self.assertIn("Recompute sum", text)
+        self.assertIn("未核实实算", text)
+
+    def test_blind_source_and_premise_checks_receive_material_limits_but_not_the_hypothesis(self):
+        boundary = "Only consult the named public project files"
+        class Limited(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "plan":
+                    result.update(material_limits=[boundary], queries=["readings"])
+                if packet["action"] == "discover":
+                    result["leads"][0].update(kind="file", locator="readings.md line 4")
+                return result
+
+        self.start(dict(STUDY, goal=f"{boundary}. My preference is FAST_PLAN.",
+                        requirements=["independent"]))
+        run = self.play(Limited("working"))
+        for name in ("confirm", "verify"):
+            self.assertTrue(self.inputs(run, name))
+            for packet in self.inputs(run, name):
+                self.assertIn(boundary, encode(packet))
+                self.assertNotIn("FAST_PLAN", encode(packet))
+        from protocol import check_answer
+        plan = run["calls"][0]
+        with self.assertRaisesRegex(ValueError, "material"):
+            check_answer(plan["packet"], dict(plan["result"], material_limits=["Invented permission"]))

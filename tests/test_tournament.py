@@ -56,7 +56,7 @@ class Fixture:
         self.packets.append(packet)
         action, data = packet["action"], packet["inputs"]
         if action == "plan":
-            return dict(question="goal", constraints="limits", comparison="truth", requirements=[], safety="clear", queries=[],
+            return dict(question="goal", constraints="limits", comparison="truth", requirements=[], safety="clear", queries=[], material_limits=[],
                         routes=[dict(focus="fast", methods=["premises"]),
                                 dict(focus="slow", methods=["debate"])], risks=["leakage"])
         if action == "discover":

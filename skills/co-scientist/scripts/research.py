@@ -1,7 +1,7 @@
 """Durable handoffs between proposal, review, proximity, debate and revision."""
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, proposal_cost, reservations, review_cost
-from evidence import blocked, necessary, requested, successful_tool
+from evidence import blocked, necessary, observed_calculation, requested, source_coverage
 from memory import context, for_worker
 from outcomes import track
 from library import attach_search, confirm_leads
@@ -229,6 +229,8 @@ class Research:
         elif action in (*REVIEWS, "neighbors", "decompose"):
             key = data["target"]
             inputs["proposal"] = r["ideas"][key]["proposal"]
+            if action in ("review", "full", "observation", "integrate", "recheck"):
+                inputs["source_coverage"] = source_coverage(r["study"])
             if action == "review":
                 inputs["antecedents"] = antecedents(r, key)
                 inputs["scientist_reviews"] = [row for row in r["scientists"] if row["target"] == key]
@@ -248,6 +250,8 @@ class Research:
                           **evidence_for_revision(r, data["parents"]))
         elif action != "plan":
             inputs.update(self.supervisor_input(tx, job))
+        if action in ("confirm", "verify"):
+            inputs["material_limits"] = r["plan"].get("material_limits", [])
         if r["overviews"] and action in ("generate", "decide", "evolve", "feedback", "recheck"):
             inputs["overview"] = r["overviews"][-1]
         memory = context(s, job)
@@ -289,8 +293,10 @@ class Research:
             if not r["holds"]:
                 external = "external" in r["requirements"] and not any(
                     row["external"] for row in r["study"].get("catalog", {}).values())
-                if answer["queries"] or external:
-                    search = dict(queries=answer["queries"] or [answer["question"]], initial=True)
+                missing = (not r["study"].get("sources")
+                           and bool({"sources", "observation"}.intersection(r["requirements"])))
+                if answer["queries"] or external or missing:
+                    search = dict(queries=answer["queries"], initial=True)
                     if reservations(tx)["free"] >= 2:
                         queue(tx, "discover", "plan", **search)
                     else:
@@ -318,8 +324,7 @@ class Research:
                     defer(tx, "verify", batch, 2, target=key, remaining=untested)
             if action == "simulation":
                 receipt = tx.completed_receipt(job["id"])
-                row["run_observed"] = answer["mode"] == "computed" and successful_tool(
-                    receipt, ("command_execution", "mcp_tool_call", "dynamic_tool_call", "computation"))
+                row["run_observed"] = observed_calculation(answer, receipt)
             r["reviews"].setdefault(key, []).append(row)
             tx.event("reviewed", key=key, job=job["id"], method=action, verdict=answer["verdict"])
             done = {row["method"] for row in r["reviews"][key]}

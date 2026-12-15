@@ -14,7 +14,11 @@ def requested(study, plan=None):
     needs.update((plan or {}).get("requirements", ()))
     for field in ("goal", "criterion"):
         for sentence in re.split(r"[。.!！?？\n；;，,]|但(?:是)?|(?:\bbut\b)", study[field].lower()):
-            if re.search(r"不(?:需要?|要求|必|用)|无须|无需|not required|no need", sentence):
+            sentence = re.split(
+                r"不(?:需要?|要求|必|用|得|可|能|应|要|允许|准|使用|联网|外查|向外)|"
+                r"禁止|严禁|避免|无须|无需|勿|\b(?:must not|do not|never|avoid|without|no need)\b",
+                sentence, maxsplit=1)[0]
+            if "not required" in sentence:
                 continue
             if not re.search(r"必须|务必|须先|才(?:能|可)|要求|强制|方可|must|required|before (?:entry|comparison)", sentence):
                 continue
@@ -55,9 +59,32 @@ def necessary(research):
     return methods
 
 
+def source_coverage(study):
+    """Multiple passages from one reported origin cannot establish replication."""
+    catalog = study.get("catalog", {})
+    sources = study.get("sources", {})
+    groups, unassigned = {}, []
+    for key in sorted(sources):
+        origin = catalog.get(key, {}).get("origin", "").strip()
+        if origin:
+            groups.setdefault(origin, []).append(key)
+        else:
+            unassigned.append(key)
+    return dict(passages=len(sources), origins=len(groups), unassigned=unassigned,
+                shared=[dict(origin=name, sources=keys) for name, keys in groups.items() if len(keys) > 1],
+                metadata_only=sum(not sources.get(key) for key in catalog))
+
+
 def successful_tool(receipt, kinds):
     return any(receipt.get("tools", {}).get(kind, 0) > receipt.get("tool_failures", {}).get(kind, 0)
                for kind in kinds)
+
+
+def observed_calculation(answer, receipt):
+    missing = {"-", "?", "unknown", "n/a", "null", "none", "not run", "not computed",
+               "not applicable", "未运行", "未实算", "未执行", "无", "未知", "不适用", "无记录", "未提供"}
+    return (answer["mode"] == "computed" and answer["artifact"].strip().casefold().rstrip("。.") not in missing
+            and successful_tool(receipt, ("command_execution", "mcp_tool_call", "dynamic_tool_call", "computation")))
 
 
 def verification_blockers(research, key, rows, needs):

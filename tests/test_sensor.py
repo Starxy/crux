@@ -22,7 +22,7 @@ def historical_fixture(packet, recorded):
     if "uptake" in packet["schema"]["properties"]:
         result["uptake"] = dict(disposition="deferred", reason="archive", effect="unknown")
     if packet["action"] == "plan":
-        result.update(requirements=[], safety="clear", queries=[])
+        result.update(requirements=[], safety="clear", queries=[], material_limits=[])
         result["routes"] = [dict(focus=route, methods=["premises"]) for route in result["routes"]]
     if packet["action"] in ("generate", "evolve"):
         result["work"] = method_work(packet)

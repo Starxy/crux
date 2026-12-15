@@ -3,7 +3,7 @@ from collections import Counter
 from html import escape
 
 from attribution import contributions
-from evidence import SUBJECTS, audit_evidence, blocked_by
+from evidence import SUBJECTS, audit_evidence, blocked_by, source_coverage
 from ledger import digest, require, state_hash
 from outcomes import research_stats
 from protocol import check_answer
@@ -178,7 +178,13 @@ def report(snapshot):
         for tool, n in sorted(info["tools"].items()):
             lines.append(f"- {prose(tool)}　{n} 次，其中报告失败 {info['tool_failures'][tool]} 次")
     if study.get("searches"):
-        lines += ["", "## 检索与来源", ""]
+        coverage = source_coverage(study)
+        lines += ["", "## 检索与来源", "",
+                  f"有可定位文本 {coverage['passages']} 份，已登记 {coverage['origins']} 个来源标识，"
+                  f"另有 {len(coverage['unassigned'])} 份未标明来源分组。"
+                  "不同标识仍可能共用数据，不能据此推定独立复现。", ""]
+        for group in coverage["shared"]:
+            lines.append(f"- 同源记录　{prose(group['origin'])}　{prose('、'.join(group['sources']))}")
         for item in study["searches"]:
             lines.append(f"- {prose(item['provider'])}　{prose(item['query'])}　"
                          f"{prose(item['error'] or item['status'])}，命中 {item['found']}，"
@@ -265,6 +271,17 @@ def report(snapshot):
                 v = row["result"]
                 method = row.get("method", "review")
                 lines.append(f"- 审查 `{method}` / `{v['verdict']}`　{prose(v['objection'])}。{prose(v['change_if'])}")
+                if method == "simulation":
+                    has_run = row.get("run_observed")
+                    mode = "有计算说明和工具记录，仍需复算" if has_run else (
+                        "思想实验" if v["mode"] == "thought" else "未核实实算")
+                    lines.extend([f"  - {mode}　{prose(v['artifact'])}",
+                                  f"  - 正例　{prose(v['positive'])}　负例　{prose(v['negative'])}"])
+                elif method == "full":
+                    lines.append(f"  - 查新范围　{prose(v['scope'])}　最近先例　{prose(v['closest'])}　"
+                                 f"初判　{prose(v['novelty'])}　{prose(v['increment'])}")
+                elif method == "recheck":
+                    lines.append(f"  - 旧异议　{prose(v['disposition'])}　{prose(v['reason'])}")
                 for ref in v.get("evidence", []):
                     relation = ref.get("stance") or ref.get("relation") or "原文"
                     claim = ref.get("claim") or v["premise"]

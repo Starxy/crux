@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 
 from attribution import contributions
-from evidence import blocked
+from evidence import blocked, source_coverage
 from methods import GENERATION, EVOLUTION
 from tournament import admitted, contenders, latest_games
 
@@ -94,6 +94,7 @@ def research_stats(r, table):
             stable += 1
         trend["unchanged_" + field] = stable
     return dict(methods=methods, contributions=credits, issues=issues, review_methods=reviewers,
+                source_coverage=source_coverage(r["study"]),
                 families=dict(members=clusters, count=len(clusters), admitted=len(ids),
                               largest_share=round(largest / len(ids), 3) if ids else None),
                 untried=dict(generate=sorted(set(GENERATION) - methods.keys()),
