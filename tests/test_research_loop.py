@@ -34,6 +34,39 @@ class ResearchLoopExamples(unittest.TestCase):
         self.assertEqual(result["example_gain"], "17/11")
         self.assertEqual(len(set(result["exact_ratios"])), 3)
 
+    def test_calibration_checks_use_the_original_directions_and_count_sources_once(self):
+        import hashlib
+        from collections import Counter
+        data = json.loads((ROOT / "calibration-result.json").read_text(encoding="utf-8"))
+        passages = data["passages"]
+        self.assertEqual(Counter(row["match"] for row in passages),
+                         Counter(exact=2, inline_math=1, passage=1))
+        self.assertEqual(len({row["origin"] for row in passages}), 2)
+        lines = (ROOT / "读数.md").read_text(encoding="utf-8").splitlines()[3:5]
+
+        def fingerprint(text):
+            return hashlib.sha256(json.dumps(text, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+        self.assertEqual({row["sha256"] for row in passages if row["kind"] == "file"},
+                         {fingerprint(line) for line in lines})
+        self.assertEqual(len(data["calls"]), 42)
+        self.assertEqual([row["id"] for row in data["calls"]], list(range(1, 43)))
+        self.assertEqual(sum(row["tokens"] for row in data["calls"]), 9348347)
+        found = set()
+        for key, outcome in data["candidates"].items():
+            self.assertEqual(len(outcome["reviews"]), 4)
+            self.assertEqual(set(outcome["reviews"].values()), {"revise"})
+            needed = [c for c in outcome["checks"] if c["subject"] == "necessary"]
+            self.assertEqual(sum(c["actual"] == "unresolved" for c in needed), 5)
+            self.assertEqual(sum(c["actual"] == c["expected"] for c in needed),
+                             {"H000001": 5, "H000002": 7}[key])
+            self.assertLessEqual(len(outcome["checks"]), outcome["capacity"])
+            for check in outcome["checks"]:
+                found.add(check["call"])
+        self.assertEqual(found, {row["id"] for row in data["calls"] if row["action"] == "verify"})
+        self.assertEqual(len(found), 24)
+        self.assertEqual(data["eligible"], [])
+
 
 class TranscriptTests(unittest.TestCase):
     def test_a_follow_up_cannot_be_archived_as_complete_before_the_intervention(self):

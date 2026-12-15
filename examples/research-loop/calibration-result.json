@@ -1,0 +1,634 @@
+{
+  "commit": "1e3d1e3",
+  "status": "insufficient",
+  "model": "gpt-6.3-astra",
+  "eligible": [],
+  "conclusion": "目前没有符合入赛条件的候选。已核实的三组记录均满足Y=X+3，其中X为参考值，Y为装置读数。仅用首轮两点即可确定斜率1、截距3，复核水平9的预测值12与原文一致。若单位相同、参考准确、读数精确且两轮共享稳定仿射响应，则仅固定偏移+3与记录相容，增益为无量纲的1。精确无偏移、纯比例偏移及两种偏移均严格非零的解释均被排除。允许增益为1的一般仿射模型同样相容。考虑测量误差后，现有数据不足以确认真实增益、偏移来源或统计显著性。优先核查差值3的形成环节，再开展多水平重复测量。",
+  "passages": [
+    {
+      "id": "S-66db52cf509bcf36",
+      "kind": "file",
+      "match": "exact",
+      "origin": "公开合成标定台账，批号 DEMO-Z47291",
+      "sha256": "30812626eafe1930b48cd1ff38cd57bbd0e1ae106efd3fcdd30ba264e1f0d3bb",
+      "jobs": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": "S-cacaf83583646189",
+      "kind": "article",
+      "match": "inline_math",
+      "origin": "NIST/SEMATECH e-Handbook of Statistical Methods，§2.3.6.6",
+      "sha256": "efbd8db0c384404459d5c59bc278a371f2c58e278b2be2dc04261ff8fb5fd3d9",
+      "jobs": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": "S-ccec2a4db64ac840",
+      "kind": "file",
+      "match": "exact",
+      "origin": "公开合成标定台账，批号 DEMO-Z47291",
+      "sha256": "5d79e3e0627c043aacc60cdd2671e4af804825567c3d99b95d9674be0121b6e3",
+      "jobs": [
+        2,
+        3
+      ]
+    },
+    {
+      "id": "S-d01363e27d486f94",
+      "kind": "article",
+      "match": "passage",
+      "origin": "NIST/SEMATECH e-Handbook of Statistical Methods，§2.3.6.6",
+      "sha256": "d8af9815f52fb3347933ecc3a924e5e907e669af75176ec6da9b586f933b8aec",
+      "jobs": [
+        2,
+        3
+      ]
+    }
+  ],
+  "candidates": {
+    "H000002": {
+      "title": "单位增益下的固定加性偏移",
+      "capacity": 13,
+      "reviews": {
+        "review": "revise",
+        "full": "revise",
+        "observation": "revise",
+        "integrate": "revise"
+      },
+      "checks": [
+        {
+          "call": 15,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "supports"
+        },
+        {
+          "call": 16,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "supports"
+        },
+        {
+          "call": 17,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "supports"
+        },
+        {
+          "call": 18,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 19,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 20,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 21,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 22,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 23,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 24,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 25,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 26,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 27,
+          "subject": "background",
+          "expected": "supports",
+          "actual": "supports"
+        }
+      ]
+    },
+    "H000001": {
+      "title": "固定偏移保持读数增量不变，微小比例偏移仍需复测判别",
+      "capacity": 12,
+      "reviews": {
+        "review": "revise",
+        "full": "revise",
+        "observation": "revise",
+        "integrate": "revise"
+      },
+      "checks": [
+        {
+          "call": 28,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "supports"
+        },
+        {
+          "call": 29,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "supports"
+        },
+        {
+          "call": 30,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 31,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 32,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 33,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 34,
+          "subject": "necessary",
+          "expected": "supports",
+          "actual": "unresolved"
+        },
+        {
+          "call": 35,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 36,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 37,
+          "subject": "necessary",
+          "expected": "contradicts",
+          "actual": "contradicts"
+        },
+        {
+          "call": 38,
+          "subject": "background",
+          "expected": "supports",
+          "actual": "supports"
+        }
+      ]
+    }
+  },
+  "calls": [
+    {
+      "id": 1,
+      "action": "plan",
+      "tokens": 32847,
+      "cached": 0,
+      "tools": {}
+    },
+    {
+      "id": 2,
+      "action": "discover",
+      "tokens": 217567,
+      "cached": 176381,
+      "tools": {
+        "collab_tool_call": 1,
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 3,
+      "action": "confirm",
+      "tokens": 142021,
+      "cached": 111486,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 1
+      }
+    },
+    {
+      "id": 4,
+      "action": "generate",
+      "tokens": 400139,
+      "cached": 355457,
+      "tools": {
+        "command_execution": 3,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 5,
+      "action": "generate",
+      "tokens": 479811,
+      "cached": 432348,
+      "tools": {
+        "command_execution": 5,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 6,
+      "action": "review",
+      "tokens": 433264,
+      "cached": 386650,
+      "tools": {
+        "command_execution": 4,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 7,
+      "action": "review",
+      "tokens": 435761,
+      "cached": 402481,
+      "tools": {
+        "command_execution": 3,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 8,
+      "action": "neighbors",
+      "tokens": 203000,
+      "cached": 162760,
+      "tools": {
+        "collab_tool_call": 1,
+        "command_execution": 1,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 9,
+      "action": "full",
+      "tokens": 498562,
+      "cached": 443833,
+      "tools": {
+        "command_execution": 4,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 10,
+      "action": "full",
+      "tokens": 526366,
+      "cached": 475008,
+      "tools": {
+        "command_execution": 3,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 11,
+      "action": "observation",
+      "tokens": 459208,
+      "cached": 404951,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 12,
+      "action": "observation",
+      "tokens": 513703,
+      "cached": 460474,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 13,
+      "action": "decompose",
+      "tokens": 45389,
+      "cached": 0,
+      "tools": {}
+    },
+    {
+      "id": 14,
+      "action": "decompose",
+      "tokens": 47797,
+      "cached": 0,
+      "tools": {}
+    },
+    {
+      "id": 15,
+      "action": "verify",
+      "tokens": 54527,
+      "cached": 26743,
+      "tools": {
+        "command_execution": 1
+      }
+    },
+    {
+      "id": 16,
+      "action": "verify",
+      "tokens": 110092,
+      "cached": 95102,
+      "tools": {
+        "command_execution": 2
+      }
+    },
+    {
+      "id": 17,
+      "action": "verify",
+      "tokens": 148768,
+      "cached": 115491,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 18,
+      "action": "verify",
+      "tokens": 170683,
+      "cached": 138411,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 19,
+      "action": "verify",
+      "tokens": 177928,
+      "cached": 155433,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 20,
+      "action": "verify",
+      "tokens": 151182,
+      "cached": 117135,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 21,
+      "action": "verify",
+      "tokens": 139886,
+      "cached": 109284,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 22,
+      "action": "verify",
+      "tokens": 149723,
+      "cached": 115892,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 23,
+      "action": "verify",
+      "tokens": 149311,
+      "cached": 115378,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 24,
+      "action": "verify",
+      "tokens": 110409,
+      "cached": 94624,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 25,
+      "action": "verify",
+      "tokens": 140973,
+      "cached": 110182,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 1
+      }
+    },
+    {
+      "id": 26,
+      "action": "verify",
+      "tokens": 152723,
+      "cached": 119858,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 27,
+      "action": "verify",
+      "tokens": 134569,
+      "cached": 103567,
+      "tools": {
+        "web_search": 3
+      }
+    },
+    {
+      "id": 28,
+      "action": "verify",
+      "tokens": 110390,
+      "cached": 103076,
+      "tools": {
+        "command_execution": 2
+      }
+    },
+    {
+      "id": 29,
+      "action": "verify",
+      "tokens": 82059,
+      "cached": 53802,
+      "tools": {
+        "command_execution": 2
+      }
+    },
+    {
+      "id": 30,
+      "action": "verify",
+      "tokens": 145841,
+      "cached": 134317,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 31,
+      "action": "verify",
+      "tokens": 110626,
+      "cached": 80988,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 32,
+      "action": "verify",
+      "tokens": 166333,
+      "cached": 135891,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 33,
+      "action": "verify",
+      "tokens": 149828,
+      "cached": 138141,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 34,
+      "action": "verify",
+      "tokens": 180396,
+      "cached": 160278,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 35,
+      "action": "verify",
+      "tokens": 150036,
+      "cached": 116225,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 36,
+      "action": "verify",
+      "tokens": 118848,
+      "cached": 106741,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 37,
+      "action": "verify",
+      "tokens": 167460,
+      "cached": 136739,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 38,
+      "action": "verify",
+      "tokens": 149345,
+      "cached": 113901,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 39,
+      "action": "integrate",
+      "tokens": 386181,
+      "cached": 335377,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    },
+    {
+      "id": 40,
+      "action": "integrate",
+      "tokens": 381461,
+      "cached": 329195,
+      "tools": {
+        "collab_tool_call": 1,
+        "command_execution": 2,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 41,
+      "action": "feedback",
+      "tokens": 392930,
+      "cached": 336399,
+      "tools": {
+        "command_execution": 1,
+        "web_search": 3
+      }
+    },
+    {
+      "id": 42,
+      "action": "overview",
+      "tokens": 430404,
+      "cached": 368120,
+      "tools": {
+        "command_execution": 2,
+        "web_search": 2
+      }
+    }
+  ]
+}
