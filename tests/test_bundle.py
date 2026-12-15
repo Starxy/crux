@@ -43,10 +43,28 @@ class PortableBundleTest(unittest.TestCase):
                     if owner != ENTRY:
                         self.assertTrue(target.is_relative_to(self.root / owner), link)
                     pending.append(target)
-        required = {self.root / f"{ENTRY}-{role}" / "SKILL.md" for role in ROLES}
-        self.assertTrue(required <= visited, required - visited)
-        self.assertIn(self.root / "co-scientist-ranking/scripts/elo.py", visited)
-        self.assertIn(self.root / "co-scientist-ranking/assets/tournament.json", visited)
+        # A prompt or script in the exported tree is only useful if its owner links to it.
+        required = {p for p in self.root.rglob("*") if p.is_file()
+                    and p.suffix in {".md", ".txt", ".py", ".json"}}
+        self.assertEqual(visited, required)
+        self.assertEqual(len([p for p in visited if p.suffix == ".txt"]), 18)
+
+    def test_proximity_example_distinguishes_shared_test_from_different_predictions(self):
+        proximity = self.root / "co-scientist-proximity"
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(proximity / "scripts/proximity.py"),
+             str(proximity / "assets/pool.json")],
+            cwd=self.work, capture_output=True, text=True, encoding="utf-8", check=True,
+        )
+        report = json.loads(result.stdout)
+        self.assertEqual(report["nodes"], ["H2", "H6", "H7"])
+        self.assertEqual(len(report["edges"]), 3)
+        edge = report["edges"][0]
+        self.assertEqual(edge["pair"], ["H2", "H6"])
+        self.assertEqual(edge["fields"]["test"], 1)
+        self.assertLess(edge["fields"]["prediction"], 1)
+        self.assertEqual(edge["review"]["relation"], "contrast")
+        self.assertEqual(report["families"], [["H2", "H6"], ["H7"]])
 
     def test_ranking_example_runs_from_another_directory_without_site_packages(self):
         ranking = self.root / "co-scientist-ranking"

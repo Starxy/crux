@@ -1,6 +1,7 @@
 """Test the portable command without importing its implementation."""
 
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -40,6 +41,20 @@ class ProximityTest(unittest.TestCase):
             return
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def test_smoothed_idf_and_normalization_use_only_documents_with_the_field(self):
+        # In the mechanism corpus only "ab" is shared. The longer document
+        # also contributes two equally rare terms, "bc" and "abc".
+        data = {"goal": "test", "candidates": {
+            "A": {"mechanism": "ＡＢ", "test": "同"},
+            "B": {"mechanism": "abc", "test": " 同 "},
+            "C": {"prediction": "abc"},
+        }}
+        edge = self.graph(data)["edges"][0]
+        weight = 1 + math.log(3 / 2)
+        expected = round(1 / math.sqrt(1 + 2 * weight ** 2), 6)
+        self.assertEqual(edge["fields"], {"mechanism": expected, "test": 1, "prediction": None})
+        self.assertEqual(edge["lexical"], round((expected + 1) / 2, 6))
 
     def test_each_pair_once_preserving_unknown_fields_and_conflicting_predictions(self):
         result = self.graph(study())
