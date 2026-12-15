@@ -2,6 +2,7 @@
 
 - **改善可行性**。读 [9.4 可行性改进](paper/feasibility.txt)。`hypothesis` 放原版，依次处理领域背景、近期成果、能利用的技术和具体替代方案。缺少现实依据时明确待查，不假设技术已可用。
 - **跨方向启发**。读 [9.4 发散类比](paper/out_of_box.txt)。`hypotheses` 放可借鉴的概念，明确类比如何成立、在哪里失效，最终提出一个有实质差别的新假设。
+- 若沿用 [Note 8 的演化示例](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10644-y/MediaObjects/41586_2026_10644_MOESM1_ESM.pdf#page=59)，从排名前五的候选中找父项。没有足够的可比候选时使用现有材料，注明取舍。五个是示例取样数。
 - Note 8 的[组合](paper/short_combine.txt)、[简化](paper/short_simplify.txt)、[发散](paper/short_diverge.txt)分别接收实际父项。原文方括号中的序号只指代版本，保留真实父项编号。
 
 ## 使用边界
