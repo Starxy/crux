@@ -69,6 +69,27 @@ class ResearchLoopExamples(unittest.TestCase):
 
 
 class TranscriptTests(unittest.TestCase):
+    def test_live_intervention_is_not_retroactive_and_keeps_the_rejected_result(self):
+        import gzip
+        module = runpy.run_path(str(ROOT / "transcript.py"))
+        trace = module["decode"](gzip.decompress((ROOT / "retrieval.json.gz").read_bytes()))
+        old, new = module["check"](trace)
+        self.assertEqual(old["calls"], 23)
+        self.assertEqual(old["eligible"], ["H000001", "H000002", "H000003"])
+        self.assertEqual(new["failed"], [54])
+        self.assertEqual(new["eligible"], ["H000003", "H000004", "H000005"])
+        self.assertEqual(new["reviews"]["H000001"], ["revise"] * 3)
+        self.assertEqual(new["reviews"]["H000002"], ["reject"])
+        rows = trace["records"]
+        rows["events"] = [e for e in rows["events"] if e["kind"] != "retry_authorized"]
+        trace["checksum"] = module["digest"](rows)
+        with self.assertRaisesRegex(ValueError, "authorized"):
+            module["check"](trace)
+        rows["calls"][0]["result"]["question"] = "changed"
+        trace["checksum"] = module["digest"](rows)
+        with self.assertRaisesRegex(ValueError, "old calls changed"):
+            module["check"](trace)
+
     def test_a_follow_up_cannot_be_archived_as_complete_before_the_intervention(self):
         from test_methods import Scenario
         from test_supervisor import Scripted

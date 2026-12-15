@@ -32,7 +32,7 @@ def extract(before, after):
         require(before[key] == after[key][:len(before[key])], f"old {key} changed")
 
     def events(run):
-        keep = {"dispatch", "result", "checkpoint", "scientist", "extension"}
+        keep = {"dispatch", "result", "checkpoint", "scientist", "extension", "retry_authorized"}
         return [row for row in run["events"] if row["kind"] in keep]
 
     data = dict(calls=after["calls"], samples=after["samples"], events=events(after))
@@ -59,17 +59,43 @@ def check(trace):
         return [row["data"] for row in data["events"] if row["kind"] == kind]
 
     require([row["update"] for row in events("scientist")] == [change], "changed intervention")
-    sent = {d["call"]: d for d in events("dispatch")}
-    returns = {d["call"]: d for d in events("result")}
-    require(len(sent) == len(returns) == len(calls), "missing event")
+    def indexed(kind):
+        rows = {row["data"]["call"]: row for row in data["events"] if row["kind"] == kind}
+        require(len(rows) == len(events(kind)) == len(calls)
+                and set(rows) == set(range(1, len(calls) + 1)), "missing or repeated call event")
+        return rows
+
+    ids = [row["id"] for row in data["events"]]
+    require(ids == sorted(set(ids)), "unexpected event order")
+    sent, returns = indexed("dispatch"), indexed("result")
+    changed_at = next(row["id"] for row in data["events"] if row["kind"] == "scientist")
+    require(max(returns[i]["id"] for i in range(1, cut + 1)) < changed_at < sent[cut + 1]["id"],
+            "intervention out of sequence")
     for i, call in enumerate(calls, 1):
         packet, answer = call["packet"], call["result"]
-        require(i == call["id"] and call["status"] == "done"
-                and sent[i]["job"] == returns[i]["job"] == call["job"]
-                and digest(packet) == sent[i]["packet_hash"]
-                and digest(answer) == returns[i]["result_hash"]
-                and call["receipt"] == returns[i]["receipt"], "call mismatch")
-        check_answer(packet, answer)
+        dispatch, result = sent[i]["data"], returns[i]["data"]
+        require(i == call["id"] and call["status"] == result["status"]
+                and sent[i]["id"] < returns[i]["id"]
+                and dispatch["job"] == result["job"] == call["job"]
+                and digest(packet) == dispatch["packet_hash"]
+                and digest(answer) == result["result_hash"]
+                and call["receipt"] == result["receipt"], "call mismatch")
+        if call["status"] == "done":
+            check_answer(packet, answer)
+        else:
+            require(call["status"] == "failed" and call["error"] == result["error"],
+                    "unexpected call status")
+            try:
+                check_answer(packet, answer)
+            except ValueError:
+                pass
+            else:
+                raise ValueError("expected rejected output")
+            later = next((c for c in calls[i:] if c["job"] == call["job"]), None)
+            require(later and later["status"] == "done" and any(
+                row["kind"] == "retry_authorized" and row["data"]["job"] == call["job"]
+                and row["data"]["reason"].strip() and returns[i]["id"] < row["id"] < sent[later["id"]]["id"]
+                for row in data["events"]), "rejected answer lacks an authorized later result")
         materials = packet["inputs"]["study"]["sources"]
         require(original in {text.strip().replace("\r\n", "\n") for text in materials.values()},
                 "wrong initial material")
@@ -99,6 +125,7 @@ def check(trace):
         final = next(s for s in samples if s["usage"]["calls"] == last["id"])
         require(final["revision"] == phase, "wrong checkpoint version")
         rows.append(dict(revision=phase, calls=len(part), contexts=len(contexts),
+                         failed=[c["id"] for c in part if c["status"] != "done"],
                          tokens=sum(c["receipt"]["tokens"] for c in part),
                          cached=sum(c["receipt"]["cached_input_tokens"] for c in part),
                          actions=actions, tools=tools, tool_failures=failures, eligible=final["eligible"],
