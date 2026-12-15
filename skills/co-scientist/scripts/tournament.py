@@ -1,0 +1,180 @@
+"""Turn reviewed alternatives into match requests, never into synthetic ballots."""
+import hashlib
+import re
+
+from ledger import require
+from protocol import ROOT
+
+# Only these two reviewed, pure calculators are used from the optional installed modules.
+CALCULATORS = {
+    "proximity": ("proximity", "graph",
+                  "e1ed0c29eaa2e6a4572b4e4eaea9c8285b1562287cd260f8d13280d31ec8e26b"),
+    "ranking": ("elo", "replay",
+                "4cf0477144cbd99fcad2c1a9645519471833bc4c9eaeca7efd45a18f10478242"),
+}
+
+
+def calculator(role, root=ROOT):
+    filename, function, expected = CALCULATORS[role]
+    path = root / ("co-scientist-" + role) / "scripts" / (filename + ".py")
+    source = path.read_bytes().replace(b"\r\n", b"\n")
+    require(hashlib.sha256(source).hexdigest() == expected, f"incompatible calculator: {role}")
+    namespace = {"__name__": filename}
+    # Execute exactly the bytes checked above, without importing from the working directory.
+    exec(compile(source, str(path), "exec"), namespace)
+    return namespace[function]
+
+
+def edge_map(r):
+    return {tuple(e["pair"]): e for e in r["edges"]}
+
+
+def admitted(r):
+    """Only a reviewed, distinct version with all of its earlier edges can enter."""
+    ids = sorted(r["ideas"])
+    edges = edge_map(r)
+    eligible, aliases, pending = [], {}, set()
+    for i, key in enumerate(ids):
+        rows = r["reviews"].get(key)
+        if not rows or any((other, key) not in edges for other in ids[:i]):
+            pending.add(key)
+            continue
+        if rows[-1]["result"]["verdict"] != "admit":
+            continue
+        # An earlier duplicate could otherwise displace this entrant during a vote.
+        if any(edges[other, key]["relation"] == "duplicate" for other in pending):
+            pending.add(key)
+            continue
+        same = next((other for other in eligible
+                     if edges[other, key]["relation"] == "duplicate"), None)
+        if same:
+            aliases[key] = same
+        else:
+            eligible.append(key)
+    return eligible, aliases
+
+
+def pool(r):
+    return dict(goal=r["study"]["goal"], reviews=r["edges"],
+                candidates={key: {k: item["proposal"][k] for k in ("mechanism", "prediction", "test")}
+                            for key, item in r["ideas"].items()})
+
+
+def book(r):
+    """A withdrawal removes the version from current standings, not from history."""
+    ids, _ = admitted(r)
+    active = set(ids)
+    matches = [m["record"] for m in r["matches"] if "record" in m and set(m["pair"]) <= active]
+    return dict(question=r["study"]["goal"], criterion=r["study"]["criterion"],
+                candidates={k: r["ideas"][k]["proposal"]["title"] for k in ids}, matches=matches)
+
+
+def rankings(r, replay):
+    current = book(r)
+    if current["candidates"]:
+        return replay(current)
+    return dict(groups=[], unrated=[], coverage=dict(scored_pairs=0, possible_pairs=0), matches=[])
+
+
+def contenders(table):
+    return [row["id"] for group in table["groups"]
+            for row in group if row["elo"] == group[0]["elo"]]
+
+
+def select_pair(r, graph, table):
+    """Choose an uncovered reviewed pair. Raw lexical similarity only breaks ties."""
+    ids, _ = admitted(r)
+    played = {tuple(m["pair"]) for m in r["matches"]}
+    groups = {row["id"]: i for i, group in enumerate(table["groups"]) for row in group}
+    scores = {row["id"]: row["elo"] for group in table["groups"] for row in group}
+    leaders = set(contenders(table))
+    options = []
+    for edge in graph["edges"]:
+        a, b = edge["pair"]
+        relation = edge["review"]
+        if (a not in ids or b not in ids or (a, b) in played or not relation
+                or relation["relation"] in {"duplicate", "unrelated"}):
+            continue
+        new = int(a not in groups) + int(b not in groups)
+        bridge = a in groups and b in groups and groups[a] != groups[b]
+        close = relation["score"]
+        contrast = relation["relation"] == "contrast"
+        leading = len(leaders.intersection((a, b)))
+        gap = abs(scores[a] - scores[b]) if not new and not bridge else None
+        key = (new, bridge, contrast, close, leading, -(gap or 0), edge["lexical"] or 0)
+        basis = dict(unrated=new, bridge=bridge, relation=relation, leaders=leading,
+                     rating_gap=gap, lexical=edge["lexical"])
+        options.append((key, edge["pair"], basis))
+    if options:
+        _, pair, basis = max(options, key=lambda x: x[0])
+        return dict(pair=pair, basis=basis,
+                    debate=not played or basis["leaders"] == 2 or basis["bridge"]
+                    or (basis["relation"]["score"] >= 4 and basis["relation"]["relation"] == "contrast"))
+    return None
+
+
+def anonymous(value):
+    if isinstance(value, list):
+        return [anonymous(v) for v in value]
+    if isinstance(value, dict):
+        return {k: anonymous(v) for k, v in value.items()}
+    if isinstance(value, str):
+        return re.sub(r"(?<![a-zA-Z0-9])H[0-9]{4,}(?![0-9])", "该版本", value)
+    return value
+
+
+def ballot(r, match, reverse):
+    """Swap the *whole* exhibit. Do not expose the route, provenance, scores or other vote."""
+    exhibits = []
+    for pos, key in zip("AB", match["pair"]):
+        proposal = r["ideas"][key]["proposal"]
+        data = dict(proposal={k: v for k, v in proposal.items() if k != "change"},
+                    review=r["reviews"][key][-1]["result"])
+        for step in ("opening", "reply"):
+            if step in match:
+                data[step] = match[step][pos]
+        exhibits.append(anonymous(data))
+    return dict(zip("AB", reversed(exhibits) if reverse else exhibits))
+
+
+def arrange(tx, pair):
+    matches = tx.s["research"]["matches"]
+    mid = len(matches) + 1
+    require(not matches or "record" in matches[-1], "another match is open")
+    match = dict(pair, id=f"M{mid:04d}", votes={})
+    matches.append(match)
+    tx.event("pair_selected", revision=tx.s["revision"], **match)
+    if match["debate"]:
+        tx.enqueue("ranking", "opening", f"opening/{mid}", match=mid)
+    else:
+        ask_votes(tx, mid)
+
+
+def ask_votes(tx, mid):
+    for order in ("ab", "ba"):
+        tx.enqueue("ranking", "vote", f"vote/{mid}/{order}", match=mid, order=order)
+
+
+def record_round(tx, job, answer, replay):
+    r = tx.s["research"]
+    mid, action = job["data"]["match"], job["action"]
+    match = r["matches"][mid - 1]
+    require(mid == len(r["matches"]) and "record" not in match, "obsolete match")
+    if action == "opening":
+        match["opening"] = answer
+        tx.enqueue("ranking", "reply", f"reply/{mid}", match=mid)
+    elif action == "reply":
+        match["reply"] = answer
+        ask_votes(tx, mid)
+    else:
+        order = job["data"]["order"]
+        require(order not in match["votes"], "duplicate vote")
+        match["votes"][order] = dict(result=answer, job=job["id"])
+        if len(match["votes"]) == 2:
+            ab, ba = [match["votes"][k]["result"] for k in ("ab", "ba")]
+            match["record"] = dict(id=match["id"], pair=match["pair"], ab=ab["vote"], ba=ba["vote"],
+                                   judge="two separate tasks", reason=ab["reason"] + " / " + ba["reason"])
+            table = rankings(r, replay)
+            match["outcome"] = next(row for row in table["matches"] if row["id"] == match["id"])
+            tx.event("adjudicated", revision=tx.s["revision"], outcome=match["outcome"],
+                     groups=table["groups"], coverage=table["coverage"])
