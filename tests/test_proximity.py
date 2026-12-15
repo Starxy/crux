@@ -77,6 +77,12 @@ class ProximityTest(unittest.TestCase):
         self.assertEqual([edge["embedding"] for edge in graph["edges"]], [-1, 0.8, -0.8])
         self.assertIsNone(graph["edges"][1]["lexical"])
 
+    def test_cosine_is_invariant_to_extreme_finite_vector_scales(self):
+        data = study()
+        data["vectors"] = {"H1": [5e-324, 5e-324], "H2": [5e-324, 5e-324],
+                           "H3": [-1.73e308, -1.73e308]}
+        self.assertEqual([e["embedding"] for e in self.graph(data)["edges"]], [1, -1, -1])
+
     def test_family_needs_every_pair_reviewed_and_similar_even_for_identical_text(self):
         data = study()
         data["candidates"] = {key: {"mechanism": "共同机制"} for key in ("A", "B", "C")}

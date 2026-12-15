@@ -10,8 +10,6 @@ import sys
 import unicodedata
 
 FIELDS = ("mechanism", "prediction", "test")
-
-
 RELATIONS = ("duplicate", "contrast", "equivalent", "complementary", "unrelated", "uncertain")
 
 
@@ -48,7 +46,7 @@ def validate(book):
         for k, v in vectors.items():
             if not (isinstance(v, list) and v and (dimension is None or len(v) == dimension)
                     and all(type(x) in (int, float) and math.isfinite(x) for x in v)
-                    and 0 < math.hypot(*v) < math.inf):
+                    and any(v)):
                 raise ValueError(f"{k}: need equal-length finite nonzero vectors")
             dimension = len(v)
 
@@ -74,6 +72,12 @@ def validate(book):
 def unit(vector):
     norm = math.hypot(*vector.values())
     return {k: x / norm for k, x in vector.items()} if norm else {}
+
+
+def embedding(values):
+    # Rescale before computing the norm so even tiny or huge finite inputs retain direction.
+    scale = max(map(abs, values))
+    return unit({i: x / scale for i, x in enumerate(values)})
 
 
 def cosine(a, b):
@@ -118,7 +122,7 @@ def graph(book):
     pool = book["candidates"]
     ids = sorted(pool)
     fields = {f: tfidf({k: item.get(f, "") for k, item in pool.items()}) for f in FIELDS}
-    vectors = {k: unit(dict(enumerate(v))) for k, v in book.get("vectors", {}).items()}
+    vectors = {k: embedding(v) for k, v in book.get("vectors", {}).items()}
     metric = "embedding" if vectors else "lexical"
     edges = []
     nearest = {i: [] for i in ids}
