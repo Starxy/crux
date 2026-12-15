@@ -7,7 +7,7 @@ from ledger import digest, require, state_hash
 from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
 from protocol import check_answer
-from tournament import admitted, calculator, rankings
+from tournament import admitted, ballot, calculator, rankings
 
 
 def decision_outcomes(revision, research, jobs, successes, credits):
@@ -139,6 +139,8 @@ def audit(snap):
                     exhibits.append(call["packet"]["inputs"]["exhibits"])
                 require(exhibits[0] == {"A": exhibits[1]["B"], "B": exhibits[1]["A"]},
                         "exhibits not swapped")
+                if "review_counts" in match.get("basis", {}):
+                    require(exhibits[0] == ballot(r, match, False), "changed review exhibits")
             children = [k for k, idea in r["ideas"].items() if idea["parents"]]
             stats = research_stats(r, table)
             outcomes.extend(decision_outcomes(record["revision"], r, jobs, successes, stats["contributions"]))

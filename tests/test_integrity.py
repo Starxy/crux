@@ -76,3 +76,29 @@ class IntegrityTests(Scenario):
         for exhibit in judge["exhibits"].values():
             for field in ("verdict", "severity", "contribution", "disposition", "safety", "issue"):
                 self.assertNotIn(field, exhibit["review"])
+
+    def test_both_ballots_keep_earlier_objections_and_checked_passages_without_past_votes(self):
+        class Layered(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "review":
+                    result["objection"] = "narrow range H000002"
+                if packet["action"] == "full":
+                    result.update(evidence=[dict(source="s", quote="读数为 6", support="documented event",
+                                                 claim="one reading", subject="necessary", stance="supports")])
+                return result
+
+        self.start(dict(STUDY, requirements=["sources", "observation"]))
+        run = self.play(Layered(["recheck/H000001"]))
+        ab, ba = [data["exhibits"] for data in self.inputs(run, "vote")[:2]]
+        self.assertEqual(ab, {"A": ba["B"], "B": ba["A"]})
+        for side in ab.values():
+            self.assertIn("narrow range", encode(side))
+            self.assertIn("documented event", encode(side))
+            self.assertNotIn("H000002", encode(side))
+            for key in ("contribution", "verdict", "severity", "novelty", "uptake", "safety"):
+                self.assertNotIn(f'"{key}":', encode(side))
+        from tournament import ballot
+        r = run["state"]["research"]
+        self.assertEqual(r["reviews"]["H000001"][-1]["method"], "recheck")
+        self.assertEqual(ballot(r, r["matches"][0], False), ab)

@@ -170,9 +170,19 @@ def ballot(r, match, reverse):
         omit = {"uptake", "contribution"}
         if "requirements" in r:
             omit.update({"verdict", "safety", "issue", "severity", "disposition", "novelty"})
+        rows = r["reviews"][key]
+        counts = match["basis"].get("review_counts")
+        if counts:
+            rows = rows[:counts[key]]
+
+        def arguments(row):
+            return {k: v for k, v in row["result"].items() if k not in omit}
+
         data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change", "work", "uptake"}},
-                    review={k: v for k, v in r["reviews"][key][-1]["result"].items()
-                            if k not in omit})
+                    review=arguments(rows[-1]))
+        if counts and len(rows) > 1:
+            data["earlier_checks"] = [dict(method=row["method"], findings=arguments(row))
+                                      for row in rows[:-1]]
         for step in ("opening", "reply"):
             if step in match:
                 data[step] = match[step][pos]
@@ -185,7 +195,9 @@ def arrange(tx, pair):
     mid = len(matches) + 1
     require(not matches or "record" in matches[-1], "another match is open")
     match = dict(pair, id=f"M{mid:04d}", votes={})
-    match["basis"] = dict(match["basis"], review_basis=review_basis(tx.s["research"], pair["pair"]))
+    research = tx.s["research"]
+    match["basis"] = dict(match["basis"], review_basis=review_basis(research, pair["pair"]),
+                          review_counts={key: len(research["reviews"][key]) for key in pair["pair"]})
     matches.append(match)
     tx.event("pair_selected", revision=tx.s["revision"], **match)
     if match["debate"]:
