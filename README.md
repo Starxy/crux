@@ -48,7 +48,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 | 针对反例修订假设，保留父版本 | [`$co-scientist-evolution`](.agents/skills/co-scientist-evolution/SKILL.md) |
 | 综合证据、形成综述或撰写论文段落 | [`$co-scientist-meta-review`](.agents/skills/co-scientist-meta-review/SKILL.md) |
 
-[主入口与六个模块的关系图](docs/01-建设方案.md)展示了候选如何进入审查、比较、演化和复审。开放式发现默认先试两条互补路线，已有前提或反例可以直接核查。是否检索、深入、安排锦标赛或结束由当前问题决定。无需填写预算、轮数、角色配额或候选数量。正式比赛按[换序与计分规则](.agents/skills/co-scientist-ranking/references/tournament.md)复核。分数反映比较偏好，科学结论要看独立证据。
+[架构图](docs/architecture/co-scientist-architecture.png)和[设计说明](docs/01-建设方案.md)展示了主入口何时直接交付，以及何时需要生成、审查、比较或修订假设。开放式发现默认先试两条互补路线，已有前提或反例可以直接核查。是否检索、深入、安排锦标赛或结束由当前问题决定。无需填写预算、轮数、角色配额或候选数量。正式比赛按[换序与计分规则](.agents/skills/co-scientist-ranking/references/tournament.md)复核。分数反映比较偏好，科学结论要看独立证据。
 
 ## 研究方法
 
