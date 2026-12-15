@@ -33,3 +33,43 @@ class ResearchLoopExamples(unittest.TestCase):
         self.assertEqual(result["min_common_error_for_pure_gain"], "21/11")
         self.assertEqual(result["example_gain"], "17/11")
         self.assertEqual(len(set(result["exact_ratios"])), 3)
+
+
+class TranscriptTests(unittest.TestCase):
+    def test_a_follow_up_cannot_be_archived_as_complete_before_the_intervention(self):
+        from test_methods import Scenario
+        from test_supervisor import Scripted
+        module = runpy.run_path(str(ROOT / "transcript.py"))
+        case = Scenario()
+        self.addCleanup(case.doCleanups)
+        case.start()
+        single = case.play(Scripted())
+        with self.assertRaisesRegex(ValueError, "revised study"):
+            module["extract"](single, single)
+
+
+class ParentTests(unittest.TestCase):
+    def test_equal_training_fit_and_parent_delta_use_all_six_unseen_cases(self):
+        import copy
+        score = runpy.run_path(str(ROOT / "batches/score.py"))
+        parent = json.loads((ROOT / "batches/prior.json").read_text(encoding="utf-8"))["candidate"]
+        answers = score["reference"]()
+        child = copy.deepcopy(parent)
+        for row in child["forecasts"]:
+            row["value"] = str(answers[row["case_id"]])
+        half = copy.deepcopy(child)
+        half["forecasts"][0]["value"] = "18"
+        pool = {
+            "A": dict(proposal=parent, parents=[]), "B": dict(proposal=half, parents=[]),
+            "C": dict(proposal=child, parents=["A", "B"]),
+        }
+        scores = score["compare"](pool)
+        self.assertEqual(scores["A"]["mae"], 1.375)
+        self.assertEqual(scores["C"]["delta"], -0.5)
+        self.assertEqual(scores["C"]["mae"], 0)
+        self.assertEqual(scores["C"]["against_draft"], -1.375)
+        for invalid in ("18 s", "NaN", "18 或 20"):
+            child["forecasts"][0]["value"] = invalid
+            self.assertIsNone(score["compare"](pool)["C"]["mae"])
+        child["forecasts"].pop(0)
+        self.assertIsNone(score["compare"](pool)["C"]["delta"])
