@@ -1,73 +1,121 @@
-# Crux
+<h1 align="center">
+  <img src="docs/assets/crux-banner.svg" width="960" alt="Crux">
+</h1>
 
-Crux 是面向研究者的科研工作流与 Agent Skills 集合。你可以从一个现象、一组数据或一篇待改的稿件开始，选择适合当前任务的方法，让通用智能体协助设计课题、核查证据、检验假设和撰写论文。
+<p align="center">
+  <strong>数据支持什么结论？下一步该验证什么？</strong><br>
+  Crux 为 AI 助手提供科研技能与工作流，帮你设计课题、核查证据、写论文和回复审稿人。
+</p>
 
-**技能**可以单独安装和调用。**工作流**说明如何把技能用在一个具体的研究任务上，哪些步骤可以省略，以及怎样复核交付物。
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#科研工作流">3 套工作流</a> ·
+  <a href="#技能目录">7 项技能</a> ·
+  <a href="examples/README.md">案例库</a>
+</p>
 
-## 按研究任务开始
+## 快速开始
 
-| 现在要解决的问题 | 工作流 | 可核对的成果 |
-|---|---|---|
-| 一个方向值得研究吗，怎样把它写成可执行的课题？ | [课题设计](workflows/study-design/README.md) | [开题方案](examples/retrieval/proposal.md) |
-| 哪些主张有证据支持，如何改稿或回复审稿人？ | [论文写作与返修](workflows/manuscript-revision/README.md) | [引文改写](examples/citations/revised.tex) · [摘要与审稿回复](examples/poster/README.md) |
-| 同一现象有多种解释，下一项检验应如何选择？ | [Co-Scientist 假设研究](workflows/co-scientist/README.md) | [科研报告](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) |
-
-## 使用 npx 安装
-
-在要使用技能的研究项目中运行。准备好 Git 和包含 npm、npx 的 Node.js。当前验证的 [Skills CLI](https://github.com/vercel-labs/skills) 版本要求 Node.js 22.20 或更高。
+准备好 Git 和 [Node.js 22.20+](https://nodejs.org/)，确认能读取本仓库后，在研究项目目录里运行以下命令。
 
 ```bash
-# 查看可安装的技能
-npx skills add Starxy/crux --list
-
-# 交互选择技能和宿主
 npx skills add Starxy/crux
 ```
 
-若使用 Codex，可以按需选择下面一条命令。默认只安装到当前项目。
+**首次使用，建议选 `co-scientist`。** 按提示选择 Codex、Claude Code 或 Cursor。默认装到当前项目。[安装指南](docs/install.md)
 
-```bash
-# 安装 Crux 的所有公开技能
-npx skills add Starxy/crux --skill "*" --agent codex
+### 试着改一句论文摘要
 
-# 只选择 Co-Scientist 主入口和同组模块
-npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
-
-# 仅安装引文核查、审稿与返修模块
-npx skills add Starxy/crux --skill co-scientist-reflection --agent codex
-```
-
-目前全部 7 项都属于 Co-Scientist，前两条命令安装的内容相同。以后增加其他技能时，第二条仍只选择这一组。单装 `co-scientist` 只会安装主入口和它自带的资料。其他宿主、本地源码、手动复制与 ZIP 导出见[安装指南](docs/install.md)。
-
-## 试一个研究问题
-
-装好主入口后，在目标项目里试下面这条请求。只装了某个专项技能时，用对应名称调用。
+在 Codex 中打开研究项目，粘贴这段请求。教学数据已包含在内。
 
 ```text
-$co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
-上线前甲组 90/100、乙组 450/900，上线后甲组 720/900、乙组 40/100。
-帮我解释这个现象，区分可计算的事实和待验证的原因，建议明天先做哪项检查。
+$co-scientist 请核对这句摘要。
+“新版使检索命中率显著提高了 22%。”
+
+两组查询的命中数 / 查询总数
+上线前  甲组 90/100   乙组 450/900
+上线后  甲组 720/900  乙组 40/100
+
+请改写这句话，并说明还要验证什么。
 ```
 
-这道题中，查询构成变化足以解释总体与组内趋势相反，版本优劣仍需另行检验。可在同一案例中查看[分组复算](examples/retrieval/README.md)、[开题方案](examples/retrieval/proposal.md)、[论文示例](examples/retrieval/manuscript.md)和[模拟审稿回复](examples/retrieval/revision.md)。
+**改写示例**
+
+> 新版上线后，总体命中率从 54% 升至 76%，提高了 **22 个百分点**。甲、乙两组的命中率各下降 **10 个百分点**。
+
+**为什么两组都下降，总体却上升？** 甲组命中率较高，查询占比从 10% 升至 90%，拉高了总体命中率。汇总数据不足以说明新版造成了提升，本例也没有做显著性检验，因此删去了“使”和“显著”。
+
+要判断新版是否更好，可以让两个版本处理**同一批查询**，在相同索引和命中标准下逐条比较。
+
+[分组复算](examples/retrieval/README.md) · [评测方案](examples/retrieval/proposal.md) · [论文示例](examples/retrieval/manuscript.md) · [审稿回复](examples/retrieval/revision.md)
+
+## 科研工作流
+
+每套工作流都说明要准备哪些材料、如何组合技能，以及怎样检查结果。
+
+| 任务 | 可以这样问 |
+| --- | --- |
+| [课题设计](workflows/study-design/README.md) | 我只有两期汇总数据。请设计一次有对照的评测，写成[开题方案](examples/retrieval/proposal.md)。 |
+| [假设研究](workflows/co-scientist/README.md) | 两种模型都准确预测了 30 个读数。只再测一次，[怎样区分它们](examples/instrument/report.md)？ |
+| [论文返修](workflows/manuscript-revision/README.md) | 13 条记录就代表 13 个人吗？请核对原始数据，[修改摘要并回复审稿人](examples/poster/README.md)。 |
 
 ## 技能目录
 
-| 技能 | 适用场景 |
-|---|---|
-| [co-scientist](skills/co-scientist/SKILL.md) | 从问题、数据、稿件或研究笔记开始，组织课题设计、结果复核与后续研究 |
-| [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 从异常观测和文献缺口提出竞争假设 |
-| [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核查证据、寻找反例、审稿与返修 |
-| [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 区分同义改写、暂时难分的机制和预测相反的近邻 |
-| [co-scientist-ranking](skills/co-scientist-ranking/SKILL.md) | 比较候选方案或检验，按需复算锦标赛的相对评分 |
-| [co-scientist-evolution](skills/co-scientist-evolution/SKILL.md) | 针对反例修订假设或检验，保留旧判断和修订理由 |
-| [co-scientist-meta-review](skills/co-scientist-meta-review/SKILL.md) | 综合研究与评审分歧，撰写综述、科研汇报和论文 |
+这 7 项技能（Agent Skills）都能独立安装。主入口 `co-scientist` 也能[调用你选装的专项技能](workflows/co-scientist/README.md#主入口如何调用各模块)。
 
-## 项目与贡献
+| 技能 | 用途 |
+| --- | --- |
+| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、复核结果，或根据研究笔记继续分析 |
+| [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 提出不同解释，列出各自的预测和推翻条件 |
+| [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核对引文、寻找反例、审读稿件和回复审稿人 |
+| [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 找出重复假设，辨别相似解释的预测差异 |
+| [co-scientist-ranking](skills/co-scientist-ranking/SKILL.md) | 比较备选方案，判断哪项检验值得优先做 |
+| [co-scientist-evolution](skills/co-scientist-evolution/SKILL.md) | 根据反例修订假设，保留旧版本和修订理由 |
+| [co-scientist-meta-review](skills/co-scientist-meta-review/SKILL.md) | 梳理评审意见与分歧，撰写综述、研究报告和论文 |
 
-Crux 按研究问题组织工作流。Co-Scientist 是第一套借鉴已有科研智能体设计的实现。未来可以加入 Scientist-Two 或其他方法。当前可安装范围以[技能目录](skills/)为准。
+<details>
+<summary><strong>单项安装示例 · 核查论文引文</strong></summary>
 
-维护者无需运行 `npm install`。在仓库根目录运行 `npm run check` 检查目录与脚本，`npm run skills:list` 查看可发现的技能，`npm run test:install` 用已缓存的 CLI 实测安装。检查与安装测试需要 Python。
+在项目目录中运行以下命令，只安装负责证据核查与审稿的技能。
 
-- [工作流设计](docs/01-建设方案.md) · [研究方法与边界](docs/02-研究方法与边界.md) · [案例索引](examples/README.md)
-- [添加技能与工作流](docs/03-工程设计.md) · [本地检查与验收](docs/04-本地启动与验收.md) · [资料与设计来源](references/README.md)
+```bash
+npx skills add Starxy/crux --skill co-scientist-reflection --agent codex
+```
+
+在 Codex 中附上[原稿与三份模拟摘录](examples/citations/materials.md)，用 `$技能名` 调用。
+
+```text
+$co-scientist-reflection
+只用这三份摘录核对相关工作里的引用。
+保留引用键，直接给我改好的 LaTeX 段落。
+```
+
+对照[改写示例](examples/citations/revised.tex)，看它是否识别出两份报告使用了同一批访客记录。
+
+</details>
+
+<details>
+<summary><strong>查看目录或安装全部技能</strong></summary>
+
+仅查看可安装的技能。
+
+```bash
+npx skills add Starxy/crux --list
+```
+
+为当前项目的 Codex 安装全部技能。
+
+```bash
+npx skills add Starxy/crux --skill "*" --agent codex
+```
+
+每套[科研工作流](#科研工作流)都附有对应的安装命令。手动复制与常见问题见[安装指南](docs/install.md)。
+
+</details>
+
+## 参与贡献
+
+Crux 目前收录了 [Co-Scientist](workflows/co-scientist/README.md) 的独立实现。欢迎用现有技能组合新的工作流，也欢迎引入 Scientist-Two 等其他科研智能体的方法。请附上示例输入、预期结果和复核方法。
+
+- [添加技能与工作流](docs/03-工程设计.md) · [本地检查与验收](docs/04-本地启动与验收.md)
+- [工作流设计](docs/01-建设方案.md) · [研究方法与边界](docs/02-研究方法与边界.md) · [资料来源](references/README.md)

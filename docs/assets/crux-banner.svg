@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="168" viewBox="0 0 960 168" role="img" aria-labelledby="title">
+  <title id="title">Crux</title>
+  <defs>
+    <radialGradient id="sky" cx=".43" cy=".35" r=".74">
+      <stop stop-color="#153e50"/>
+      <stop offset="1" stop-color="#0a192e"/>
+    </radialGradient>
+    <clipPath id="frame"><rect width="960" height="168" rx="12"/></clipPath>
+    <path id="star" d="M0-13Q1-2 10 0Q1 2 0 13Q-1 2-10 0Q-1-2 0-13Z"/>
+    <pattern id="ticks" width="48" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 8V0M12 8V5M24 8V4M36 8V5M48 8V0" fill="none" stroke="#9ad4df" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="960" height="168" fill="url(#sky)"/>
+    <g fill="none" stroke="#81c6d8" stroke-width=".9" opacity=".24">
+      <path d="M-40 19Q80 99 292 196M-30-42Q106 55 350 181M65-45Q165 40 312 106M-20 82Q95 148 227 205"/>
+      <path d="M17 192Q39 80 126-20M80 190Q134 41 195-18M168 200Q198 90 264-19M248 188Q267 114 324 7"/>
+      <path d="M636-32Q732 107 944 189M712-37Q783 75 972 139M800-30Q844 42 995 86M623 75Q699 148 814 190"/>
+      <path d="M633 180Q689 52 811-16M714 195Q797 35 897-16M807 197Q858 89 970-14M891 192Q926 115 984 67"/>
+    </g>
+    <path d="M-12 149Q115 64 331 1M620 160Q852 145 988 39" fill="none" stroke="#75d9c5" stroke-dasharray="3 6" opacity=".66"/>
+    <g fill="url(#ticks)" opacity=".65">
+      <rect width="960" height="8" y="160"/>
+      <rect width="960" height="8" transform="translate(0 8) scale(1 -1)"/>
+    </g>
+    <g fill="none" stroke-linecap="round">
+      <path stroke="#d7ecf6" stroke-width="2" d="M46 65h0m37 74h0M105 21h0m69 91h0M201 79h0M255 135h0M281 33h0M305 95h0M356 139h0M480 25h0M605 34h0M694 106h0M761 48h0M807 14h0M886 55h0M912 123h0M949 90h0"/>
+      <path stroke="#98d4e1" stroke-width="3.5" d="M32 129h0M83 39h0M257 26h0M641 132h0M825 115h0M941 52h0"/>
+    </g>
+    <g fill="#ffcd81">
+      <use href="#star" transform="translate(127 80) scale(.54)"/>
+      <use href="#star" transform="translate(741 139) scale(.44)"/>
+    </g>
+    <g fill="#b2eeeb">
+      <use href="#star" transform="translate(242 104) scale(.34)"/>
+      <use href="#star" transform="translate(862 74) scale(.66)"/>
+    </g>
+    <g transform="translate(333 80)">
+      <path d="M13-46-15 53M-43-13 46 12" stroke="#7cebd8" stroke-width="2"/>
+      <g fill="#85ebd5">
+        <use href="#star" transform="translate(13 -46) scale(.94)"/>
+        <use href="#star" transform="translate(-43 -13) scale(1.08)"/>
+        <use href="#star" transform="translate(46 12) scale(.8)"/>
+        <circle cx="13" cy="25" r="3"/>
+      </g>
+      <use href="#star" transform="translate(-15 53) scale(1.42)" fill="#ffd18a"/>
+    </g>
+    <g fill="#f7fcff" transform="translate(401 42)">
+      <path d="M76 18 62 27C57 19 50 15 41 15 26 15 17 26 17 42S26 69 41 69C51 69 58 65 63 56L77 64C70 77 57 84 41 84 17 84 0 66 0 42S17 0 41 0C56 0 69 6 76 18Z"/>
+      <path d="M86 23H102V34C106 26 113 21 124 22V38C110 37 102 43 102 57V82H86Z"/>
+      <path d="M132 23H148V57Q148 70 160 70C168 70 174 64 174 54V23H190V82H175V74Q169 84 156 84C141 84 132 75 132 59Z"/>
+      <path d="M198 23H217L230 42 243 23H261L239 52 262 82H243L229 62 215 82H197L220 52Z"/>
+    </g>
+  </g>
+</svg>
