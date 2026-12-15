@@ -1,0 +1,81 @@
+{
+  "goal": "相同复位条件下，检验的可区分机制和失效模式是否相同？",
+  "candidates": {
+    "P1": {
+      "mechanism": "孤立最高输入后排空，检测入口限制。",
+      "prediction": "可分4对，无法分辨记忆窗口。",
+      "test": "7,0,0"
+    },
+    "P2": {
+      "mechanism": "维持一单位余额再排空，检测记忆窗口。",
+      "prediction": "可分4对，无法分辨入口限制。",
+      "test": "4,3,3,3,3,0"
+    },
+    "P3": {
+      "mechanism": "维持一单位余额再排空，再让孤立最高输入后排空，分别检测记忆窗口和入口限制。",
+      "prediction": "可分6对，两个独立对照信息来自同批。",
+      "test": "4,3,3,3,3,0,7,0,0"
+    },
+    "P4": {
+      "mechanism": "孤立最高输入后部分排空并维持余额，同时检测记忆窗口和入口限制。",
+      "prediction": "可分5对，五拍窗口下无法分辨入口限制。",
+      "test": "7,1,3,3,3,0"
+    }
+  },
+  "reviews": [
+    {
+      "pair": [
+        "P1",
+        "P2"
+      ],
+      "score": 2,
+      "relation": "complementary",
+      "reason": "分别针对入口和窗口，分开的是不同四对。"
+    },
+    {
+      "pair": [
+        "P1",
+        "P3"
+      ],
+      "score": 4,
+      "relation": "complementary",
+      "reason": "P3 后三拍复用 P1，前段额外区分窗口。"
+    },
+    {
+      "pair": [
+        "P1",
+        "P4"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "都有单次7，P1 可分 H5 和 H6，P4 将两者合并。"
+    },
+    {
+      "pair": [
+        "P2",
+        "P3"
+      ],
+      "score": 4,
+      "relation": "complementary",
+      "reason": "P3 前六拍复用 P2，后段另测入口。"
+    },
+    {
+      "pair": [
+        "P2",
+        "P4"
+      ],
+      "score": 4,
+      "relation": "contrast",
+      "reason": "同为六拍保持余额。P4 可分 H3 和 H4，P2 不能。"
+    },
+    {
+      "pair": [
+        "P3",
+        "P4"
+      ],
+      "score": 4,
+      "relation": "contrast",
+      "reason": "都涉及两个限制。P4 末拍为0时未能区分 H5 和 H6，P3 尚可用 t=8 区分。"
+    }
+  ]
+}

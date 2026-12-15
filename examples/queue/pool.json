@@ -1,0 +1,231 @@
+{
+  "goal": "复位开始后，哪些机制能解释同样的读数？近邻按历史状态、入口限制与尾迹比较。",
+  "candidates": {
+    "H0": {
+      "mechanism": "当前输入截断至3，不保留历史。",
+      "prediction": "4,0 读出 3,0。",
+      "test": "在单个4后输入0。"
+    },
+    "H1": {
+      "mechanism": "当前输入加上一拍溢出后截断至3，早先余额全部丢弃。",
+      "prediction": "6,1,0 读出 3,3,0。",
+      "test": "在单个6后输入1,0。"
+    },
+    "H2": {
+      "mechanism": "当前输入与累积余额合计，每拍读至多3，未读余额无限保留。",
+      "prediction": "7,7,0,0 读出 3,3,3,3。",
+      "test": "连续两次输入7再给两个0。"
+    },
+    "H3": {
+      "mechanism": "当前输入与累积余额合计，每拍读至多3，未读余额截断至4。",
+      "prediction": "两段检验末拍为1和1。",
+      "test": "先试4,3,3,3,3,0，再给7,0,0。"
+    },
+    "H4": {
+      "mechanism": "当前输入截断至6后与累积余额合计，每拍读至多3，未读余额截断至4。",
+      "prediction": "两段检验末拍为1和0。",
+      "test": "先试4,3,3,3,3,0，再给7,0,0。"
+    },
+    "H5": {
+      "mechanism": "仅以最近五拍从零重算，当前输入与累积余额合计，每拍读至多3，未读余额截断至4。",
+      "prediction": "两段检验末拍为0和1。",
+      "test": "先试4,3,3,3,3,0，再给7,0,0。"
+    },
+    "H6": {
+      "mechanism": "仅以最近五拍从零重算，当前输入截断至6后与累积余额合计，每拍读至多3，未读余额截断至4。",
+      "prediction": "两段检验末拍为0和0。",
+      "test": "先试4,3,3,3,3,0，再给7,0,0。"
+    }
+  },
+  "reviews": [
+    {
+      "pair": [
+        "H0",
+        "H1"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "都按3截断。A5 一拍溢出可见，H0 为0，H1 为1。"
+    },
+    {
+      "pair": [
+        "H0",
+        "H2"
+      ],
+      "score": 2,
+      "relation": "contrast",
+      "reason": "H0 忽略积压，H2 永不丢失。A5 为0或1。"
+    },
+    {
+      "pair": [
+        "H0",
+        "H3"
+      ],
+      "score": 2,
+      "relation": "contrast",
+      "reason": "H0 完全丢弃，H3 最多保留4。A5 为0或1。"
+    },
+    {
+      "pair": [
+        "H0",
+        "H4"
+      ],
+      "score": 2,
+      "relation": "contrast",
+      "reason": "H4 限制入口但小幅过载仍保留。A5 为0或1。"
+    },
+    {
+      "pair": [
+        "H0",
+        "H5"
+      ],
+      "score": 2,
+      "relation": "contrast",
+      "reason": "A5 仍在五拍窗口内。H0 为0，H5 为1。"
+    },
+    {
+      "pair": [
+        "H0",
+        "H6"
+      ],
+      "score": 2,
+      "relation": "contrast",
+      "reason": "入口与窗口限制均不影响 A5，H6 为1，H0 为0。"
+    },
+    {
+      "pair": [
+        "H1",
+        "H2"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "B2 前一拍没有过载，H1 为0，H2 的跨拍结余给出1。"
+    },
+    {
+      "pair": [
+        "H1",
+        "H3"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "B2 一拍回声已消失，限容积压仍为1。"
+    },
+    {
+      "pair": [
+        "H1",
+        "H4"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "B2 在入口阈值内，H4 保留1，H1 为0。"
+    },
+    {
+      "pair": [
+        "H1",
+        "H5"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "B2 包含前三拍，H5 为1，H1 为0。"
+    },
+    {
+      "pair": [
+        "H1",
+        "H6"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "B2 两个限制都不活跃，H6 为1，H1 为0。"
+    },
+    {
+      "pair": [
+        "H2",
+        "H3"
+      ],
+      "score": 4,
+      "relation": "contrast",
+      "reason": "C3 无限库存仍给3，限容库存给1。"
+    },
+    {
+      "pair": [
+        "H2",
+        "H4"
+      ],
+      "score": 4,
+      "relation": "contrast",
+      "reason": "C3 无限库存仍给3，限入口加限库存给1。"
+    },
+    {
+      "pair": [
+        "H2",
+        "H5"
+      ],
+      "score": 4,
+      "relation": "contrast",
+      "reason": "C3 尚未越窗，H2 与 H5 分别为3、1。"
+    },
+    {
+      "pair": [
+        "H2",
+        "H6"
+      ],
+      "score": 3,
+      "relation": "contrast",
+      "reason": "C3 尚未越窗，H2 与 H6 分别为3、1。"
+    },
+    {
+      "pair": [
+        "H3",
+        "H4"
+      ],
+      "score": 5,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P1 末拍可分入口限制，分别为1和0。"
+    },
+    {
+      "pair": [
+        "H3",
+        "H5"
+      ],
+      "score": 5,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P2 末拍可分窗口限制，分别为1和0。"
+    },
+    {
+      "pair": [
+        "H3",
+        "H6"
+      ],
+      "score": 4,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P3 诊断位分别为11和00。"
+    },
+    {
+      "pair": [
+        "H4",
+        "H5"
+      ],
+      "score": 4,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P3 诊断位分别为10和01。"
+    },
+    {
+      "pair": [
+        "H4",
+        "H6"
+      ],
+      "score": 5,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P2 末拍入口限制不活跃，分别为1和0。"
+    },
+    {
+      "pair": [
+        "H5",
+        "H6"
+      ],
+      "score": 5,
+      "relation": "equivalent",
+      "reason": "36 行均相同。P1 末拍窗口未截断，分别为1和0。"
+    }
+  ]
+}
