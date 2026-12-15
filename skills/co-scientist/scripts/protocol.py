@@ -243,7 +243,12 @@ def make_packet(action, inputs, feedback_version=0):
             "decide", "generate", "evolve", "review", "full", "recheck", "observation", "simulation"):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
-    return dict(role=role, action=action, skill_hash=skill_hash(role), instruction=PROMPTS[action],
+    instruction = PROMPTS[action]
+    if "predictions" in inputs:
+        instruction += ("predictions 只对照当前合格版本的点预测。shared 为共同预测，manual 须另外核对。"
+                        "most_separating 所列各条件可区分的预测序列对最多，不能依人数或分差投票。"
+                        "核对单位、分辨率、成本和授权，必要时另拟可行的对照。严守封存和盲测条件。")
+    return dict(role=role, action=action, skill_hash=skill_hash(role), instruction=instruction,
                 references={k: digest(v) for k, v in guides(action).items()},
                 inputs=inputs, feedback_version=feedback_version, schema=schema(spec))
 

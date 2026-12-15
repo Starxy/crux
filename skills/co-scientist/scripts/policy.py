@@ -3,6 +3,7 @@ from collections import Counter
 
 from budget import match_cost, proposal_cost, review_cost
 from methods import GENERATION, for_action
+from predictions import for_pair
 
 
 def signals(stats):
@@ -74,6 +75,13 @@ def propose_action(r, info, spendable):
     unresolved = set(stats["unresolved"])
     for game in r["matches"]:
         if game["id"] in unresolved:
+            cases = for_pair(info.get("predictions"), game["pair"])
+            if cases:
+                for key in game["pair"]:
+                    option = f"observation/{key}"
+                    if option not in recent:
+                        propose(option, f"{game['id']} 双方在 {'、'.join(cases)} 上预测不同。"
+                                "可查授权材料中的独立观测，避开封存数据。缺少观测时可交付判别检验")
             for key in game["pair"]:
                 if f"recheck/{key}" not in recent:
                     propose(f"recheck/{key}", "对争议票找新的判别依据，再考虑重评")

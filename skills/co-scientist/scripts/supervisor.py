@@ -8,6 +8,7 @@ from protocol import EVIDENCE, check_answer, make_packet, schema
 from outcomes import research_stats
 from memory import entries, for_worker, recall
 from methods import ASSESS
+from predictions import contrasts
 from policy import propose_action, selection, weights as role_weights
 from research import Research, evolve, launch_routes, new_research, propose, queue, schedule_proposal, synopsis
 from tournament import admitted, arrange, contenders, latest_games, pool
@@ -201,6 +202,8 @@ class Supervisor(Research):
         info = dict(plan=r["plan"], deferred=r["deferred"], blocked=blocked(r), proposals=synopsis(r), progress=progress(r, table),
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
                     previous_decisions=r["decisions"][-3:])
+        if predictions := contrasts(r):
+            info["predictions"] = predictions
         if r.get("source_gap"):
             info["source_gap"] = r["source_gap"]
         if action == "decide":

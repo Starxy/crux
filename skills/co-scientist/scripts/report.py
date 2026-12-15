@@ -6,6 +6,7 @@ from evidence import SUBJECTS, audit_evidence, blocked_by, premise_effect, sourc
 from ledger import digest, require, state_hash
 from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
+from predictions import contrasts
 from protocol import check_answer
 from tournament import admitted, ballot, calculator, rankings
 
@@ -145,7 +146,7 @@ def audit(snap):
             stats = research_stats(r, table)
             outcomes.extend(decision_outcomes(record["revision"], r, jobs, successes, stats["contributions"]))
             history.append(dict(revision=record["revision"], candidates=len(r["ideas"]),
-                                contributions=stats["contributions"], strategy=stats,
+                                contributions=stats["contributions"], strategy=stats, predictions=contrasts(r),
                                 reviews=sum(map(len, r["reviews"].values())), edges=len(r["edges"]),
                                 children=children, matches=sum("record" in m for m in r["matches"]),
                                 child_matches=sum("record" in m and bool(set(m["pair"]) & set(children))
@@ -202,6 +203,52 @@ def proposal_lines(p):
     if p["forecasts"]:
         lines.append("- 留出预测　" + "，".join(prose(f["case_id"]) + " = " + prose(f["value"])
                                          for f in p["forecasts"]))
+    return lines
+
+
+def prediction_lines(study, data, *, brief=False):
+    if not data:
+        return []
+    limit = 6 if brief else None
+
+    def omitted(items, label):
+        if limit and len(items) > limit:
+            lines.append(f"- 另有 {len(items) - limit} 项{label}，详见完整记录。")
+
+    lines = ["", "## 共同预测与可区分的条件", ""]
+    profiles = data["profiles"]
+    if profiles:
+        lines.append(f"当前 {len(data['eligible'])} 个合格版本在可比条件下给出 {len(profiles)} 套数值预测。"
+                     "相同预测只计一次，仍保留各自的机制。")
+    if shared := data["shared"]:
+        shown = list(shared.items())[:limit]
+        lines += ["", "- 共同预测　" + "，".join(f"{prose(k)} = {prose(v)}" for k, v in shown)]
+        omitted(shared, "共同预测")
+    if best := data["most_separating"]:
+        names = prose("、".join(best[:limit]))
+        if limit and len(best) > limit:
+            names += f" 等 {len(best)} 项"
+        lines += ["", names + " 能区分的预测对最多。", ""]
+        differences = data["differences"]
+        order = sorted(differences, key=lambda case: -differences[case]["separated_pairs"])
+        for case in order[:limit]:
+            row = differences[case]
+            readings = "，".join("、".join(group["versions"]) + " → " + prose(group["value"])
+                               for group in row["groups"])
+            lines.append(f"- {prose(case)}（{prose(study['cases'][case])}）　{readings}。"
+                         f"可区分 {row['separated_pairs']} / {data['pairs']} 对预测。")
+        omitted(order, "分歧")
+        lines += ["", "先核对单位、测量分辨率、误差和获取成本。盲测数据须继续封存，可另拟独立对照。"
+                  "若读数与所有预测都不符，应复查共同前提。"]
+    elif profiles:
+        lines += ["", "这批可比条件无法区分各版本。可改换输入或观测量，寻找预测会分开的情形。"]
+    if data["manual"]:
+        lines += ["", "以下条件有缺项、重复或非纯数字，须另核对，未用于分组。"]
+        for case, versions in list(data["manual"].items())[:limit]:
+            lines.append(f"- {prose(case)}　" + "、".join(versions))
+        omitted(data["manual"], "待核条件")
+    if profiles:
+        lines += ["", "以上只比较同一条件下的点预测，不能证明预测正确，也不改变排名。"]
     return lines
 
 
@@ -302,8 +349,11 @@ def brief_report(snapshot, info):
             lines.append("- 待核　" + prose(gap))
         if overview:
             lines += ["", "- 分歧　" + prose(overview["disagreements"]),
-                      "- 局限　" + prose(overview["limitations"]), "", "## 下一项检验", "",
-                      prose(overview["next_test"]), "", "改判条件　" + prose(overview["change_if"])]
+                      "- 局限　" + prose(overview["limitations"])]
+        lines.extend(prediction_lines(study, last["predictions"], brief=True))
+        if overview:
+            lines += ["", "## 下一项检验", "", prose(overview["next_test"]),
+                      "", "改判条件　" + prose(overview["change_if"])]
         if r.get("deferred"):
             lines += ["", f"还有 {len(r['deferred'])} 项延期安排，见完整研究记录。"]
     if status["pending"]:
@@ -408,6 +458,7 @@ def report(snapshot, *, brief=False):
         for m in r["matches"]:
             outcome = m.get("outcome", {}).get("status", "pending")
             lines.append(f"- {m['id']}　{' / '.join(m['pair'])}　{outcome}")
+        lines.extend(prediction_lines(study, info["revisions"][-1]["predictions"]))
         lines += ["", "## 候选与反例", ""]
         _, aliases = admitted(r)
         for key, idea in r["ideas"].items():
