@@ -67,7 +67,7 @@ $co-scientist
 
 这 7 项技能（Agent Skills）都能独立安装。完整的 [Co-Scientist 研究循环](workflows/co-scientist/README.md#主入口如何调用各模块)让多个任务并行提出、审查和比较假设。修订版重新参赛，评审意见传入后续任务。可加入新证据、暂停或从已有记录续研。
 
-研究时可以指定本地资料库、外部文献和已接入的计算工具。主持者根据证据缺口、不同方向的进展和剩余资源选择下一步。补交材料后可以回查原判断，重审受影响的假设。
+研究时可以指定本地资料库、外部文献和已接入的计算工具。主持者根据证据缺口、不同方向的进展和剩余资源选择下一步。补交材料后可以回查原判断，重审受影响的假设。证据还不足以选出一种解释时，可以[对照各自的预测，选择一次最有用的补测](examples/research-loop/decision/README.md)。
 
 [运行与续研](skills/co-scientist/references/runtime.md) · [检索与查新](skills/co-scientist/references/sources.md) · [补交观测的案例](examples/research-loop/README.md) · [四组算力对照](examples/scaling/README.md) · [调度与验收](docs/05-Co-Scientist调度与验收.md)
 

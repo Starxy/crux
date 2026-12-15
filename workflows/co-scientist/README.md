@@ -53,7 +53,7 @@ python -I -S .agents/skills/co-scientist/scripts/runtime.py report study-01 --br
 python -I -S .agents/skills/co-scientist/scripts/runtime.py audit study-01 --out audit-01.json
 ```
 
-先读简报里的判断、分歧与下一项检验。发生过改题、撤回或补交新材料时，对照上一版，核实哪些解释受到了影响。省略 `--brief` 可查看每份评审、来源片段、争议和延期任务。输出文件名应当尚未使用。实例如[补交同题配对表](../../examples/research-loop/README.md)和[从研究者草案继续](../../examples/research-loop/batches/README.md)。
+先读简报里的判断、分歧与下一项检验。发生过改题、撤回或补交新材料时，对照上一版，核实哪些解释受到了影响。省略 `--brief` 可查看每份评审、来源片段、争议和延期任务。输出文件名应当尚未使用。如果没有可比较的组首，先看合格版本的共同预测和分歧条件，再按误差界、预算与可用材料选择下一项检验。可对照[一次补测的决策过程](../../examples/research-loop/decision/README.md)。续研实例如[补交同题配对表](../../examples/research-loop/README.md)和[从研究者草案继续](../../examples/research-loop/batches/README.md)。
 
 ## 一个入口，六个专长
 
