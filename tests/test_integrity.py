@@ -4,7 +4,7 @@ from copy import deepcopy
 from test_methods import Scenario
 from test_supervisor import Scripted, STUDY
 from ledger import transaction, encode
-from report import audit
+from report import audit, report
 from tournament import admitted
 
 
@@ -102,3 +102,28 @@ class IntegrityTests(Scenario):
         r = run["state"]["research"]
         self.assertEqual(r["reviews"]["H000001"][-1]["method"], "recheck")
         self.assertEqual(ballot(r, r["matches"][0], False), ab)
+
+    def test_empty_feedback_is_identified_without_echoing_answer_content(self):
+        class Blank(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "feedback":
+                    result.update(pattern="", exception="unrelated private answer text")
+                return result
+
+        self.start()
+        run = self.play(Blank(), check=False)
+        self.assertEqual(run["status"]["status"], "needs_resolution")
+        error = run["calls"][-1]
+        self.assertEqual(error["packet"]["action"], "feedback")
+        self.assertIn("output.pattern", error["error"])
+        self.assertIn("output.pattern", encode(run["status"]["pending"]))
+        self.assertNotIn("unrelated private", encode(run["status"]["pending"]))
+        self.assertIn("output.pattern", report(run))
+        self.assertEqual(error["packet"]["schema"]["properties"]["pattern"]["minLength"], 1)
+        with transaction(self.folder) as tx:
+            tx.retry(error["job"], "confirmed the previous computation is complete")
+        done = self.play(Scripted())
+        self.assertEqual(done["calls"][:len(run["calls"])], run["calls"])
+        self.assertEqual(audit(done)["attempts"]["failed"], 1)
+        self.assertEqual(done["status"]["status"], "complete")

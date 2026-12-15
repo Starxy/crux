@@ -1,6 +1,7 @@
 """Transactional local queue. Only the coordinator mutates the research record."""
 import hashlib
 import json
+import re
 import secrets
 import sqlite3
 import time
@@ -181,10 +182,17 @@ class Ledger:
             reason = "limit"
         else:
             reason = "running"
+        pending = [{k: j[k] for k in ("id", "name", "role", "status")} for j in waiting]
+        for item in pending:
+            if item["status"] == "failed":
+                row = self.db.execute("SELECT error FROM calls WHERE job=? ORDER BY id DESC LIMIT 1",
+                                      (item["id"],)).fetchone()
+                if row and re.fullmatch(r"invalid worker result \([a-z ]+output[.\w\[\]]*\)", row[0] or ""):
+                    item["validation"] = row[0]
         return dict(status=reason, revision=s["revision"], limit=s["limit"], workers=s["workers"],
                     mode=s["config"].get("mode"), ablate=s["config"].get("ablate"), change_pending=bool(s.get("change")),
                     usage=self.usage(), captured=s["captured"],
-                    pending=[{k: j[k] for k in ("id", "name", "role", "status")} for j in waiting])
+                    pending=pending)
 
     def capture(self, flow):
         s = self.s

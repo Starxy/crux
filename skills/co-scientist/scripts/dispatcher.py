@@ -27,6 +27,13 @@ async def perform(folder, flow, worker, item, timeout):
     except (ValueError, TypeError, KeyError) as exc:
         # Do not persist raw stderr, process environment or response excerpts in errors.
         category, unknown = f"invalid worker result ({type(exc).__name__})", False
+        if result is not None and "schema" in item["packet"]:
+            # Revalidate against our own schema. Only its closed field paths appear in errors.
+            from protocol import validate
+            try:
+                validate(item["packet"]["schema"], result)
+            except ValueError as field:
+                category = f"invalid worker result ({field})"
     except Exception as exc:
         category, unknown = type(exc).__name__, True
     with transaction(folder) as tx:

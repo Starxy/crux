@@ -476,5 +476,7 @@ def report(snapshot, *, brief=False):
                              f"{prose(used['reason'])}　影响　{prose(used['effect'])}")
     if state["pending"]:
         lines += ["", "## 未完成任务", ""]
-        lines.extend(f"- {j['id']}　{j['name']}　{j['status']}" for j in state["pending"])
+        for item in state["pending"]:
+            error = "　" + prose(item["validation"]) if "validation" in item else ""
+            lines.append(f"- {item['id']}　{item['name']}　{item['status']}{error}")
     return "\n".join(lines).rstrip() + "\n"
