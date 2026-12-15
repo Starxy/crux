@@ -66,6 +66,8 @@ class CliTest(unittest.TestCase):
         info = self.cli_run("audit")
         self.assertFalse(info["all_successes_distinct_codex"])
         self.cli_run("report", "--out", "result.md")
+        self.cli_run("report", "--brief", "--out", "brief.md")
+        self.assertIn("研究简报", (self.work / "brief.md").read_text(encoding="utf-8"))
         self.assertIn("未完成任务", (self.work / "result.md").read_text(encoding="utf-8"))
         self.cli_run("extend", "4")
         self.assertEqual(self.cli_run("status")["limit"], 6)

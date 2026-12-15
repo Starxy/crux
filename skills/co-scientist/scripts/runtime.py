@@ -97,6 +97,8 @@ def parse():
             c.add_argument("--target", action="append", default=[], help="favor a candidate (repeatable)")
             c.add_argument("--record", help="return one complete record, including long passages")
             c.add_argument("--revision", type=int)
+        if name == "report":
+            c.add_argument("--brief", action="store_true", help="decision, evidence limits, changes and next test")
         if name in {"report", "export", "audit", "recall"}:
             c.add_argument("--out", help="new output file, stdout by default")
     args = p.parse_args()
@@ -241,7 +243,7 @@ def main():
         with transaction(args.folder, write=False) as tx:
             snapshot = tx.snapshot()
         if args.command == "report":
-            output(report(snapshot), args.out)
+            output(report(snapshot, brief=args.brief), args.out)
         elif args.command == "audit":
             output(audit(snapshot), args.out)
         else:

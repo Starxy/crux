@@ -201,9 +201,94 @@ def proposal_lines(p):
     return lines
 
 
-def report(snapshot):
+def changes(state):
+    """Compare two research versions without reusing the previous ranking."""
+    if not state.get("history"):
+        return []
+    previous = state["history"][-1]
+    old, now = previous["research"], state["research"]
+    left, right = set(admitted(old)[0]), set(admitted(now)[0])
+    lines = [f"## 从第 {previous['revision']} 版到第 {state['revision']} 版", ""]
+    if old["overviews"]:
+        lines.append("- 旧版判断（仅供复核）　" + prose(old["overviews"][-1]["result"]["conclusion"]))
+    for field, name in (("goal", "研究问题"), ("criterion", "比较标准")):
+        if old["study"][field] != now["study"][field]:
+            lines.append(f"- 原{name}　" + prose(old["study"][field]))
+    new = sorted(set(now["study"].get("sources", {})) - set(old["study"].get("sources", {})))
+    if new:
+        lines.append("- 新增材料　" + prose("、".join(new)))
+    for person in now.get("scientists", []):
+        if person["revision"] == state["revision"]:
+            lines.append(f"- 研究者意见　{person['target']}　" + prose(person["comment"]))
+    for key in sorted(right - left):
+        lines.append(f"- 新获比较资格　{key}　" + prose(now["ideas"][key]["proposal"]["title"]))
+    for key in sorted(left - right):
+        reasons = blocked_by(now, key)
+        title = prose(now["ideas"][key]["proposal"]["title"])
+        if not now["reviews"].get(key) and key not in now.get("withdrawn", {}):
+            lines.append(f"- 待重新审查　{key}　{title}")
+            continue
+        if not reasons:
+            reasons = ["同义归并或尚缺关系核对"]
+        lines.append(f"- 当前失去比较资格　{key}　{title}　" + prose("，".join(reasons)))
+    lines.append("资格变化仅说明比较条件的核对结果。旧版票数和名次没有带入本版。")
+    return lines
+
+
+def brief_report(snapshot, info):
+    state, status = snapshot["state"], snapshot["status"]
+    r = state.get("research")
+    study = r["study"] if r else state["config"]["study"]
+    lines = ["# 研究简报", "", prose(study["goal"]), "",
+             f"第 {state['revision']} 版　`{status['status']}`　已派发 {state['issued']} / {state['limit']} 项"]
+    if not r:
+        notes = state.get("baseline", [])
+        if notes:
+            lines += ["", "## 单助手最近一次提交", "", *proposal_lines(notes[-1])]
+        else:
+            lines += ["", "尚未收到研究结果。"]
+    else:
+        settled = status["status"] in ("complete", "insufficient")
+        overview = r["overviews"][-1]["result"] if settled and r["overviews"] else None
+        if not overview:
+            lines += ["", "本版尚无最终综述。等待未结工作或处理下方列出的风险与缺口。"]
+        else:
+            lines += ["", "## 当前判断", ""]
+            if status["status"] == "insufficient":
+                lines += ["**尚无满足全部比较条件的候选。**", ""]
+            lines += [prose(overview["conclusion"])]
+            if overview.get("evidence"):
+                keys = list(dict.fromkeys(ref["source"] for ref in overview["evidence"]))
+                lines += ["", "依据　" + prose("、".join(keys)) + "。引文与适用范围见完整记录。"]
+        if diff := changes(state):
+            lines += ["", *diff]
+        last = info["revisions"][-1]
+        coverage = last["standings"]["coverage"]
+        undecided = last["strategy"]["unresolved"]
+        lines += ["", "## 证据与分歧", "",
+                  f"{len(admitted(r)[0])} / {len(r['ideas'])} 项具备比较资格。"
+                  f"有效配对 {coverage['scored_pairs']} / {coverage['possible_pairs']}，"
+                  f"分歧或弃权 {len(undecided)} 对。偏好票不能证明机制成立。"]
+        for hold in r.get("holds", []):
+            lines.append("- 等待研究者处理风险　" + prose("，".join(hold["reasons"])))
+        for gap in r.get("source_gap", {}).values():
+            lines.append("- 待核　" + prose(gap))
+        if overview:
+            lines += ["", "- 分歧　" + prose(overview["disagreements"]),
+                      "- 局限　" + prose(overview["limitations"]), "", "## 下一项检验", "",
+                      prose(overview["next_test"]), "", "改判条件　" + prose(overview["change_if"])]
+        if r.get("deferred"):
+            lines += ["", f"还有 {len(r['deferred'])} 项延期安排，见完整研究记录。"]
+    if status["pending"]:
+        lines += ["", f"未结任务 {len(status['pending'])} 项。用 `status` 核对任务编号和状态。"]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def report(snapshot, *, brief=False):
     s, state = snapshot["state"], snapshot["status"]
     info = audit(snapshot)
+    if brief:
+        return brief_report(snapshot, info)
     r = s.get("research")
     study = r["study"] if r else s["config"]["study"]
     usage = state["usage"]
@@ -247,7 +332,7 @@ def report(snapshot):
             for row in r["scientists"]:
                 lines.append(f"- 第 {row['revision']} 版 {row['target']}　{prose(row['reviewer'])}"
                              f"（{prose(row['expertise'])}）　{prose(row['recommendation'])}　"
-                             f"{prose(row['comment'])}。改判条件　{prose(row['change_if'])}。"
+                             f"{prose(row['comment'])}　改判条件　{prose(row['change_if'])}　"
                              f"利益冲突　{prose(row['conflict'])}")
             for row in r["interventions"]:
                 lines.append(f"- 第 {row['revision']} 版 {row['target']}　{row['action']}　{prose(row['reason'])}")
@@ -275,6 +360,8 @@ def report(snapshot):
                         f"　{prose(expert['person'])}（{prose(expert['source'])}）")
                     lines.append(f"- {prose(expert['specialty'])}{name}　{prose(expert['question'])}"
                                  f"　回避检查　{prose(expert['conflict_check'])}")
+        if diff := changes(s):
+            lines += ["", *diff]
         if r.get("deferred"):
             lines += ["", "## 延期工作", "", "以下为当时未能在剩余额度内完成的工作，追加后按当前资格重估。"]
             for entry in r["deferred"]:
@@ -314,7 +401,7 @@ def report(snapshot):
             for row in r["reviews"].get(key, []):
                 v = row["result"]
                 method = row.get("method", "review")
-                lines.append(f"- 审查 `{method}` / `{v['verdict']}`　{prose(v['objection'])}。{prose(v['change_if'])}")
+                lines.append(f"- 审查 `{method}` / `{v['verdict']}`　{prose(v['objection'])}　改判条件　{prose(v['change_if'])}")
                 if method == "simulation":
                     has_run = row.get("run_observed")
                     mode = "有计算说明和工具记录，仍需复算" if has_run else (
@@ -386,7 +473,7 @@ def report(snapshot):
             used = (call["result"] or {}).get("uptake") if call["status"] == "done" else None
             if used:
                 lines.append(f"- 第 {call['id']} 项　{prose(used['disposition'])}　"
-                             f"{prose(used['reason'])}。{prose(used['effect'])}")
+                             f"{prose(used['reason'])}　影响　{prose(used['effect'])}")
     if state["pending"]:
         lines += ["", "## 未完成任务", ""]
         lines.extend(f"- {j['id']}　{j['name']}　{j['status']}" for j in state["pending"])
