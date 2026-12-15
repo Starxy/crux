@@ -32,6 +32,10 @@ def prices(r, choices, pair):
     costs = dict(batch=proposal * 2, expand=proposal, route=proposal, evolve=proposal, combine=proposal, branch=2 * proposal,
                  decompose=3, discover=2 + (review_cost(r) + 1) * len(r["ideas"]),
                  compare=match_cost(pair) if pair else 0, finish=0, wait=0)
+    if not r.get("routes_open", True):
+        costs["discover"] = 2
+        old = sum(key not in r["withdrawn"] for key in r["ideas"])
+        costs["provisional"] = old * (1 + review_cost(r)) + (2 + len(r["pending_ideas"])) * proposal - 1
     return {choice: costs.get(choice.split("/")[0], 1) for choice in choices}
 
 
@@ -53,6 +57,9 @@ def propose_action(r, info, spendable):
                 propose(option, "已有初审完成，另一条路线尚在运行，可并行核查计划中的独立方向")
     if info.get("continued"):
         reasons.append(dict(choice="continue", reason="研究者追加了资源，复核上次综述尚未解决的问题"))
+    if info.get("source_gap"):
+        propose("discover", "必要来源缺失，检查先前检索的失败和材料范围，优先考虑不同的核对办法")
+        propose("provisional", "原始观测可能仍能支持有条件的判断，避免声称满足比较条件")
     if any("外部依据" in reason for gaps in info["blocked"].values() for reason in gaps):
         propose("discover", "尚无可核对的外部依据，先找先例或反证")
     for key in targets:

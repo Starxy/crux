@@ -532,3 +532,55 @@ class IndependentSourceTests(Scenario):
         snap = self.play(Context("working"))
         for full in self.inputs(snap, "full"):
             self.assertIn("No shared data were validated.", full["study"]["sources"].values())
+
+
+class MissingSourceChoiceTests(Scenario):
+    def test_supervisor_can_repair_a_failed_verification_before_any_expensive_work(self):
+        class RetrySource(HostLookup):
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "confirm":
+                    self.condition = "working"
+                return answer
+
+        self.start(dict(STUDY, requirements=["external", "independent"]))
+        run = self.play(RetrySource("different_quote", ["discover", "finish"]))
+        calls = run["calls"]
+        self.assertEqual([c["packet"]["action"] for c in calls[:6]],
+                         ["plan", "discover", "confirm", "decide", "discover", "confirm"])
+        before = calls[3]["packet"]["inputs"]
+        self.assertIn("external", before["source_gap"])
+        self.assertEqual(before["predecision"]["suggested"], "discover")
+        self.assertEqual(before["predecision"]["costs"]["discover"], 2)
+        self.assertIn("provisional", before["choices"])
+        self.assertEqual(self.inputs(run, "discover")[-1]["queries"], ["measure at 2 Hz"])
+        self.assertIn("shared data", encode(self.inputs(run, "generate")[0]["study"]))
+        self.assertEqual(run["state"]["revision"], 1)
+        self.assertEqual([q["status"] for q in run["state"]["research"]["study"]["searches"]],
+                         ["unverified", "found"])
+        decision = audit(run)["allocation"]["outcomes"][0]
+        self.assertEqual([job["action"] for job in decision["tasks"]], ["discover"])
+
+    def test_researcher_can_get_a_conditional_result_or_stop_if_only_metadata_remains(self):
+        for choice in ("provisional", "finish"):
+            self.start(dict(STUDY, requirements=["external", "independent"]))
+            snap = self.play(HostLookup("different_quote", [choice, "finish"]))
+            plan = self.inputs(snap, "decide")[0]
+            self.assertEqual(set(plan["choices"]), {"discover", "provisional", "finish"})
+            self.assertIn("external", self.inputs(snap, "overview")[-1]["source_gap"])
+            self.assertFalse(snap["samples"][-1]["eligible"])
+            self.assertEqual(bool(self.inputs(snap, "verify")), choice == "provisional")
+            self.assertEqual(snap["status"]["status"], "insufficient")
+            self.assertEqual(audit(snap)["allocation"]["outcomes"][0]["choice"], choice)
+
+    def test_failed_initial_search_can_resume_after_an_insufficient_overview(self):
+        self.start(dict(STUDY, requirements=["external"]), budget=5)
+        failed = self.play(HostLookup("different_quote"))
+        self.assertEqual(failed["status"]["status"], "insufficient")
+        self.assertFalse(self.inputs(failed, "generate"))
+        with transaction(self.folder) as tx:
+            tx.extend(24)
+        final = self.play(HostLookup("working", ["discover", "finish"]))
+        self.assertEqual(failed["calls"], final["calls"][:len(failed["calls"])])
+        self.assertEqual(len(final["samples"][-1]["eligible"]), 2)
+        self.assertEqual(final["status"]["status"], "complete")

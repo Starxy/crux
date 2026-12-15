@@ -47,6 +47,17 @@ def validate_requirements(study):
             and len(set(needs)) == len(needs), "invalid study requirements")
 
 
+def source_gap(research):
+    """Detect missing material before spending the budget on proposals that cannot qualify."""
+    needs, study = set(research["requirements"]), research["study"]
+    missing = {}
+    if "external" in needs and not any(row["external"] for row in study.get("catalog", {}).values()):
+        missing["external"] = "未核实可用的外部原文"
+    if not study.get("sources") and needs.intersection({"sources", "observation"}):
+        missing["sources"] = "没有可用于核对主张或观测的原文"
+    return missing
+
+
 def necessary(research):
     needs = set(research.get("requirements", ()))
     methods = []

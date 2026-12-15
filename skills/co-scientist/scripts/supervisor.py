@@ -142,6 +142,13 @@ class Supervisor(Research):
         # review (and in the case of a match, both votes) before that reservation.
         ablate = tx.s["config"].get("ablate")
         options = {}
+        if not r["routes_open"] and r.get("source_gap"):
+            if remaining >= 3:
+                options["discover"] = "根据失败原因在原授权范围内改查原文。用 focus 写新的定位或查询"
+            if remaining >= 1 + review_cost(r) + (0 if r["ideas"] else 1):
+                options["provisional"] = "现有资料仍可做条件分析。启动原计划，保留证据要求，未满足时不能入赛"
+            options["finish"] = "说明缺少的材料、实查结果和可行的下一项核对"
+            return options
         if remaining >= 2 and (not r["decisions"] or r["decisions"][-1]["choice"] != "recall"):
             options["recall"] = "focus 填记录编号或主题，回查一份原始记录或一组相关依据后再决策"
         if ablate != "meta-review" and remaining >= 3 and r["ideas"] and (not r["overviews"] or
@@ -194,6 +201,8 @@ class Supervisor(Research):
         info = dict(plan=r["plan"], deferred=r["deferred"], blocked=blocked(r), proposals=synopsis(r), progress=progress(r, table),
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
                     previous_decisions=r["decisions"][-3:])
+        if r.get("source_gap"):
+            info["source_gap"] = r["source_gap"]
         if action == "decide":
             remaining = s["limit"] - s["issued"] - 1
             if "recall" in job["data"]:
@@ -269,7 +278,9 @@ class Supervisor(Research):
             elif act == "survey":
                 queue(tx, "overview", job["id"], reason=answer["focus"], stage="intermediate")
             elif act == "discover":
-                queue(tx, "discover", job["id"], queries=[answer["focus"]], initial=False)
+                queue(tx, "discover", job["id"], queries=[answer["focus"]], initial=not r["routes_open"])
+            elif act == "provisional":
+                launch_routes(tx)
             elif act == "expand":
                 queue(tx, "generate", f"expand/{job['id']}", route=answer["focus"],
                       methods=selection(answer, inputs, "generate"))

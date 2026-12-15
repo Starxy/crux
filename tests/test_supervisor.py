@@ -21,7 +21,8 @@ class Scripted(Fixture):
     def draft(self, packet):
         action, data = packet["action"], packet["inputs"]
         if action == "decide":
-            choice = next(self.actions, "finish")
+            default = "provisional" if "provisional" in data["choices"] else "finish"
+            choice = next(self.actions, default)
             if choice == "leader":
                 choice = "evolve/" + data["progress"]["leaders"][0]
             return dict(choice=choice, reason="addresses assumptions", focus="measure at 2 Hz", methods=[])

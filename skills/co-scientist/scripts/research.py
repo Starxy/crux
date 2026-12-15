@@ -1,7 +1,7 @@
 """Durable handoffs between proposal, review, proximity, debate and revision."""
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, premise_capacity, proposal_cost, reservations, review_cost
-from evidence import blocked, necessary, observed_calculation, requested, source_coverage
+from evidence import blocked, necessary, observed_calculation, requested, source_coverage, source_gap
 from memory import context, for_worker, prior_overview
 from outcomes import track
 from library import attach_search, confirm_leads
@@ -74,7 +74,9 @@ def settle_search(tx, job, answer):
     tx.event("search", job=batch["job"], confirmed=len(records), leads=len(batch["leads"]))
     if batch["initial"]:
         r["study"] = updated
-        launch_routes(tx)
+        r["source_gap"] = source_gap(r)
+        if not r["source_gap"]:
+            launch_routes(tx)
     elif updated.get("sources", {}) != r["study"].get("sources", {}):
         # A new body of evidence needs a clean table and fresh assessments.
         s.setdefault("history", []).append(dict(revision=s["revision"], research=r))
@@ -306,11 +308,7 @@ class Research:
             r["plan"] = answer
             r["requirements"] = requested(r["study"], answer)
             if not r["holds"]:
-                external = "external" in r["requirements"] and not any(
-                    row["external"] for row in r["study"].get("catalog", {}).values())
-                missing = (not r["study"].get("sources")
-                           and bool({"sources", "observation"}.intersection(r["requirements"])))
-                if answer["queries"] or external or missing:
+                if answer["queries"] or source_gap(r):
                     search = dict(queries=answer["queries"], initial=True)
                     if reservations(tx)["free"] >= 2:
                         queue(tx, "discover", "plan", **search)
