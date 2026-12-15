@@ -35,7 +35,13 @@ npx skills add ../crux --skill co-scientist "co-scientist-*" --agent codex
 npx skills list --agent codex
 ```
 
-如果研究项目也在 Crux 目录中，直接让宿主读取 [skills/co-scientist/SKILL.md](../skills/co-scientist/SKILL.md) 即可试用源码。仓库的 `skills/` 是发布源，`.agents/skills/` 是 Codex 的项目安装位置。安装后的副本不会随源码编辑自动更新。
+在 Crux 仓库内开发时，可以直接让宿主读取 [skills/co-scientist/SKILL.md](../skills/co-scientist/SKILL.md)。若希望 Codex 在仓库内按名称发现这些技能，也可在仓库根目录执行以下命令。
+
+```bash
+npx skills add . --skill co-scientist "co-scientist-*" --agent codex
+```
+
+仓库的 `skills/` 是发布源。Codex 从项目的 `.agents/skills/` 读取安装副本。两者不会自动同步。编辑源码后，重新执行安装命令即可刷新副本。若安装副本有手工改动，先保留这些改动。
 
 ## 确认安装结果
 
@@ -47,6 +53,8 @@ $co-scientist 我只有两期汇总数据。请判断哪些变化可以复算，
 ```
 
 只安装了某个模块时，用对应名称调用，如 `$co-scientist-reflection`。若找不到技能，先核对运行命令的目录与所选宿主，再检查安装后的文件和宿主列出的技能名称。
+
+**列表显示 `Agents: not linked` 时**，先打开目标项目，查看 Codex 是否列出了对应技能。我们在没有 Codex 配置目录的环境中看到了这行提示，Codex 仍能从项目目录加载技能。CLI 的宿主检测和 Codex 的实际加载需要分别确认。
 
 ## 手动复制或导出 ZIP
 

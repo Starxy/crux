@@ -27,14 +27,17 @@ npx skills add Starxy/crux
 若使用 Codex，可以按需选择下面一条命令。默认只安装到当前项目。
 
 ```bash
-# 安装完整的 Co-Scientist 工作流
+# 安装 Crux 的所有公开技能
+npx skills add Starxy/crux --skill "*" --agent codex
+
+# 只选择 Co-Scientist 主入口和同组模块
 npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 
 # 仅安装引文核查、审稿与返修模块
 npx skills add Starxy/crux --skill co-scientist-reflection --agent codex
 ```
 
-每个技能都能独立使用。单装 `co-scientist` 只会安装主入口和它自带的资料。其他宿主、本地源码、手动复制与 ZIP 导出见[安装指南](docs/install.md)。
+目前全部 7 项都属于 Co-Scientist，前两条命令安装的内容相同。以后增加其他技能时，第二条仍只选择这一组。单装 `co-scientist` 只会安装主入口和它自带的资料。其他宿主、本地源码、手动复制与 ZIP 导出见[安装指南](docs/install.md)。
 
 ## 试一个研究问题
 
