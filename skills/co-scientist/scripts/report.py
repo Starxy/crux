@@ -165,7 +165,11 @@ def audit(snap):
                       parallel_decisions=sum(c["packet"]["inputs"]["allocation"]["concurrent"]
                                              for c in decisions),
                       deferred=sum(e["kind"] == "deferred" for e in events))
-    return dict(status=snap["status"], revisions=history, allocation=allocation,
+    reported = [c["receipt"].get("context") for c in successes.values()
+                if c["receipt"].get("provider") == "host"]
+    host = dict(completed=len(reported), distinct_contexts=len({name for name in reported if name}),
+                missing_context=sum(not name for name in reported))
+    return dict(status=snap["status"], revisions=history, allocation=allocation, host=host,
                 shell_probe=s.get("shell_probe"),
                 feedback_versions=len(s["feedback"]),
                 overview_dispatches=overviews, historical_overview_dispatches=historical, reported_use=uptake,
@@ -235,12 +239,35 @@ def changes(state):
     return lines
 
 
+def execution_notes(info):
+    """Do not mistake multiple tickets, roles or host labels for independent reviews."""
+    lines = []
+    attempts, host = info["attempts"], info["host"]
+    if attempts["failed"] or attempts["unknown"]:
+        unresolved = info["status"]["status"] == "needs_resolution"
+        note = ("先核对在途请求和剩余调用额度，再处理未结任务。" if unresolved else
+                "上述尝试均计入已用调用，缺失用量保留未知。")
+        lines += ["", f"累计失败 {attempts['failed']} 次，未确认结果 {attempts['unknown']} 次。" + note]
+        for item in info["status"]["pending"]:
+            if hint := item.get("diagnostic") or item.get("validation"):
+                lines.append(f"- 任务 {item['id']}　{prose(hint)}")
+        if unresolved and info["shell_probe"] and not any(info["shell_probe"].values()):
+            lines.append("- Windows 命令探测未成功。可在有权限的终端用 `doctor --check-shell` 复测，"
+                         "或由宿主接续原研究。")
+    if host["completed"]:
+        lines += ["", f"宿主提交 {host['completed']} 项，自报 {host['distinct_contexts']} 个不同上下文，"
+                  f"其中 {host['missing_context']} 项未报上下文。"
+                  "同一上下文兼任多项角色属于自审。任务并存和不同署名都不能证明评审独立。"]
+    return lines
+
+
 def brief_report(snapshot, info):
     state, status = snapshot["state"], snapshot["status"]
     r = state.get("research")
     study = r["study"] if r else state["config"]["study"]
     lines = ["# 研究简报", "", prose(study["goal"]), "",
              f"第 {state['revision']} 版　`{status['status']}`　已派发 {state['issued']} / {state['limit']} 项"]
+    lines.extend(execution_notes(info))
     if not r:
         notes = state.get("baseline", [])
         if notes:
@@ -296,6 +323,7 @@ def report(snapshot, *, brief=False):
              f"状态 `{state['status']}`，第 {state['revision']} 版。已派发 {usage['calls']} / {state['limit']} 项，"
              f"峰值同时在途 {info['peak_inflight']} 项。已报告 {usage['reported_tokens']} 个 token，"
              f"有 {usage['unmetered']} 项用量未知。"]
+    lines.extend(execution_notes(info))
     if info["attempts_with_tool_telemetry"]:
         lines += ["", f"有 {info['attempts_with_tool_telemetry']} 项回执提供工具事件。"
                   "次数只统计宿主报告的项目，外层派发上限不包含工具和嵌套调用。"]
@@ -477,6 +505,5 @@ def report(snapshot, *, brief=False):
     if state["pending"]:
         lines += ["", "## 未完成任务", ""]
         for item in state["pending"]:
-            error = "　" + prose(item["validation"]) if "validation" in item else ""
-            lines.append(f"- {item['id']}　{item['name']}　{item['status']}{error}")
+            lines.append(f"- {item['id']}　{item['name']}　{item['status']}")
     return "\n".join(lines).rstrip() + "\n"

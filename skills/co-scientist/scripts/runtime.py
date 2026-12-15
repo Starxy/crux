@@ -145,17 +145,19 @@ def load_flow(tx):
 
 
 def local_worker(folder, platform=os.name):
-    """Test command startup once before using paid Windows tasks. Never hold a database lock during I/O."""
+    """Reuse a working Windows probe. A failed launch may only apply to the previous host."""
     with transaction(folder, write=False) as tx:
         config, probe = tx.s["config"], tx.s.get("shell_probe")
     worker = Codex(config["model"], project=config.get("project"), profile=config.get("profile"),
                    prefer_mxc=config.get("prefer_mxc", False))
     if platform != "nt" or worker.prefer_mxc:
         return worker
-    if not probe:
+    if not probe or not any(probe.values()):
         result = worker.check_shell()
         with transaction(folder) as tx:
-            if "shell_probe" not in tx.s:
+            # A concurrent terminal may have established a working preference during the probe.
+            previous = tx.s.get("shell_probe", {})
+            if not any(previous.values()) and previous != result:
                 tx.s["shell_probe"] = result
                 tx.event("shell_probe", **result)
             probe = tx.s["shell_probe"]
@@ -165,7 +167,8 @@ def local_worker(folder, platform=os.name):
             print("Default command probe failed. Using the working MXC preference for this study.",
                   file=sys.stderr)
         else:
-            print("Windows command startup not confirmed. Check tool receipts.", file=sys.stderr)
+            print("Windows command startup not confirmed. Check tool receipts. "
+                  "A later run will recheck from the terminal that starts it.", file=sys.stderr)
     return worker
 
 

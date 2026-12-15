@@ -189,3 +189,53 @@ class CliTest(unittest.TestCase):
         with patch("shutil.which", return_value="codex.exe"), patch.object(
                 runtime.Codex, "check_shell", return_value=dict(default=True, prefer_mxc=None)):
             self.assertEqual(runtime.local_worker(self.work / self.folder, platform="nt").options(), [])
+
+    def test_failed_windows_probe_is_rechecked_after_return_to_a_working_terminal(self):
+        from unittest.mock import patch
+        import runtime
+        self.cli_run("init", "--goal", "resume a study with a local simulator")
+        folder = self.work / self.folder
+        initial = dict(default=False, prefer_mxc=False)
+        available = dict(default=False, prefer_mxc=True)
+        with patch("shutil.which", return_value="codex.exe"), patch.object(
+                runtime.Codex, "check_shell", side_effect=[initial, available]) as check:
+            self.assertEqual(runtime.local_worker(folder, platform="nt").options(), [])
+            self.assertEqual(runtime.local_worker(folder, platform="nt").options(),
+                             ["-c", "features.prefer_mxc=true"])
+            self.assertTrue(runtime.local_worker(folder, platform="nt").prefer_mxc)
+            self.assertEqual(check.call_count, 2)
+        self.assertEqual(self.cli_run("status")["usage"]["calls"], 0)
+        self.assertEqual(self.cli_run("audit")["shell_probe"], available)
+        events = self.cli_run("export")["events"]
+        self.assertEqual([e["data"] for e in events if e["kind"] == "shell_probe"], [initial, available])
+
+    def test_handoff_preserves_exit_and_labels_same_context_as_self_review(self):
+        from ledger import transaction
+        from report import report
+        import runtime
+        self.cli_run("init", "--study", "-", "--calls", "8", data=STUDY)
+        folder = self.work / self.folder
+        with transaction(folder) as tx:
+            task = tx.claim(runtime.load_flow(tx), "codex")
+            tx.fail(task["ticket"], "Codex CLI exited 1", unknown=True)
+        pending = self.cli_run("status")["pending"]
+        self.assertEqual(pending[0]["diagnostic"], "Codex CLI exited 1")
+        self.assertIn("Codex CLI exited 1", report(self.cli_run("export"), brief=True))
+        self.cli_run("retry", str(task["job"]), "--reason", "process stopped, host takes over")
+        for actor in ("first-role", "second-role"):
+            item = self.cli_run("claim", "--worker", actor)["task"]
+            self.cli_run("submit", "-", data=dict(ticket=item["ticket"], result=Scripted().reply(item["packet"]),
+                                                  receipt={"context": "same-private-label"}))
+        stats = self.cli_run("audit")
+        self.assertEqual(stats["host"], dict(completed=2, distinct_contexts=1, missing_context=0))
+        snap = self.cli_run("export")
+        for choice in (True, False):
+            text = report(snap, brief=choice)
+            self.assertIn("自审", text)
+            self.assertIn("未确认结果 1", text)
+            self.assertNotIn("same-private-label", text)
+        with transaction(folder) as tx:
+            item = tx.claim(runtime.load_flow(tx), "codex")
+            tx.fail(item["ticket"], "Codex CLI exited 1 with user-supplied data", unknown=True)
+        self.assertNotIn("user-supplied", encode(self.cli_run("status")))
+        self.assertNotIn("user-supplied", report(self.cli_run("export")))
