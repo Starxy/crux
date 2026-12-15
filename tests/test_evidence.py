@@ -449,3 +449,33 @@ class IndependentSourceTests(Scenario):
         plan = run["calls"][0]
         with self.assertRaisesRegex(ValueError, "material"):
             check_answer(plan["packet"], dict(plan["result"], material_limits=["Invented permission"]))
+
+    def test_commit_to_the_polarity_of_a_premise_before_neutral_verification(self):
+        class Identifiability(Scripted):
+            def __init__(self, verdict, subject="necessary"):
+                super().__init__()
+                self.verdict, self.subject = verdict, subject
+
+            def reply(self, packet):
+                row = super().reply(packet)
+                if packet["action"] == "decompose":
+                    return dict(questions=[
+                        dict(premise="cannot separate drift", question="Are the effects separable?",
+                             expected="contradicts", subject=self.subject),
+                        dict(premise="no error bound assumed", question="Is there a known error bound?",
+                             expected="supports", subject="boundary")])
+                if packet["action"] == "verify":
+                    row["status"] = self.verdict if "effects" in packet["inputs"]["question"] else "unresolved"
+                return row
+
+        for verdict, scope, admitted_count in [("contradicts", "necessary", 2), ("supports", "necessary", 0),
+                                                ("unresolved", "necessary", 0), ("contradicts", "unclear", 0),
+                                                ("supports", "alternative", 0)]:
+            self.start(dict(STUDY, requirements=["independent"]))
+            snap = self.play(Identifiability(verdict, scope))
+            self.assertEqual(len(snap["samples"][-1]["eligible"]), admitted_count, (verdict, scope))
+            for check in self.inputs(snap, "verify"):
+                self.assertNotRegex(encode(check), "cannot separate|contradicts|supports|subject|expected")
+            if scope == "necessary" and verdict == "contradicts":
+                self.assertIn("符合前提", report(snap))
+                self.assertIn("外推边界", report(snap))

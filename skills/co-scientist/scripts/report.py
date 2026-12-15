@@ -3,7 +3,7 @@ from collections import Counter
 from html import escape
 
 from attribution import contributions
-from evidence import SUBJECTS, audit_evidence, blocked_by, source_coverage
+from evidence import SUBJECTS, audit_evidence, blocked_by, premise_effect, source_coverage
 from ledger import digest, require, state_hash
 from outcomes import research_stats
 from protocol import check_answer
@@ -295,7 +295,11 @@ def report(snapshot):
                 lines.append(f"- 前提复核　会话记录 {prose(batch.get('contexts', 'pending'))}")
                 for i, question in enumerate(batch["questions"]):
                     check = batch["checks"].get(str(i), {}).get("result", {})
-                    lines.append(f"  - {prose(question['question'])}　{prose(check.get('status', '待核'))}"
+                    effect = premise_effect(question, check.get("status"))
+                    label = {"supported": "符合前提", "refuted": "与前提冲突", "unresolved": "未定"}[effect]
+                    subject = SUBJECTS.get(question.get("subject"), "旧版未区分对象")
+                    lines.append(f"  - {subject}　{prose(question['premise'])}　{label}")
+                    lines.append(f"    - {prose(question['question'])}　{prose(check.get('status', '待核'))}"
                                  f"　{prose(check.get('check', ''))}")
             lines.append("")
         policy = info["allocation"]

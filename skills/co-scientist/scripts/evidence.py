@@ -87,6 +87,19 @@ def observed_calculation(answer, receipt):
             and successful_tool(receipt, ("command_execution", "mcp_tool_call", "dynamic_tool_call", "computation")))
 
 
+def premise_effect(question, status):
+    """Interpret the answer against the direction committed before the check."""
+    if status in (None, "unresolved"):
+        return "unresolved"
+    return "supported" if status == question.get("expected", "supports") else "refuted"
+
+
+def premise_results(batch):
+    for i, question in enumerate(batch.get("questions", [])):
+        answer = batch["checks"].get(str(i), {}).get("result", {})
+        yield question.get("subject", "necessary"), premise_effect(question, answer.get("status"))
+
+
 def verification_blockers(research, key, rows, needs):
     reasons = []
     by_method = {row.get("method"): row for row in rows}
@@ -98,16 +111,17 @@ def verification_blockers(research, key, rows, needs):
     if "computed" in needs and not simulation.get("run_observed"):
         reasons.append("需要实算结果和工具记录")
     batch = research.get("investigations", {}).get(by_method.get("integrate", {}).get("batch"), {})
-    statuses = [item["result"]["status"] for item in batch.get("checks", {}).values()]
-    contrary = any(
-        batch_row["target"] == key and any(item["result"]["status"] == "contradicts"
-                                           for item in batch_row["checks"].values())
-        for batch_row in research.get("investigations", {}).values())
+    checks = list(premise_results(batch))
+    necessary_results = [effect for subject, effect in checks if subject == "necessary"]
+    contrary = any(item["target"] == key and ("necessary", "refuted") in premise_results(item)
+                   for item in research.get("investigations", {}).values())
+    if ("unclear", "refuted") in checks:
+        reasons.append("前提反证对象待核，暂不比较")
     if contrary:
         reasons.append("独立核查发现必要前提不成立，保留反证并撤回原版")
     if "independent" in needs and (
             batch.get("contexts") not in {"separate_codex", "reported_separate"}
-            or len(statuses) != len(batch.get("questions", ())) or set(statuses) != {"supports"}):
+            or any(subject == "unclear" for subject, _ in checks) or set(necessary_results) != {"supported"}):
         reasons.append("必要前提未全部通过分开核查")
     return reasons
 

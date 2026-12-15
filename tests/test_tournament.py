@@ -67,7 +67,8 @@ class Fixture:
             self.count += 1
             return dict(idea(f"child{self.count}"), change="new control", work=method_work(packet))
         if action == "decompose":
-            return dict(questions=[dict(premise="assumed true", question=q)
+            return dict(questions=[dict(premise="assumed true", question=q,
+                                        subject="necessary", expected="supports")
                                    for q in ("calibrated?", "reset?")])
         if action == "verify":
             status = "supports" if data["question"] == "calibrated?" else "unresolved"
