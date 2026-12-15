@@ -54,7 +54,14 @@ def entries(state):
         for decision in r["decisions"]:
             yield row("decision", decision["job"], decision)
         for i, review in enumerate(r.get("scientists", []), 1):
-            yield row("scientist", i, review, [review["target"]], True)
+            if review["revision"] == revision:
+                yield row("scientist", i, review, [review["target"]], True)
+        for i, action in enumerate(r.get("interventions", []), 1):
+            if action["revision"] == revision:
+                yield row("intervention", i, action, [action["target"]], True)
+        for hold in r.get("holds", []):
+            keys = [hold["target"]] if hold.get("target") else []
+            yield row("hold", hold["job"], hold, keys, True)
 
 
 def terms(text):
@@ -123,4 +130,4 @@ def context(state, job):
         return None
     query = data.get("focus") or data.get("route") or ""
     targets = data.get("parents", []) or ([data["target"]] if "target" in data else [])
-    return recall(state, query, targets, kinds=kinds)
+    return recall(state, query, targets, kinds=kinds | {"intervention", "hold"})

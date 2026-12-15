@@ -219,3 +219,23 @@ class AllocationTests(Scenario):
             self.assertEqual(self.inputs(run, "generate")[-1]["methods"], [productive])
             self.assertEqual(choice["progress"]["methods"][productive]["reviewed"], 1)
             self.assertIn("method_basis", choice["predecision"])
+
+    def test_selecting_a_stored_route_preserves_the_fresh_test_and_method_decision(self):
+        for chosen in ([], ["premises", "expansion"]):
+            class Plan(Scripted):
+                def reply(self, packet):
+                    row = super().reply(packet)
+                    if packet["action"] == "plan":
+                        row["routes"].append(dict(focus="nonlinearity", methods=["debate"]))
+                    if row.get("choice") == "route/3":
+                        row.update(focus="remove the only large input and recheck", methods=chosen)
+                    return row
+
+            self.start()
+            snap = self.play(Plan(["route/3"]))
+            proposal = self.inputs(snap, "generate")[-1]
+            self.assertEqual(proposal["route"], "nonlinearity")
+            self.assertEqual(proposal["focus"], "remove the only large input and recheck")
+            self.assertEqual(proposal["methods"], chosen or ["debate"])
+            self.assertNotIn("focus", self.inputs(snap, "generate")[0])
+            self.assertNotIn("nonlinearity", str(self.inputs(snap, "generate")[1]))

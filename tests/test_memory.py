@@ -190,3 +190,22 @@ class MemoryTests(Scenario):
         self.start()
         result = self.play(Fabricated(), check=False)
         self.assertEqual(result["status"]["status"], "needs_resolution")
+
+    def test_withdrawal_direction_reaches_followup_and_is_not_counted_again_in_later_revisions(self):
+        from memory import recall
+        self.start(budget=90)
+        self.play(Scripted())
+        reason = "the reference clock drifted"
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"withdraw": {"target": "H000001", "reason": reason}})
+        later = self.play(Scripted(["expand"]))
+        self.assertEqual(self.inputs(later, "generate")[-1]["withdrawn"]["H000001"]["reason"], reason)
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"note": "Use the new reference in future measurements"})
+        last = self.play(Scripted())
+        actions = recall(last["state"], kinds={"intervention"})
+        self.assertEqual(actions["total"], 1)
+        self.assertEqual(actions["records"][0]["revision"], 2)
+        self.assertEqual(actions["records"][0]["body"]["reason"], reason)
+        self.assertIn(reason, encode(self.inputs(last, "plan")[-1]))
+        self.assertNotIn(reason, encode(self.inputs(last, "vote")))

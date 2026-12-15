@@ -65,6 +65,16 @@ def apply_scientist(r, update, revision):
                 del r["withdrawn"][key]
 
 
+def with_settled_sources(study, current):
+    """Reconcile an intervention with retrieval that finished while the queue drained."""
+    if "searches" not in current:
+        return study
+    sources = dict(study.get("sources", {}))
+    for key, text in current.get("sources", {}).items():
+        require(sources.setdefault(key, text) == text, "new material collides with an existing source")
+    return dict(study, sources=sources, catalog=current["catalog"], searches=current["searches"])
+
+
 def current_feedback(s):
     return s["feedback"][-1] if s["feedback"] and s["feedback"][-1]["revision"] == s["revision"] else None
 
@@ -251,7 +261,8 @@ class Supervisor(Research):
                         evolve(tx, [task["target"]], task["focus"], selection(task, inputs, "evolve"), name)
             elif act == "route":
                 route = r["plan"]["routes"][int(keys[0])-1]
-                schedule_proposal(tx, f"route/{job['id']}", route=route["focus"], methods=route["methods"])
+                schedule_proposal(tx, f"route/{job['id']}", route=route["focus"], focus=answer["focus"],
+                                  methods=answer["methods"] or route["methods"])
             elif act == "recall":
                 queue(tx, "decide", s["issued"], recall=answer["focus"])
             elif act == "survey":
@@ -319,7 +330,8 @@ class Supervisor(Research):
                 "intervention changes nothing")
         if s.get("research", {}).get("holds"):
             require(study != s["research"]["study"], "address the review hold with revised guidance")
-        s["change"] = dict(study=study, update=update)
+        s["change"] = dict(study=study, update=update,
+                           addressed=[h["job"] for h in s.get("research", {}).get("holds", [])])
         tx.event("scientist", update=update, active=tx.usage()["active"])
         self.advance(tx)
 
@@ -331,6 +343,11 @@ class Supervisor(Research):
             pending = s.pop("change")
             update, study = pending["update"], pending["study"]
             previous = s.get("research")
+            # An instruction received before a worker raised a risk cannot resolve that risk.
+            new_holds = [h for h in (previous or {}).get("holds", [])
+                         if h["job"] not in pending.get("addressed", [])]
+            if previous:
+                study = with_settled_sources(study, previous["study"])
             if previous and (study != previous["study"] or FORMAL.keys() & update.keys()):
                 s.setdefault("history", []).append(dict(revision=s["revision"], research=previous))
                 tx.db.execute("UPDATE jobs SET status='superseded' WHERE status='ready'")
@@ -356,6 +373,11 @@ class Supervisor(Research):
             if "idea" in update:
                 schedule_proposal(tx, f"scientist/{n}", route=update["idea"])
             tx.event("applied", number=n, revision=s["revision"], study_hash=digest(study))
+            if new_holds:
+                s["research"]["holds"] = new_holds
+                s["phase"] = "needs_review"
+                tx.event("awaiting_guidance", revision=s["revision"], holds=new_holds)
+                return
         super().advance(tx)
         if s["phase"] != "running" or s["paused"] or tx.jobs("ready", "failed", "unknown"):
             return

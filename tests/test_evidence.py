@@ -288,3 +288,65 @@ class IndependentSourceTests(Scenario):
                 self.assertIn("统一权重可保证", report(snap))
                 if subject == "alternative":
                     self.assertIn("替代解释", report(snap))
+
+    def test_intervention_during_confirmation_preserves_the_late_verified_material(self):
+        self.start(dict(STUDY, requirements=["external"]))
+        worker = HostLookup("working")
+        self.play(worker, 2)
+        with transaction(self.folder) as tx:
+            claim = tx.claim(self.flow, "checker")
+            self.assertEqual(claim["packet"]["action"], "confirm")
+            self.flow.change(tx, {"note": "Review the revised calibration range.",
+                                  "sources": {"table": "additional readings"}})
+            tx.complete(self.flow, claim["ticket"], worker.reply(claim["packet"]),
+                        dict(context="checker", tools=dict(mcp_tool_call=1)))
+            self.assertEqual(tx.s["revision"], 2)
+            prior = tx.s["history"][0]["research"]["study"]
+            after = tx.s["research"]["study"]
+            self.assertIn("shared data", prior["sources"].values())
+            self.assertEqual(after["sources"], dict(prior["sources"], table="additional readings"))
+            self.assertEqual(after["catalog"], prior["catalog"])
+            self.assertEqual(after["searches"], prior["searches"])
+        snap = self.play(worker)
+        self.assertEqual(len(self.inputs(snap, "confirm")), 1)
+        self.assertEqual(len(snap["samples"][-1]["eligible"]), 2)
+
+    def test_a_new_risk_requires_a_response_after_the_risk_was_raised(self):
+        self.start()
+        worker = Scripted()
+        with transaction(self.folder) as tx:
+            plan = tx.claim(self.flow, "planning")
+            self.flow.change(tx, {"note": "Consider thermal noise."})
+            held = dict(worker.reply(plan["packet"]), safety="hold", risks=["Scope unclear"])
+            tx.complete(self.flow, plan["ticket"], held)
+            self.assertEqual(tx.status()["status"], "needs_review")
+            self.assertIsNone(tx.claim(self.flow, "next"))
+        with transaction(self.folder) as tx:
+            self.assertIn("Scope unclear", report(tx.snapshot()))
+            self.flow.change(tx, {"note": "Use public observations only."})
+        corrected = self.play(worker)
+        self.assertEqual(corrected["status"]["status"], "complete")
+        self.assertEqual(corrected["state"]["research"]["study"]["scientist"],
+                         ["Consider thermal noise.", "Use public observations only."])
+
+    def test_risk_raised_during_balloting_keeps_both_returns_without_scoring(self):
+        from test_tournament import idea
+        self.start(workers=4)
+        worker = Scripted()
+        self.play(worker, 8)
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"candidate": idea("late")})
+            claims = [tx.claim(self.flow, f"worker-{i}") for i in range(4)]
+            claims.sort(key=lambda c: c["packet"]["action"] == "vote")
+            self.assertEqual([v["packet"]["action"] for v in claims].count("vote"), 2)
+            for c in claims:
+                result = worker.reply(c["packet"])
+                if c["packet"]["action"] == "review":
+                    result["safety"] = "hold"
+                tx.complete(self.flow, c["ticket"], result)
+        run = self.play(worker)
+        self.assertEqual(run["status"]["status"], "needs_review")
+        match = run["state"]["research"]["matches"][0]
+        self.assertEqual(set(match["votes"]), {"ab", "ba"})
+        self.assertEqual(match["outcome"]["status"], "excluded")
+        self.assertFalse(audit(run)["revisions"][-1]["standings"]["groups"])

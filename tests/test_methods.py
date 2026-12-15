@@ -138,3 +138,21 @@ class MethodTests(Scenario):
         remaining = self.inputs(snap, "integrate")[0]["unchecked"]
         self.assertEqual(remaining[0]["question"], "reset?")
         self.assertTrue(self.inputs(snap, "overview"))
+
+    def test_extension_picks_up_the_remaining_questions_without_reopening_the_completed_ones(self):
+        self.start(budget=16, points=[16])
+        worker = Scripted(["decompose/H000001"])
+        old = self.play(worker)
+        self.assertEqual([q["question"] for q in self.inputs(old, "verify")], ["calibrated?"])
+        with transaction(self.folder) as tx:
+            tx.extend(5)
+        new = self.play(worker)
+        self.assertEqual(self.inputs(new, "decompose"), self.inputs(old, "decompose"))
+        self.assertEqual([q["question"] for q in self.inputs(new, "verify")], ["calibrated?", "reset?"])
+        stages = self.inputs(new, "integrate")
+        self.assertEqual([len(v["unchecked"]) for v in stages], [1, 0])
+        self.assertEqual([len(v["checks"]) for v in stages], [1, 2])
+        self.assertEqual(new["calls"][:16], old["calls"])
+        self.assertEqual(new["samples"][0], old["samples"][0])
+        self.assertEqual(new["status"]["status"], "complete")
+        self.assertFalse(new["state"]["research"]["deferred"])

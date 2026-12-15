@@ -67,7 +67,8 @@ def book(r):
     """A withdrawal removes the version from current standings, not from history."""
     ids, _ = admitted(r)
     active = set(ids)
-    matches = [m["record"] for m in r["matches"] if "record" in m and set(m["pair"]) <= active]
+    matches = [m["record"] for m in r["matches"] if "record" in m and set(m["pair"]) <= active
+               and m.get("outcome", {}).get("status") != "excluded"]
     return dict(question=r["study"]["goal"], criterion=r["study"]["criterion"],
                 candidates={k: r["ideas"][k]["proposal"]["title"] for k in ids}, matches=matches)
 
@@ -218,6 +219,9 @@ def record_round(tx, job, answer, replay):
             match["record"] = dict(id=match["id"], pair=match["pair"], ab=ab["vote"], ba=ba["vote"],
                                    judge="two separate tasks", reason=ab["reason"] + " / " + ba["reason"])
             table = rankings(r, replay)
-            match["outcome"] = next(row for row in table["matches"] if row["id"] == match["id"])
+            # A parallel review can place the study on hold after the votes were issued.
+            excluded = dict(id=match["id"], pair=match["pair"], status="excluded", winner=None,
+                            delta_first=0, reason="no longer eligible when the votes arrived")
+            match["outcome"] = next((row for row in table["matches"] if row["id"] == match["id"]), excluded)
             tx.event("adjudicated", revision=tx.s["revision"], outcome=match["outcome"],
                      groups=table["groups"], coverage=table["coverage"])

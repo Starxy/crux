@@ -6,7 +6,7 @@ from memory import context, for_worker
 from outcomes import track
 from library import attach_search, confirm_leads
 from ledger import digest, require
-from methods import (REVIEWS, for_action, receive_verification, start_verification,
+from methods import (REVIEWS, extend_verification, for_action, receive_verification, start_verification,
                      verification_input)
 from protocol import make_packet, check_answer, manifest, OWNERS
 from tournament import (admitted, anonymous, arrange, ballot, calculator, pool, rankings, record_round,
@@ -168,6 +168,8 @@ class Research:
                 schedule_proposal(tx, name, **entry["data"])
             elif action == "review":
                 examine(tx, name)
+            elif action == "verify":
+                extend_verification(tx, name, reservations(tx)["free"] - 1)
             else:
                 queue(tx, action, name, **entry["data"])
             tx.event("resumed_work", action=action, subject=name)
@@ -199,6 +201,9 @@ class Research:
                 inputs["study"] = dict(study, plan=anonymous(rules, names), requirements=r["requirements"])
             else:
                 inputs["plan"] = rules
+        if r["withdrawn"] and action in ("plan", "generate", "evolve", "discover", "feedback", "decide",
+                                          "overview", "review", "recheck"):
+            inputs["withdrawn"] = r["withdrawn"]
         if action == "plan" and r["ideas"]:
             inputs["prior"] = synopsis(r)
         elif action == "discover":
@@ -212,6 +217,8 @@ class Research:
             if "initial" in data:
                 prior = {k: prior[k] for k in data["initial"]}
             inputs.update(route=data["route"], prior=prior, methods=data.get("methods") or ["expansion"])
+            if "focus" in data:
+                inputs["focus"] = data["focus"]
             if r["edges"] and "initial" not in data:
                 inputs["families"] = self.graph(pool(r))["families"]
         elif action == "verify":
@@ -303,7 +310,12 @@ class Research:
             key = data["target"]
             row = dict(job=job["id"], method=action, result=answer, feedback=packet["feedback_version"])
             if action == "integrate":
-                row["batch"] = data["batch"]
+                batch = row["batch"] = data["batch"]
+                checks = r["investigations"][batch]
+                untested = len(checks["questions"]) - len(checks["checks"])
+                if untested and answer["verdict"] != "reject" and not r["holds"]:
+                    # One remaining premise plus a fresh synthesis. Never repeat successful checks.
+                    defer(tx, "verify", batch, 2, target=key, remaining=untested)
             if action == "simulation":
                 receipt = tx.completed_receipt(job["id"])
                 row["run_observed"] = answer["mode"] == "computed" and successful_tool(

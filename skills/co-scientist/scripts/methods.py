@@ -43,9 +43,9 @@ def check_selection(result):
         require(len(methods) == len(set(methods)), "repeated method")
         if op in {"evolve", "branch"}:
             require("combine" not in methods, "combination needs two parents")
-        if op in {"evolve", "combine", "branch", "expand"}:
+        if op in {"evolve", "combine", "branch", "expand", "route"}:
             if op != "branch":
-                target = "generate" if op == "expand" else "evolve"
+                target = "generate" if op in {"expand", "route"} else "evolve"
                 require(methods == for_action(target, methods), "incompatible methods")
     if "work" in result and "premises" in result["work"]:
         require(result["work"]["premises"]["dependencies"], "missing dependencies")
@@ -57,14 +57,22 @@ def check_selection(result):
             require(route["methods"] and len(set(route["methods"])) == len(route["methods"]),
                     "choose distinct generation methods")
 
+
 def start_verification(tx, job, packet, answer):
     research = tx.s["research"]
     target = job["data"]["target"]
     batch = str(job["id"])
-    count = min(packet["inputs"]["capacity"], len(answer["questions"]))
     research["investigations"][batch] = dict(
-        target=target, job=job["id"], questions=answer["questions"], capacity=count, checks={})
-    for index in range(count):
+        target=target, job=job["id"], questions=answer["questions"], capacity=0, checks={})
+    extend_verification(tx, batch, packet["inputs"]["capacity"])
+
+
+def extend_verification(tx, batch, capacity):
+    record = tx.s["research"]["investigations"][batch]
+    first = record["capacity"]
+    require(first == len(record["checks"]) and capacity > 0, "unfinished premise checks")
+    record["capacity"] = min(first + capacity, len(record["questions"]))
+    for index in range(first, record["capacity"]):
         tx.enqueue("reflection", "verify", f"verify/{batch}/{index}", batch=batch, index=index)
 
 
@@ -91,7 +99,8 @@ def receive_verification(tx, job, answer):
         else:
             origin = "reported_separate"
         record["contexts"] = origin
-        tx.enqueue("reflection", "integrate", f"integrate/{batch}", batch=batch, target=target,
+        tx.enqueue("reflection", "integrate", f"integrate/{batch}/{len(record['checks'])}",
+                   batch=batch, target=target,
                    focus="复核各必要前提，区分未知、支持和反证")
 
 
