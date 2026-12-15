@@ -24,8 +24,6 @@ npx skills add Starxy/crux
 
 **首次使用，建议选 `co-scientist`。** 按提示选择 Codex、Claude Code 或 Cursor。默认装到当前项目。[安装指南](docs/install.md)
 
-在 Codex 中打开研究项目，粘贴下面任一段模拟提问，无需准备文件。
-
 ### AI 只看抽血时间能预测病情吗？
 
 ```text
