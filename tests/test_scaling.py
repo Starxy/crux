@@ -153,3 +153,52 @@ class IsolationTests(unittest.TestCase):
         self.assertEqual(len(set(folders)), len(run["calls"]))
         self.assertFalse(any(p.exists() for p in folders))
         self.assertEqual(len(folders), 21)
+
+
+class PortableResultsTests(unittest.TestCase):
+    def test_portable_archive_recomputes_all_checkpoints_and_keeps_failures(self):
+        import contextlib
+        import gzip
+        import io
+        from types import SimpleNamespace
+        import measure
+        import recording
+        import reviewers
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "trials"
+            archive = root.parent / "records.json.gz"
+            args = SimpleNamespace(folder=root, resume=False, codex=False,
+                                   model=None, profile=None, prefer_mxc=False)
+            from fit import TrainingFit
+            from unittest.mock import patch
+            normal = TrainingFit.complete
+            aborted = False
+
+            async def interrupt_one(worker, packet):
+                nonlocal aborted
+                if packet["action"] == "single" and packet["inputs"]["round"] == 8 and not aborted:
+                    aborted = True
+                    raise TimeoutError("controlled unavailable call")
+                return await normal(worker, packet)
+
+            with contextlib.redirect_stdout(io.StringIO()), patch.object(TrainingFit, "complete", interrupt_one):
+                asyncio.run(matrix.run(args))
+            original = measure.collect(root)
+            missing = [row for row in original["outcomes"] if row["availability"] == "missing"]
+            self.assertEqual([row["at"] for row in missing], [10, 22])
+            self.assertTrue(all(row["failed"] == 1 and row["calls"] == 8 for row in missing))
+            recording.save(root, archive)
+            self.assertEqual(measure.collect(archive), original)
+            self.assertEqual(len(original["outcomes"]), 48)
+            reviewers.prepare(archive, root.parent / "blind")
+            self.assertTrue((root.parent / "blind" / "private.json").is_file())
+            with self.assertRaises(FileExistsError):
+                recording.save(root, archive)
+            data = matrix.decode(gzip.decompress(archive.read_bytes()))
+            self.assertNotIn('"ticket":', matrix.encode(data))
+            task = data["runs"][data["plan"]["schedule"][0]]
+            task["calls"][0]["result"]["question"] = "changed after the run"
+            data["checksum"] = matrix.digest(data["runs"])
+            archive.write_bytes(gzip.compress(matrix.encode(data).encode(), mtime=0))
+            with self.assertRaisesRegex(ValueError, "settlement"):
+                measure.collect(archive)

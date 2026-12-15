@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import matrix
+import recording
 from ledger import digest, require
 from tournament import anonymous
 
@@ -68,17 +69,8 @@ def link(pack, private, responses):
 
 
 def prepare(root, folder):
-    plan = matrix.read(root / "manifest.json")
-    design = matrix.locked()
-    require(plan["lock"] == matrix.read(matrix.HERE / "lock.json"), "different study")
-
-    def runs():
-        for trial in matrix.schedule(design):
-            snap = matrix.snapshot(root / matrix.label(trial))
-            matrix.verify(snap, trial, design, plan)
-            yield trial, snap
-
-    pack, private = blind(runs())
+    plan, load = recording.source(root)
+    pack, private = blind(recording.trials(matrix.locked(), plan, load))
     folder.mkdir(parents=True, exist_ok=False)
     public = folder / "review"
     public.mkdir()

@@ -9,6 +9,7 @@ from statistics import mean
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import matrix
+import recording
 from ledger import require
 from tournament import contenders
 
@@ -202,15 +203,9 @@ def comparisons(rows, design):
 
 def collect(root):
     design = matrix.locked(True)
-    plan = matrix.read(root / "manifest.json")
-    require(plan["lock"] == matrix.read(matrix.HERE / "lock.json")
-            and plan["schedule"] == [matrix.label(t) for t in matrix.schedule(design)]
-            and plan["provider"] in ("codex", "fixture"), "wrong manifest")
+    plan, load = recording.source(root)
     rows = []
-    for trial in matrix.schedule(design):
-        folder = root / matrix.label(trial)
-        run = matrix.snapshot(folder)
-        matrix.verify(run, trial, design, plan)
+    for trial, run in recording.trials(design, plan, load):
         rows.extend(points(run, design, trial))
     return dict(provider=plan["provider"], model=plan["model"], design=design["id"],
                 outcomes=rows, comparisons=list(comparisons(rows, design)))
@@ -229,7 +224,7 @@ def summary(results):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, help="matrix folder or portable .json.gz archive")
     parser.add_argument("--out", type=Path, help="new file for complete per-trial, pair and resource records")
     args = parser.parse_args()
     results = collect(args.folder)
