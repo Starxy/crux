@@ -12,6 +12,7 @@
 | 比较预测并在新证据下复审 | 合成黑箱的[已知读数](queue/observed.csv)和[留出输入](queue/heldout.csv) | 先保存预测，再查[留出答案](queue/revealed.csv)、[研究记录](queue/README.md)和[复审报告](queue/report.md) |
 | 研究者补证与独立查证 | [检索问题](research-loop/question.txt)与[合成汇总表](research-loop/汇总.md)，另有[合成标定记录](research-loop/读数.md) | [逐轮核对](research-loop/README.md)分层推断、反例归属、原件复读和条件改变后的处理 |
 | 直接向已安装的技能提问 | [复位后四轮首读](research-loop/pulse/观测.md)和[项目模拟器](research-loop/pulse/meter.py) | [一次试验怎样区分两种解释](research-loop/pulse/README.md)，遇到嵌套命令失败时怎样接手，如何核实自审范围 |
+| 只有一次读数的预算 | [已校准两点与四种成本](research-loop/decision/README.md) | [复演一次交接](research-loop/decision/replay.py)，检查主持者为何放弃补查，选择能在测量误差下区分两式的条件 |
 | 定向修订原稿 | 并行处理摘要的[计时表](research-loop/batches/study.json)与[研究者原稿](research-loop/batches/prior.json) | [保留的实际修订](research-loop/batches/README.md)怎样改变一项预测，元评审与演化各做了什么，为什么投票和留出成绩会分歧 |
 | 扩大算力、对照和消融 | [两道合成问题与观测](scaling/design.json)，参试者只能看到其中一道题的公开输入 | [四组比较](scaling/README.md)检验不同预测、子代相对父代的误差、错误复发及独立留出表现 |
 | 用不同调用上限进行持续研究 | [仪表问题与六个留出输入](sensor/question.json)，仅合成数据 | [同预算的真实模型对照](sensor/README.md)，可复核两次裁决、子代复审、反馈与续研，再对照留出误差 |

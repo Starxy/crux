@@ -177,3 +177,25 @@ class ParentTests(unittest.TestCase):
             self.assertIsNone(score["compare"](pool)["C"]["mae"])
         child["forecasts"].pop(0)
         self.assertIsNone(score["compare"](pool)["C"]["delta"])
+
+
+class DecisionExample(unittest.TestCase):
+    def test_replay_separates_supplied_work_from_the_actual_overruling_decision(self):
+        check = runpy.run_path(str(ROOT / "decision/replay.py"))
+        result = check["verify"]()
+        self.assertEqual(result["entries"], dict(controlled=11, codex=2, reported_tokens=63101))
+        self.assertEqual(result["suggested"], "observation/H000001")
+        self.assertEqual(result["choice"], "finish")
+        self.assertEqual(result["point_separation"], ["P1", "P3", "P4"])
+        self.assertEqual(result["guaranteed"], ["P3"])
+        self.assertIn("P3", result["conclusion"])
+        self.assertIn("[8.4,9.6]", result["revision_rule"])
+        self.assertIn("[5.4,6.6]", result["revision_rule"])
+
+    def test_touching_closed_error_intervals_cannot_guarantee_discrimination(self):
+        from fractions import Fraction
+        choices = runpy.run_path(str(ROOT / "decision/replay.py"))["feasible"]
+        self.assertEqual(choices(Fraction(1, 2), 3), ["P3"])
+        self.assertEqual(choices(Fraction(49, 100), 3), ["P1", "P3"])
+        self.assertEqual(choices(Fraction(3, 5), 5), ["P3", "P4"])
+        self.assertEqual(choices(Fraction(3, 2), 3), [])
