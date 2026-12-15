@@ -127,3 +127,33 @@ class IntegrityTests(Scenario):
         self.assertEqual(done["calls"][:len(run["calls"])], run["calls"])
         self.assertEqual(audit(done)["attempts"]["failed"], 1)
         self.assertEqual(done["status"]["status"], "complete")
+
+    def test_uncertain_cli_receipts_remain_counted_without_silent_retries_or_raw_diagnostics(self):
+        from codex_worker import parse_events
+
+        class Interrupted:
+            name = "codex"
+
+            async def complete(self, packet):
+                events = [dict(type="thread.started", thread_id="private"), dict(type="turn.started"),
+                          dict(type="item.completed", item=dict(type="web_search", result="private")),
+                          dict(type="item.completed", item=dict(type="error", message="private")),
+                          dict(type="turn.failed", error=dict(message="private"),
+                               usage=dict(input_tokens=10, output_tokens=2))]
+                return parse_events("\n".join(map(encode, events)).encode())
+
+        self.start()
+        run = self.play(Interrupted(), check=False)
+        self.assertEqual(len(run["calls"]), 1)
+        self.assertEqual(run["status"]["status"], "needs_resolution")
+        self.assertEqual(run["status"]["usage"]["reported_tokens"], 12)
+        self.assertEqual(run["status"]["usage"]["unmetered"], 0)
+        self.assertIsNone(run["calls"][0]["result"])
+        self.assertEqual(audit(run)["tools"]["web_search"], 1)
+        self.assertEqual(audit(run)["successful_codex_contexts"], 0)
+        self.assertIn("Codex task error", report(run, brief=True))
+        self.assertIn("部分回执", report(run))
+        self.assertNotIn("private", encode(run))
+        run["calls"][0]["error"] = "another error"
+        with self.assertRaisesRegex(ValueError, "settlement"):
+            audit(run)

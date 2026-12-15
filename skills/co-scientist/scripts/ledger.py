@@ -190,8 +190,9 @@ class Ledger:
                 error = row[0] if row else ""
                 if re.fullmatch(r"invalid worker result \([a-z ]+output[.\w\[\]]*\)", error or ""):
                     item["validation"] = error
-                elif re.fullmatch(r"Codex CLI exited -?[0-9]{1,10}|TimeoutError|operator marked worker lost",
-                                  error or ""):
+                elif re.fullmatch(r"Codex CLI exited -?[0-9]{1,10}|TimeoutError|operator marked worker lost|"
+                                  r"Codex task error|Codex turn failed|invalid Codex event envelope|"
+                                  r"missing final Codex events|invalid JSON answer", error or ""):
                     item["diagnostic"] = error
         return dict(status=reason, revision=s["revision"], limit=s["limit"], workers=s["workers"],
                     mode=s["config"].get("mode"), ablate=s["config"].get("ablate"), change_pending=bool(s.get("change")),

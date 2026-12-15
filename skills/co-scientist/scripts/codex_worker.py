@@ -45,48 +45,65 @@ def decode_event(line):
         raise WorkerError("invalid Codex event envelope", unknown=True) from exc
 
 
-def parse_events(raw):
+def parse_events(raw, *, exit_code=0):
+    """Collect measured costs even when the result cannot be accepted."""
     final, thread, usage = None, None, None
     started, warnings = False, 0
     tools, failures = Counter(), Counter()
+    problem = f"Codex CLI exited {exit_code}" if exit_code else None
     for line in raw.splitlines():
         if not line.strip():
             continue
-        item = decode_event(line)
-        event = item.get("type")
+        try:
+            item = decode_event(line)
+        except WorkerError:
+            problem = problem or "invalid Codex event envelope"
+            break
+        event = item["type"]
         if event == "thread.started":
             thread = item.get("thread_id")
-        if event == "turn.started":
+        elif event == "turn.started":
             started = True
-        if event == "item.completed":
-            data = item["item"]
+        elif event == "item.completed":
+            data = item.get("item")
+            if not isinstance(data, dict) or not isinstance(data.get("type"), str):
+                problem = problem or "invalid Codex event envelope"
+                break
             kind = data["type"]
             if kind == "error":
                 if started:
-                    raise WorkerError("Codex task error", unknown=True)
-                warnings += 1
+                    problem = problem or "Codex task error"
+                else:
+                    warnings += 1
             elif kind == "agent_message":
-                final = data["text"]
+                final = data.get("text")
             elif kind not in {"reasoning", "todo_list", "plan_update"}:
                 # JSONL item types evolve. Keep counts only, never commands or tool payloads.
                 tools[kind] += 1
                 if (data.get("status") in ("failed", "declined", "cancelled", "canceled")
                         or data.get("error") or data.get("exit_code") not in (None, 0)):
                     failures[kind] += 1
-        if event == "turn.completed":
+        elif event in {"turn.completed", "turn.failed"}:
+            if event == "turn.failed":
+                problem = problem or "Codex turn failed"
             usage = item.get("usage", {})
-        if event == "turn.failed":
-            raise WorkerError("Codex turn failed", unknown=True)
-    if not final or not thread or usage is None:
-        raise WorkerError("missing final Codex events", unknown=True)
-    receipt = {"context": digest(thread), "provider": "codex", "startup_warnings": warnings}
-    receipt.update(tools=dict(tools), tool_failures=dict(failures))
-    fields = ("input_tokens", "cached_input_tokens", "output_tokens")
-    for key in fields:
-        if type(usage.get(key)) is int and usage[key] >= 0:
-            receipt[key] = usage[key]
-    if "input_tokens" in receipt and "output_tokens" in receipt:
-        receipt["tokens"] = receipt["input_tokens"] + receipt["output_tokens"]
+    receipt = dict(provider="codex", startup_warnings=warnings)
+    if isinstance(thread, str) and thread:
+        receipt["context"] = digest(thread)
+    if started or tools or usage is not None:
+        receipt.update(tools=dict(tools), tool_failures=dict(failures))
+    if isinstance(usage, dict):
+        for key in ("input_tokens", "cached_input_tokens", "output_tokens"):
+            if type(usage.get(key)) is int and 0 <= usage[key] < 10**12:
+                receipt[key] = usage[key]
+        if "input_tokens" in receipt and "output_tokens" in receipt:
+            total = receipt["input_tokens"] + receipt["output_tokens"]
+            if total < 10**12:
+                receipt["tokens"] = total
+    if (problem or "context" not in receipt or not isinstance(final, str) or not final
+            or not isinstance(usage, dict)):
+        receipt["partial"] = True
+        raise WorkerError(problem or "missing final Codex events", unknown=True, receipt=receipt)
     try:
         return decode(final), receipt
     except ValueError as exc:
@@ -155,8 +172,11 @@ class Codex:
                 if proc.returncode is None:
                     proc.kill()
                     await proc.wait()
-            if proc.returncode:
-                raise WorkerError(f"Codex CLI exited {proc.returncode}", unknown=True)
-            result, receipt = parse_events(out)
+            try:
+                result, receipt = parse_events(out, exit_code=proc.returncode)
+            except WorkerError as exc:
+                if exc.receipt is not None:
+                    exc.receipt["requested_model"] = self.model
+                raise
             receipt["requested_model"] = self.model
             return result, receipt

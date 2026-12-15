@@ -94,7 +94,8 @@ def audit(snap):
             times.append((call["ended"], -1))
             entry = results[i]
             require(entry["result_hash"] == digest(call["result"]) and entry["receipt"] == call["receipt"]
-                    and entry["job"] == job["id"] and entry["status"] == call["status"],
+                    and entry["job"] == job["id"] and entry["status"] == call["status"]
+                    and entry.get("error") == call.get("error"),
                     "settlement mismatch")
         if call["status"] != "done":
             continue
@@ -181,6 +182,7 @@ def audit(snap):
                 attempts=Counter(c["status"] for c in calls),
                 tools=tools, tool_failures=failures,
                 attempts_with_tool_telemetry=sum("tools" in (c["receipt"] or {}) for c in calls),
+                partial_receipts=sum((c["receipt"] or {}).get("partial") is True for c in calls),
                 startup_warnings=sum((c["receipt"] or {}).get("startup_warnings", 0) for c in calls),
                 worker_seconds=round(sum(c["ended"] - c["started"] for c in calls if c["ended"]), 3),
                 checkpoints=[dict(calls=n, sha256=checkpoints[n]) for n in s["captured"]])
@@ -295,6 +297,9 @@ def execution_notes(info):
         note = ("先核对在途请求和剩余调用额度，再处理未结任务。" if unresolved else
                 "上述尝试均计入已用调用，缺失用量保留未知。")
         lines += ["", f"累计失败 {attempts['failed']} 次，未确认结果 {attempts['unknown']} 次。" + note]
+        if info["partial_receipts"]:
+            lines.append(f"- 有 {info['partial_receipts']} 项仅取得部分回执。只计入已报告的用量和工具事件，"
+                         "不能据此认定任务已完成。")
         for item in info["status"]["pending"]:
             if hint := item.get("diagnostic") or item.get("validation"):
                 lines.append(f"- 任务 {item['id']}　{prose(hint)}")

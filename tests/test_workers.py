@@ -175,3 +175,56 @@ class WorkerTests(unittest.TestCase):
                   dict(type="turn.completed", usage={})]
         _, receipt = parse_events("\n".join(map(encode, events)).encode())
         self.assertEqual(receipt["tool_failures"], {"command_execution": 1})
+
+    def test_error_is_terminal_but_does_not_discard_tool_counts_or_later_usage(self):
+        events = [dict(type="thread.started", thread_id="private thread"), dict(type="turn.started"),
+                  dict(type="item.completed", item=dict(type="web_search", result="private article")),
+                  dict(type="item.completed", item=dict(type="error", message="private warning")),
+                  dict(type="item.completed", item=dict(type="agent_message", text='{"ok":true}')),
+                  dict(type="turn.completed", usage=dict(input_tokens=31, output_tokens=7))]
+        with self.assertRaisesRegex(WorkerError, "Codex task error") as failure:
+            parse_events("\n".join(map(encode, events)).encode())
+        error = failure.exception
+        self.assertTrue(error.unknown)
+        self.assertIsNotNone(error.receipt)
+        self.assertEqual(error.receipt["tokens"], 38)
+        self.assertEqual(error.receipt["tools"], {"web_search": 1})
+        self.assertTrue(error.receipt["partial"])
+        self.assertNotIn("private", encode(error.receipt))
+
+    def test_malformed_or_truncated_output_keeps_only_observed_events(self):
+        start = [dict(type="thread.started", thread_id="private"), dict(type="turn.started"),
+                 dict(type="item.completed", item=dict(type="command_execution", exit_code=2,
+                                                       command="private", message="private"))]
+        raw = "\n".join(map(encode, start)).encode() + b"\n"
+        for tail in (b"", b'{"broken":"private', b'{"type":"item.completed","item":null}',
+                     b'{"type":"turn.failed","error":{"message":"private"}}'):
+            with self.subTest(tail=tail), self.assertRaises(WorkerError) as failure:
+                parse_events(raw + tail)
+            error = failure.exception
+            self.assertTrue(error.unknown)
+            self.assertNotIn("tokens", error.receipt)
+            self.assertTrue(error.receipt["partial"])
+            self.assertEqual(error.receipt["tool_failures"], {"command_execution": 1})
+            self.assertNotIn("private", str(error) + encode(error.receipt))
+
+    def test_cli_exit_failure_keeps_reported_usage_but_never_accepts_a_result(self):
+        class Process:
+            returncode = 9
+
+            async def communicate(self, body):
+                events = [dict(type="thread.started", thread_id="private"), dict(type="turn.started"),
+                          dict(type="item.completed", item=dict(type="agent_message", text='{"ok":true}')),
+                          dict(type="turn.completed", usage=dict(input_tokens=6, output_tokens=2))]
+                return "\n".join(map(encode, events)).encode(), b"private stderr"
+
+        with patch("shutil.which", return_value="codex.exe"), patch(
+                "asyncio.create_subprocess_exec", return_value=Process()):
+            with self.assertRaisesRegex(WorkerError, "Codex CLI exited 9") as failure:
+                asyncio.run(Codex("requested").complete(make_packet("plan", {"study": {}})))
+        self.assertTrue(failure.exception.unknown)
+        receipt = failure.exception.receipt
+        self.assertEqual(receipt["requested_model"], "requested")
+        self.assertEqual(receipt["tokens"], 8)
+        self.assertTrue(receipt["partial"])
+        self.assertNotIn("private", encode(receipt))
