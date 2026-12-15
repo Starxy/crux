@@ -1,0 +1,192 @@
+"""Historical retrieval, provenance, disagreement and scientist input through the loop."""
+from test_methods import Scenario
+from test_supervisor import Scripted, STUDY, idea
+from ledger import transaction, encode
+from report import audit, report
+
+
+class Marked(Scripted):
+    def reply(self, packet):
+        result = super().reply(packet)
+        if packet["action"] == "overview":
+            result.update(next_test="phase shift 571", limitations="boundary n=3",
+                          disagreements="minority 71")
+        return result
+
+
+class MemoryTests(Scenario):
+    def test_overview_reaches_both_decision_and_expansion_but_never_a_ballot(self):
+        self.start()
+        worker = Marked(["finish", "expand", "finish"])
+        original = self.play(worker)
+        with transaction(self.folder) as tx:
+            tx.extend(14)
+        later = self.play(worker)
+        self.assertEqual(original["calls"], later["calls"][:len(original["calls"])])
+        for action in ("decide", "generate"):
+            data = self.inputs(later, action)[-1]
+            for mark in ("phase shift 571", "boundary n=3", "minority 71"):
+                self.assertIn(mark, encode(data["overview"]))
+        self.assertNotIn("phase shift 571", encode(self.inputs(later, "vote")))
+
+    def test_expansion_can_request_an_intermediate_overview_without_finishing(self):
+        self.start()
+        run = self.play(Marked(["survey", "expand", "finish"]))
+        maps = run["state"]["research"]["overviews"]
+        self.assertEqual([entry["stage"] for entry in maps], ["intermediate", "final"])
+        self.assertIn("phase shift 571", encode(self.inputs(run, "generate")[-1]))
+        self.assertEqual(run["status"]["status"], "complete")
+
+    def test_history_finds_early_reviews_and_debates_even_after_seven_matches(self):
+        class Long(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "opening" and not hasattr(self, "opening_marked"):
+                    result["A"] = "early calibration signal"
+                    self.opening_marked = True
+                if packet["action"] == "review" and not hasattr(self, "marked"):
+                    result.update(objection="first concern never resolved", severity="major")
+                    self.marked = True
+                if packet["action"] == "decide" and result["choice"] == "expand":
+                    result.update(focus="new explanation " + str(packet["inputs"]["progress"]["games"]))
+                return result
+        self.start(budget=110)
+        snap = self.play(Long(["recheck/H000001"] + ["expand"] * 6 + ["finish"]))
+        data = self.inputs(snap, "feedback")[-1]
+        self.assertGreaterEqual(data["progress"]["games"], 7)
+        self.assertIn("early calibration signal", encode(data))
+        self.assertIn("first concern never resolved", encode(data))
+        self.assertGreaterEqual(data["memory"]["counts"]["review"], 9)
+        self.assertEqual(data["memory"]["counts"]["match"], 7)
+        self.assertNotIn("memory", self.inputs(snap, "vote")[-1])
+
+    def test_history_compaction_exposes_omissions_and_exact_lookup(self):
+        from memory import recall
+        self.start()
+        snap = self.play(Marked(["leader", "finish"]))
+        short = recall(snap["state"], query="phase shift 571", budget=900)
+        self.assertGreater(short["omitted"], 0)
+        first = short["records"][0]
+        self.assertEqual(first["kind"], "overview")
+        exact = recall(snap["state"], record=first["id"])
+        self.assertEqual(len(exact["records"]), 1)
+        self.assertIn("phase shift 571", encode(exact))
+        self.assertEqual(exact["records"][0]["body"]["result"]["limitations"], "boundary n=3")
+
+    def test_supervisor_can_retrieve_a_named_debate_before_acting(self):
+        class Lookup(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if result.get("choice") == "recall":
+                    result["focus"] = "R1/match/M0001"
+                return result
+        self.start()
+        snap = self.play(Lookup(["recall", "finish"]))
+        after = self.inputs(snap, "decide")[-1]["requested_records"]["records"]
+        self.assertEqual(len(after), 1)
+        self.assertEqual(after[0]["id"], "R1/match/M0001")
+        self.assertIn("reply", after[0]["body"])
+        self.assertEqual(set(after[0]["body"]["votes"]), {"ab", "ba"})
+
+    def test_self_reported_use_is_separate_from_delivery_and_cross_checked(self):
+        self.start()
+        run = self.play(Marked(["survey", "expand", "finish"]))
+        info = audit(run)
+        self.assertGreater(info["overview_dispatches"]["generation"], 0)
+        self.assertGreater(info["reported_use"]["applied"], 0)
+        self.assertIn("研究任务自报", report(run))
+        intro = next(c for c in run["calls"] if c["packet"]["action"] == "overview")
+        generation = [c for c in run["calls"] if c["packet"]["action"] == "generate"][-1]
+        self.assertEqual(generation["packet"]["inputs"]["overview"]["job"], intro["job"])
+        self.assertLess(intro["ended"], generation["started"])
+        self.assertNotIn("uptake", encode(self.inputs(run, "vote")))
+        run["state"]["research"]["overviews"][0]["result"]["next_test"] = "tamper"
+        with self.assertRaisesRegex(ValueError, "overview"):
+            audit(run)
+
+    def test_an_existing_solution_in_the_plan_cannot_be_counted_as_a_discovery(self):
+        class Echo(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "plan":
+                    result["routes"].append(dict(focus="child1 mechanism", methods=["expansion"]))
+                if packet["action"] == "review":
+                    result["contribution"] = dict(kind="new_mechanism", source="none",
+                                                  reason="claims priority", discriminator="different")
+                return result
+        self.start()
+        snap = self.play(Echo(["leader", "finish"]))
+        attribution = audit(snap)["revisions"][-1]["contributions"]["H000003"]
+        self.assertEqual(attribution["kind"], "elaboration")
+        self.assertEqual(attribution["source"], "plan/3")
+        self.assertNotIn("contribution", encode(self.inputs(snap, "vote")))
+        self.assertIn("plan/3", report(snap))
+
+    def test_parameter_change_and_rewording_are_distinct_from_new_mechanisms(self):
+        class Numerical(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "generate" and result["title"] == "fast":
+                    result["mechanism"] = "cap at 3"
+                if packet["action"] == "evolve":
+                    result["mechanism"] = "cap at 4"
+                return result
+        self.start()
+        snap = self.play(Numerical(["leader", "finish"]))
+        change = audit(snap)["revisions"][-1]["contributions"]["H000003"]
+        self.assertEqual(change["kind"], "parameter")
+        self.start()
+        snap = self.play(Scripted(relation="duplicate"))
+        self.assertEqual(audit(snap)["revisions"][-1]["contributions"]["H000002"]["kind"], "wording")
+
+    def test_formal_review_reaches_reevaluation_without_changing_original_votes(self):
+        self.start()
+        first = self.play(Scripted())
+        review = dict(target="H000001", reviewer="reviewer-seven", expertise="calibration",
+                      conflict="shared equipment", recommendation="revise", comment="meter changes phase",
+                      change_if="counterbalanced phases",
+                      evidence=[dict(source="s", quote="读数", support="uncontrolled")])
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"review": review})
+        after = self.play(Scripted())
+        state = after["state"]
+        self.assertEqual(state["history"][0]["research"]["matches"], first["state"]["research"]["matches"])
+        self.assertEqual(state["revision"], 2)
+        self.assertIn("meter changes phase", encode(self.inputs(after, "review")[2:]))
+        self.assertIn("shared equipment", report(after))
+        self.assertNotIn("reviewer-seven", encode(self.inputs(after, "vote")))
+        self.assertIn("meter changes phase", encode(self.inputs(after, "overview")[-1]))
+        with self.assertRaises(ValueError), transaction(self.folder) as tx:
+            self.flow.change(tx, {"review": dict(review, target="H888888")})
+
+    def test_withdrawal_survives_new_evidence_and_restoration_requires_review(self):
+        self.start(budget=100)
+        self.play(Scripted())
+        for update in ({"withdraw": {"target": "H000001", "reason": "measurement changed"}},
+                       {"sources": {"more": "another result"}}):
+            with transaction(self.folder) as tx:
+                self.flow.change(tx, update)
+            after = self.play(Scripted())
+            self.assertNotIn("H000001", after["samples"][-1]["eligible"])
+            self.assertIn("measurement changed", report(after))
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"restore": {"target": "H000001", "reason": "new calibration"}})
+        again = self.play(Scripted())
+        self.assertIn("H000001", again["samples"][-1]["eligible"])
+        self.assertTrue(again["state"]["research"]["reviews"]["H000001"])
+
+    def test_expert_recommendations_have_specific_tasks_and_cannot_invent_names(self):
+        self.start()
+        result = self.play(Scripted())
+        self.assertIn("计量", report(result))
+        self.assertIn("conflicting affiliations", report(result))
+
+        class Fabricated(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "overview":
+                    result["experts"][0].update(person="unknown person", source="s")
+                return result
+        self.start()
+        result = self.play(Fabricated(), check=False)
+        self.assertEqual(result["status"]["status"], "needs_resolution")

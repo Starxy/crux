@@ -1,11 +1,13 @@
 """Strict handoff, provenance and CLI boundary checks, with no model requests."""
+import asyncio
 import sys
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/co-scientist/scripts"))
-from codex_worker import parse_events
+from codex_worker import Codex, parse_events
 from dispatcher import WorkerError
 from ledger import encode
 from protocol import check_answer, make_packet, manifest, prompt, ROLES, OWNERS
@@ -26,6 +28,16 @@ class WorkerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing installed"):
                 manifest(Path(empty))
 
+    def test_action_includes_relevant_installed_reference_and_fixes_its_version(self):
+        packet = make_packet("generate", {"study": {}})
+        text = prompt(packet)
+        self.assertIn("怎样提出有区别的科研假设", text)
+        self.assertNotIn("论文写作与修改", text)
+        self.assertIn("references/prompts.md", packet["references"])
+        packet["references"]["references/prompts.md"] = "later"
+        with self.assertRaisesRegex(ValueError, "reference"):
+            prompt(packet)
+
     def test_no_untraceable_source_or_missing_forecast(self):
         packet = make_packet("generate", {"study": {"sources": {"s": "abc"}, "cases": {"q": "x"}}})
         proposal = dict(title="t", claim="c", mechanism="m", prediction="p", test="t",
@@ -42,7 +54,52 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong fields"):
             check_answer(packet, dict(proposal, next_action="run shell"))
 
-    def test_model_receipts_not_inferred_and_tools_rejected(self):
+    def test_tool_activity_is_counted_without_copying_commands_arguments_or_results(self):
+        events = [dict(type="thread.started", thread_id="private"),
+                  dict(type="turn.started")]
+        for kind in ("command_execution", "web_search", "mcp_tool_call", "collab_tool_call",
+                     "file_change", "dynamic_tool_call", "something_new"):
+            events.append(dict(type="item.completed", item=dict(
+                type=kind, command="private", result="private", status="completed")))
+        events += [dict(type="item.completed", item=dict(type="agent_message", text='{"ok":true}')),
+                   dict(type="turn.completed", usage={"output_tokens": 10})]
+        answer, receipt = parse_events("\n".join(map(encode, events)).encode())
+        self.assertTrue(answer["ok"])
+        self.assertEqual(receipt["tools"]["command_execution"], 1)
+        self.assertEqual(receipt["tools"]["collab_tool_call"], 1)
+        self.assertEqual(receipt["tools"]["mcp_tool_call"], 1)
+        self.assertEqual(receipt["tools"]["web_search"], 1)
+        self.assertNotIn("private", encode(receipt))
+        self.assertNotIn("tokens", receipt)
+
+    def test_worker_uses_the_host_project_and_existing_configuration(self):
+        events = [dict(type="thread.started", thread_id="session"),
+                  dict(type="turn.started"),
+                  dict(type="item.completed", item=dict(type="agent_message", text='{"ok":true}')),
+                  dict(type="turn.completed", usage={})]
+        with tempfile.TemporaryDirectory(prefix="课题 with spaces ") as project:
+            class Process:
+                returncode = 0
+
+                async def communicate(self, body):
+                    self.sent = body.decode()
+                    return "\n".join(map(encode, events)).encode(), b""
+
+            proc = Process()
+            with patch("shutil.which", return_value="codex.exe"), patch(
+                    "asyncio.create_subprocess_exec", return_value=proc) as spawn:
+                worker = Codex(project=project)
+                result, receipt = asyncio.run(worker.complete(make_packet("plan", {"study": {}})))
+            self.assertTrue(result["ok"])
+            args, kw = spawn.call_args
+            self.assertEqual(Path(kw["cwd"]).resolve(), Path(project).resolve())
+            self.assertTrue({"--json", "--output-schema", "-"} <= set(args))
+            self.assertFalse(set(args) & {"--disable", "--ignore-user-config", "--ignore-rules",
+                                          "--sandbox", "--dangerously-bypass-approvals-and-sandbox", "-c"})
+            self.assertNotRegex(proc.sent, "不再分派|不调用工具|不联网|不嵌套调度|不读取文件")
+            self.assertIn("Web Search", proc.sent)
+
+    def test_model_receipts_and_failures_are_not_inferred_from_tool_text(self):
         events = [dict(type="thread.started", thread_id="ctx"),
                   dict(type="item.completed", item=dict(type="agent_message", text='{"choice":"ok"}')),
                   dict(type="turn.completed", usage=dict(input_tokens=40, cached_input_tokens=30,
@@ -64,3 +121,27 @@ class WorkerTests(unittest.TestCase):
         events[1]["item"]["type"] = "command_execution"
         with self.assertRaises(WorkerError):
             parse()
+
+
+    def test_mxc_diagnostic_is_opt_in_checks_the_same_profile_without_a_model_call(self):
+        import subprocess
+        with patch("shutil.which", return_value="codex.exe"), patch(
+                "subprocess.run", side_effect=[subprocess.CompletedProcess([], 1, b"", b"private"),
+                                               subprocess.CompletedProcess([], 0, b"CRUX_OK\r\n", b"")]) as run:
+            check = Codex(profile="work").check_shell(platform="nt")
+            self.assertFalse(check["default"])
+            self.assertTrue(check["prefer_mxc"])
+            self.assertNotIn("private", repr(check))
+            for call in run.call_args_list:
+                args = call.args[0]
+                self.assertIn("sandbox", args)
+                self.assertIn(":read-only", args)
+                self.assertIn("--include-managed-config", args)
+                self.assertIn("work", args)
+                self.assertNotIn("exec", args)
+            self.assertIn("features.prefer_mxc=true", run.call_args.args[0])
+
+    def test_per_study_windows_sandbox_choice_keeps_host_approvals_and_tool_flags(self):
+        with patch("shutil.which", return_value="codex.exe"):
+            args = Codex(prefer_mxc=True).options()
+        self.assertEqual(args, ["-c", "features.prefer_mxc=true"])

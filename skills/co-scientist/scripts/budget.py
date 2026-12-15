@@ -1,0 +1,57 @@
+"""Cost of finishing already authorized work, in outer worker calls."""
+from evidence import necessary
+from methods import REVIEWS
+
+
+def review_cost(r):
+    return 1 + sum(3 if action == "decompose" else 1 for action in necessary(r))
+
+
+def proposal_cost(r):
+    # Generation, assessment and a batched comparison against all earlier ideas.
+    return 2 + review_cost(r)
+
+
+def match_cost(pair):
+    return 4 if pair["debate"] else 2
+
+
+def reservations(tx):
+    """Ready jobs still need paying. Running jobs only reserve their unissued successors."""
+    r = tx.s["research"]
+    work = tx.jobs("ready", "running")
+    waiting = sum(job["status"] == "ready" for job in work)
+    successors, proposals, batches = 0, 0, set()
+    required = necessary(r)
+    for job in work:
+        action, data = job["action"], job["data"]
+        if action in ("generate", "evolve"):
+            proposals += 1
+            successors += proposal_cost(r) - 1
+        elif action in ("opening", "reply"):
+            successors += 3 if action == "opening" else 2
+        elif action == "verify":
+            batches.add(data["batch"])
+        elif action in (*REVIEWS, "decompose"):
+            known = {v["method"] for v in r["reviews"].get(data["target"], [])} | {action}
+            if "integrate" in known:
+                known.add("decompose")
+            successors += sum(3 if method == "decompose" else 1
+                              for method in required if method not in known)
+            if action == "decompose":
+                successors += 1 + (tx.running_capacity(job["id"]) if job["status"] == "running" else 1)
+    if proposals and not r["ideas"]:
+        successors -= 1  # The first proposal has no earlier neighbor.
+    successors += len(batches)
+    synthesis = int(not any(j["action"] == "overview" and j["data"].get("stage") != "intermediate"
+                            for j in work))
+    return dict(ready=waiting, successors=successors, synthesis=synthesis,
+                free=tx.s["limit"] - tx.s["issued"] - waiting - successors - synthesis)
+
+
+def defer(tx, action, subject, cost, **data):
+    r = tx.s["research"]
+    ticket = dict(action=action, subject=subject, cost=cost, data=data)
+    if not any(i["action"] == action and i["subject"] == subject for i in r["deferred"]):
+        r["deferred"].append(ticket)
+        tx.event("deferred", revision=tx.s["revision"], **ticket)

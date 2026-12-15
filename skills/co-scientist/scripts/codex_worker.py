@@ -1,9 +1,10 @@
-"""One isolated Codex CLI invocation per job. No shell command interpolation."""
+"""One Codex CLI conversation per job in the researcher's project."""
 import asyncio
 import os
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 from dispatcher import WorkerError
@@ -14,6 +15,7 @@ from protocol import prompt
 def parse_events(raw):
     final, thread, usage = None, None, None
     started, warnings = False, 0
+    tools, failures = Counter(), Counter()
     for line in raw.splitlines():
         if not line.strip():
             continue
@@ -25,13 +27,18 @@ def parse_events(raw):
             started = True
         if event == "item.completed":
             data = item["item"]
-            if data["type"] == "error" and not started:
+            kind = data["type"]
+            if kind == "error":
+                if started:
+                    raise WorkerError("Codex task error", unknown=True)
                 warnings += 1
-                continue
-            if data["type"] == "agent_message":
+            elif kind == "agent_message":
                 final = data["text"]
-            elif data["type"] != "reasoning":
-                raise WorkerError("unexpected tool or side action", unknown=True)
+            elif kind not in {"reasoning", "todo_list", "plan_update"}:
+                # JSONL item types evolve. Keep counts only, never commands or tool payloads.
+                tools[kind] += 1
+                if data.get("status") in ("failed", "declined", "cancelled") or data.get("error"):
+                    failures[kind] += 1
         if event == "turn.completed":
             usage = item.get("usage", {})
         if event == "turn.failed":
@@ -39,6 +46,7 @@ def parse_events(raw):
     if not final or not thread or usage is None:
         raise WorkerError("missing final Codex events", unknown=True)
     receipt = {"context": digest(thread), "provider": "codex", "startup_warnings": warnings}
+    receipt.update(tools=dict(tools), tool_failures=dict(failures))
     fields = ("input_tokens", "cached_input_tokens", "output_tokens")
     for key in fields:
         if type(usage.get(key)) is int and usage[key] >= 0:
@@ -54,27 +62,56 @@ def parse_events(raw):
 class Codex:
     name = "codex"
 
-    def __init__(self, model=None):
-        self.model = model
+    def __init__(self, model=None, *, project=None, profile=None, prefer_mxc=False):
+        self.prefer_mxc = prefer_mxc
+        self.model, self.profile = model, profile
+        self.project = Path(project or Path.cwd()).resolve(strict=True)
+        require(self.project.is_dir(), "project must be a directory")
         self.command = shutil.which("codex")
         require(self.command, "Codex CLI not found")
         if os.name == "nt":
             require(self.command.lower().endswith(".exe"), "use a native codex.exe on Windows")
+
+    def options(self):
+        args = ["--profile", self.profile] if self.profile else []
+        if self.prefer_mxc:
+            args.extend(["-c", "features.prefer_mxc=true"])
+        return args
+
+    def check_shell(self, platform=os.name):
+        """Opt-in, read-only Windows startup check. Never change the saved sandbox or approval mode."""
+        require(platform == "nt", "this shell diagnostic is specific to Windows")
+        shell = shutil.which("powershell.exe")
+        require(shell, "Windows PowerShell not found")
+
+        def probe(settings):
+            command = [self.command, *settings, "sandbox", "--include-managed-config",
+                       "--permission-profile", ":read-only", "--", shell, "-NoProfile",
+                       "-NonInteractive", "-Command", "Write-Output CRUX_OK"]
+            try:
+                proc = subprocess.run(command, cwd=self.project, capture_output=True, timeout=30,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                return proc.returncode == 0 and b"CRUX_OK" in proc.stdout.splitlines()
+            except (OSError, subprocess.TimeoutExpired):
+                return False
+
+        base = ["--profile", self.profile] if self.profile else []
+        default = probe(base)
+        return dict(default=default, prefer_mxc=None if default else
+                    probe([*base, "-c", "features.prefer_mxc=true"]))
 
     async def complete(self, packet):
         body = prompt(packet).encode()
         with tempfile.TemporaryDirectory(prefix="research-worker-") as temp:
             schema = Path(temp) / "answer.json"
             schema.write_text(encode(packet["schema"]), encoding="utf-8")
-            argv = [self.command, "exec", "--ephemeral", "--skip-git-repo-check", "--json",
-                    "--ignore-user-config",
-                    "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "apps",
-                    "--disable", "multi_agent", "-c", 'web_search="disabled"',
+            argv = [self.command, "exec", "--skip-git-repo-check", "--json",
                     "--output-schema", str(schema)]
+            argv.extend(self.options())
             if self.model:
                 argv.extend(["--model", self.model])
             proc = await asyncio.create_subprocess_exec(
-                *argv, "-", cwd=temp, stdin=asyncio.subprocess.PIPE,
+                *argv, "-", cwd=self.project, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             try:

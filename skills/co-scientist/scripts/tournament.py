@@ -2,7 +2,8 @@
 import hashlib
 import re
 
-from ledger import require
+from evidence import blocked_by
+from ledger import digest, require
 from protocol import ROOT
 
 # Only these two reviewed, pure calculators are used from the optional installed modules.
@@ -35,11 +36,13 @@ def admitted(r):
     edges = edge_map(r)
     eligible, aliases, pending = [], {}, set()
     for i, key in enumerate(ids):
+        if key in r.get("withdrawn", {}):
+            continue
         rows = r["reviews"].get(key)
         if not rows or any((other, key) not in edges for other in ids[:i]):
             pending.add(key)
             continue
-        if rows[-1]["result"]["verdict"] != "admit":
+        if blocked_by(r, key):
             continue
         # An earlier duplicate could otherwise displace this entrant during a vote.
         if any(edges[other, key]["relation"] == "duplicate" for other in pending):
@@ -81,10 +84,34 @@ def contenders(table):
             for row in group if row["elo"] == group[0]["elo"]]
 
 
+def latest_games(r):
+    return {tuple(m["pair"]): m for m in r["matches"]}
+
+
+def review_basis(r, pair):
+    keys = ("premise", "check", "evidence", "alternative", "assessment", "artifact")
+    return [digest({k: v for k, v in r["reviews"][key][-1]["result"].items() if k in keys})
+            for key in pair]
+
+
+def reopen(r, previous):
+    if previous.get("outcome", {}).get("status") not in ("disputed", "abstain"):
+        return False
+    pair = previous["pair"]
+    before = previous["basis"].get("review_basis")
+    if not before:
+        return False
+    for index, value in enumerate(review_basis(r, pair)):
+        row = r["reviews"][pair[index]][-1]
+        if before[index] != value and row["result"].get("disposition") != "open":
+            return True
+    return False
+
+
 def select_pair(r, graph, table):
     """Choose an uncovered reviewed pair. Raw lexical similarity only breaks ties."""
     ids, _ = admitted(r)
-    played = {tuple(m["pair"]) for m in r["matches"]}
+    played = latest_games(r)
     groups = {row["id"]: i for i, group in enumerate(table["groups"]) for row in group}
     scores = {row["id"]: row["elo"] for group in table["groups"] for row in group}
     leaders = set(contenders(table))
@@ -92,7 +119,8 @@ def select_pair(r, graph, table):
     for edge in graph["edges"]:
         a, b = edge["pair"]
         relation = edge["review"]
-        if (a not in ids or b not in ids or (a, b) in played or not relation
+        previous = played.get((a, b))
+        if (a not in ids or b not in ids or (previous and not reopen(r, previous)) or not relation
                 or relation["relation"] in {"duplicate", "unrelated"}):
             continue
         new = int(a not in groups) + int(b not in groups)
@@ -104,11 +132,13 @@ def select_pair(r, graph, table):
         key = (new, bridge, contrast, close, leading, -(gap or 0), edge["lexical"] or 0)
         basis = dict(unrated=new, bridge=bridge, relation=relation, leaders=leading,
                      rating_gap=gap, lexical=edge["lexical"])
+        if previous:
+            basis["reassessment_of"] = previous["id"]
         options.append((key, edge["pair"], basis))
     if options:
         _, pair, basis = max(options, key=lambda x: x[0])
         return dict(pair=pair, basis=basis,
-                    debate=not played or basis["leaders"] == 2 or basis["bridge"]
+                    debate=not played or "reassessment_of" in basis or basis["leaders"] == 2 or basis["bridge"]
                     or (basis["relation"]["score"] >= 4 and basis["relation"]["relation"] == "contrast"))
     return None
 
@@ -132,8 +162,9 @@ def ballot(r, match, reverse):
     exhibits = []
     for pos, key in zip("AB", match["pair"]):
         proposal = r["ideas"][key]["proposal"]
-        data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change"}},
-                    review=r["reviews"][key][-1]["result"])
+        data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change", "work", "uptake"}},
+                    review={k: v for k, v in r["reviews"][key][-1]["result"].items()
+                            if k not in {"uptake", "contribution"}})
         for step in ("opening", "reply"):
             if step in match:
                 data[step] = match[step][pos]
@@ -146,6 +177,7 @@ def arrange(tx, pair):
     mid = len(matches) + 1
     require(not matches or "record" in matches[-1], "another match is open")
     match = dict(pair, id=f"M{mid:04d}", votes={})
+    match["basis"] = dict(match["basis"], review_basis=review_basis(tx.s["research"], pair["pair"]))
     matches.append(match)
     tx.event("pair_selected", revision=tx.s["revision"], **match)
     if match["debate"]:

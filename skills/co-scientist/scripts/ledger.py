@@ -121,6 +121,22 @@ class Ledger:
         return [dict(row, data=decode(row["data"])) for row in self.db.execute(
             f"SELECT * FROM jobs WHERE status IN ({marks}) ORDER BY id", statuses)]
 
+    def review_arrived_during(self, job):
+        return self.db.execute(
+            "SELECT 1 FROM calls live JOIN calls done ON done.ended >= live.started "
+            "JOIN jobs j ON j.id=done.job WHERE live.job=? AND live.status='running' "
+            "AND done.status='done' AND j.role='reflection' AND j.revision=? LIMIT 1",
+            (job, self.s["revision"])).fetchone() is not None
+
+    def running_capacity(self, job):
+        row = self.db.execute("SELECT json_extract(packet,'$.inputs.capacity') FROM calls "
+                              "WHERE job=? AND status='running'", (job,)).fetchone()
+        return row[0]
+
+    def completed_receipt(self, job):
+        row = self.db.execute("SELECT receipt FROM calls WHERE job=? AND status='done'", (job,)).fetchone()
+        return decode(row[0]) if row and row[0] else {}
+
     def usage(self):
         row = self.db.execute(
             "SELECT COUNT(*), SUM(ended IS NULL), SUM(CASE WHEN receipt IS NULL OR "
@@ -143,7 +159,7 @@ class Ledger:
         else:
             reason = "running"
         return dict(status=reason, revision=s["revision"], limit=s["limit"], workers=s["workers"],
-                    mode=s["config"].get("mode"), change_pending=bool(s.get("change")),
+                    mode=s["config"].get("mode"), ablate=s["config"].get("ablate"), change_pending=bool(s.get("change")),
                     usage=self.usage(), captured=s["captured"],
                     pending=[{k: j[k] for k in ("id", "name", "role", "status")} for j in waiting])
 

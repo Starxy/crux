@@ -1,23 +1,94 @@
 """Durable handoffs between proposal, review, proximity, debate and revision."""
+from attribution import antecedents, contributions, seeds
+from budget import defer, match_cost, proposal_cost, reservations, review_cost
+from evidence import blocked, necessary, requested, successful_tool
+from memory import context, for_worker
+from outcomes import track
+from library import attach_search, confirm_leads
 from ledger import digest, require
+from methods import (REVIEWS, for_action, receive_verification, start_verification,
+                     verification_input)
 from protocol import make_packet, check_answer, manifest, OWNERS
-from tournament import (admitted, arrange, ballot, calculator, pool, rankings, record_round,
+from tournament import (admitted, anonymous, arrange, ballot, calculator, pool, rankings, record_round,
                         select_pair)
 
 
-def new_research(study):
-    return dict(study=study, plan=None, ideas={}, reviews={}, edges=[], matches=[],
-                decisions=[], overviews=[])
+def new_research(study, previous=None):
+    old = previous or {}
+    return dict(study=study, plan=None, ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
+                decisions=[], overviews=[], investigations={}, requirements=requested(study), holds=[],
+                searches={}, deferred=[], origins=dict(old.get("origins", {})), scientists=list(old.get("scientists", [])),
+                withdrawn=dict(old.get("withdrawn", {})), interventions=list(old.get("interventions", [])))
 
 
 def queue(tx, action, key, **data):
     tx.enqueue(OWNERS[action], action, f"{action}/{key}", **data)
 
 
+def schedule_proposal(tx, name, **data):
+    r = tx.s["research"]
+    cost = proposal_cost(r)
+    if not r["ideas"] and not any(job["action"] in ("generate", "evolve")
+                                  for job in tx.jobs("running", "ready")):
+        cost -= 1
+    if reservations(tx)["free"] < cost:
+        defer(tx, "generate", str(name), cost, **data)
+    else:
+        queue(tx, "generate", name, **data)
+
+
+def launch_routes(tx):
+    r = tx.s["research"]
+    for key in sorted(r["ideas"]):
+        examine(tx, key)
+    for i, route in enumerate(r["plan"]["routes"][:2]):
+        schedule_proposal(tx, i, route=route["focus"], methods=route["methods"],
+              initial=sorted(r["ideas"]))
+
+
+def settle_search(tx, job, answer):
+    s = tx.s
+    r, data = s["research"], job["data"]
+    if job["action"] == "discover":
+        key = str(job["id"])
+        leads = {f"L{i}": lead for i, lead in enumerate(answer["leads"], 1)}
+        batch = dict(job=job["id"], queries=answer["queries"], limits=answer["limitations"],
+                     leads=leads, initial=data["initial"])
+        r["searches"][key] = batch
+        if leads:
+            queue(tx, "confirm", key, batch=key)
+            return
+        records = []
+    else:
+        batch = r["searches"][data["batch"]]
+        records = confirm_leads(tx, batch, job["id"], answer["checks"])
+    updated = attach_search(r["study"], batch, records)
+    tx.event("search", job=batch["job"], confirmed=len(records), leads=len(batch["leads"]))
+    if batch["initial"]:
+        r["study"] = updated
+        launch_routes(tx)
+    elif updated.get("sources", {}) != r["study"].get("sources", {}):
+        # A new body of evidence needs a clean table and fresh assessments.
+        s.setdefault("history", []).append(dict(revision=s["revision"], research=r))
+        s["revision"] += 1
+        fresh = s["research"] = new_research(updated, r)
+        fresh.update(plan=r["plan"], requirements=r["requirements"])
+        for name in sorted(fresh["ideas"]):
+            examine(tx, name)
+    else:
+        r["study"] = updated
+
+
 def examine(tx, key):
     r = tx.s["research"]
-    queue(tx, "review", key, target=key)
+    if key in r["withdrawn"]:
+        return
     others = sorted(k for k in r["ideas"] if k < key)
+    cost = review_cost(r) + bool(others)
+    if reservations(tx)["free"] < cost:
+        defer(tx, "review", key, cost)
+        return
+    queue(tx, "review", key, target=key)
     if others:
         queue(tx, "neighbors", key, target=key, others=others)
 
@@ -27,10 +98,14 @@ def propose(tx, proposal, parents, route, job=None):
     require(all(k in r["ideas"] for k in parents), "unknown parent")
     key = f"H{len(r['ideas']) + 1:06d}"
     require(key not in r["ideas"], "candidate already exists")
+    visible = for_worker(tx.s)
+    r["origins"][key] = seeds(visible["research"],
+                              [f for f in visible["feedback"] if f["revision"] == tx.s["revision"]])
     r["ideas"][key] = dict(proposal=proposal, parents=parents, route=route, job=job,
                            revision=tx.s["revision"])
     tx.event("proposal", key=key, job=job, parents=parents, revision=tx.s["revision"])
-    examine(tx, key)
+    if r["plan"]:
+        examine(tx, key)
     return key
 
 
@@ -39,19 +114,21 @@ def synopsis(r):
             for k, item in r["ideas"].items()}
 
 
-def evolve(tx, parents, focus):
+def evolve(tx, parents, focus, methods=(), name=None):
     r = tx.s["research"]
+    require(tx.s["config"].get("ablate") != "evolution", "revision disabled in this control")
     require(len(set(parents)) == len(parents) > 0, "distinct parents required")
     for key in parents:
         require(r["reviews"][key][-1]["result"]["verdict"] != "reject", "withdrawn parent")
-    queue(tx, "evolve", tx.s["issued"], parents=parents, focus=focus)
+    selected = for_action("evolve", methods) or ["strengthen"]
+    if len(parents) > 1 and "combine" not in selected:
+        selected.append("combine")
+    queue(tx, "evolve", name or tx.s["issued"], parents=parents, focus=focus, methods=selected)
 
 
 def evidence_for_revision(r, parents):
-    matches = [m for m in r["matches"] if set(m["pair"]).intersection(parents) and "record" in m]
     return dict(parents={k: r["ideas"][k]["proposal"] for k in parents},
-                reviews={k: r["reviews"][k][-1]["result"] for k in parents},
-                critiques=[dict(pair=m["pair"], votes=m["votes"]) for m in matches[-4:]])
+                reviews={k: r["reviews"][k][-1]["result"] for k in parents})
 
 
 class Research:
@@ -68,41 +145,118 @@ class Research:
             return None
         return select_pair(r, self.graph(pool(r)), self.table(r))
 
+    def automatic_match(self, tx):
+        r = tx.s["research"]
+        pair = self.frontier(r)
+        if not pair or not pair["basis"]["unrated"]:
+            return
+        cost = match_cost(pair)
+        if reservations(tx)["free"] < cost:
+            defer(tx, "compare", "/".join(pair["pair"]), cost)
+            return
+        r["deferred"] = [i for i in r["deferred"] if i["action"] != "compare"]
+        arrange(tx, pair)
+
+    def resume_deferred(self, tx):
+        r = tx.s["research"]
+        for entry in list(r["deferred"]):
+            if entry["action"] == "compare" or reservations(tx)["free"] < entry["cost"]:
+                continue
+            r["deferred"].remove(entry)
+            name, action = entry["subject"], entry["action"]
+            if action == "generate":
+                schedule_proposal(tx, name, **entry["data"])
+            elif action == "review":
+                examine(tx, name)
+            else:
+                queue(tx, action, name, **entry["data"])
+            tx.event("resumed_work", action=action, subject=name)
+        if any(d["action"] == "compare" for d in r["deferred"]):
+            self.automatic_match(tx)
+
     def advance(self, tx):
         s = tx.s
         if "research" not in s:
             s["research"] = new_research(s["config"]["study"])
             queue(tx, "plan", "start")
         if not tx.jobs("ready", "running", "unknown", "failed"):
-            self.on_idle(tx)
+            if s["research"]["deferred"]:
+                self.resume_deferred(tx)
+            if not tx.jobs("ready") and s["issued"] < s["limit"]:
+                self.on_idle(tx)
 
     def packet(self, tx, job):
-        s = tx.s
+        s = for_worker(tx.s)
         action, data, r = job["action"], job["data"], s["research"]
-        inputs = dict(study=r["study"])
+        inputs = dict(study=dict(r["study"], requirements=r["requirements"]))
+        if r["plan"]:
+            rules = {k: r["plan"][k] for k in ("constraints", "comparison", "risks")}
+            if job["role"] == "ranking":
+                # Preserve the original source text. Strip attribution from instructions.
+                study = {k: v if k in {"sources", "cases"} else anonymous(v)
+                         for k, v in r["study"].items()}
+                inputs["study"] = dict(study, plan=anonymous(rules))
+            else:
+                inputs["plan"] = rules
         if action == "plan" and r["ideas"]:
             inputs["prior"] = synopsis(r)
+        elif action == "discover":
+            inputs.update(queries=data["queries"], prior=synopsis(r))
+        elif action == "confirm":
+            batch = r["searches"][data["batch"]]
+            leads = {k: {f: v for f, v in row.items() if f != "use"} for k, row in batch["leads"].items()}
+            inputs = dict(study={"resources": r["study"].get("resources", {})}, leads=leads)
         elif action == "generate":
-            plan = {k: v for k, v in (r["plan"] or {}).items() if k != "routes"}
-            inputs.update(route=data["route"], plan=plan, prior=synopsis(r))
-            if r["edges"]:
+            prior = synopsis(r)
+            if "initial" in data:
+                prior = {k: prior[k] for k in data["initial"]}
+            inputs.update(route=data["route"], prior=prior, methods=data.get("methods") or ["expansion"])
+            if r["edges"] and "initial" not in data:
                 inputs["families"] = self.graph(pool(r))["families"]
-        elif action in ("review", "recheck", "neighbors"):
+        elif action == "verify":
+            batch = r["investigations"][data["batch"]]
+            question = batch["questions"][data["index"]]["question"]
+            materials = {k: v for k, v in r["study"].items() if k in ("sources", "resources")}
+            inputs = dict(study=materials, question=question)
+        elif action in (*REVIEWS, "neighbors", "decompose"):
             key = data["target"]
             inputs["proposal"] = r["ideas"][key]["proposal"]
+            if action == "review":
+                inputs["antecedents"] = antecedents(r, key)
+                inputs["scientist_reviews"] = [row for row in r["scientists"] if row["target"] == key]
             if action == "neighbors":
                 inputs["others"] = {k: r["ideas"][k]["proposal"] for k in data["others"]}
-            if action == "recheck":
+            if action not in ("neighbors", "review"):
                 inputs.update(previous=r["reviews"][key][-1]["result"], focus=data["focus"])
+            if action == "decompose":
+                inputs["capacity"] = max(1, 1 + reservations(tx)["free"])
+            if action == "integrate":
+                inputs.update(verification_input(r["investigations"][data["batch"]]))
         elif action in ("opening", "reply", "vote"):
             match = r["matches"][data["match"] - 1]
             inputs["exhibits"] = ballot(r, match, data.get("order") == "ba")
         elif action == "evolve":
-            inputs.update(focus=data["focus"], **evidence_for_revision(r, data["parents"]))
+            inputs.update(focus=data["focus"], methods=data["methods"],
+                          **evidence_for_revision(r, data["parents"]))
         elif action != "plan":
             inputs.update(self.supervisor_input(tx, job))
+        if r["overviews"] and action in ("generate", "decide", "evolve", "feedback", "recheck"):
+            inputs["overview"] = r["overviews"][-1]
+        memory = context(s, job)
+        if memory:
+            inputs["memory"] = memory
+            if action in ("decide", "feedback", "overview", "evolve"):
+                field = "critiques" if action == "evolve" else "matches"
+                inputs[field] = []
+                for record in memory["records"]:
+                    body = record["body"]
+                    if (record["kind"] == "match" and record["revision"] == s["revision"]
+                            and "pair" in body):
+                        inputs[field].append(body)
+                        record["body"] = {"see": field, "match": body["id"]}
+                inputs[field].sort(key=lambda m: m["id"])
         version = 0
-        if s["feedback"] and job["role"] not in ("ranking", "proximity"):
+        if action not in ("verify", "confirm") and s["feedback"] and job["role"] not in ("ranking", "proximity"):
             latest = s["feedback"][-1]
             if latest["revision"] == s["revision"]:
                 inputs["feedback"] = latest["result"]
@@ -115,37 +269,72 @@ class Research:
         check_answer(packet, answer)
         s = tx.s
         action, data, r = job["action"], job["data"], s["research"]
+        if answer.get("safety") == "hold":
+            reason = answer["risks"] if action == "plan" else [answer["objection"]]
+            hold = dict(job=job["id"], target=data.get("target"), reasons=reason)
+            r["holds"].append(hold)
+            s["phase"] = "needs_review"
+            tx.event("safety_hold", **hold)
         if action == "plan":
             r["plan"] = answer
-            for i, route in enumerate(dict.fromkeys(answer["routes"])):
-                if i == 2:
-                    break
-                queue(tx, "generate", i, route=route)
+            r["requirements"] = requested(r["study"], answer)
+            if not r["holds"]:
+                external = "external" in r["requirements"] and not any(
+                    row["external"] for row in r["study"].get("catalog", {}).values())
+                if answer["queries"] or external:
+                    search = dict(queries=answer["queries"] or [answer["question"]], initial=True)
+                    if reservations(tx)["free"] >= 2:
+                        queue(tx, "discover", "plan", **search)
+                    else:
+                        defer(tx, "discover", "plan", 2, **search)
+                else:
+                    launch_routes(tx)
+        elif action in ("discover", "confirm"):
+            settle_search(tx, job, answer)
         elif action in ("generate", "evolve"):
             route = data["route"] if action == "generate" else data["focus"]
             propose(tx, answer, data.get("parents", []), route, job["id"])
-        elif action in ("review", "recheck"):
+        elif action == "decompose":
+            start_verification(tx, job, packet, answer)
+        elif action == "verify":
+            receive_verification(tx, job, answer)
+        elif action in REVIEWS:
             key = data["target"]
-            r["reviews"].setdefault(key, []).append(
-                dict(job=job["id"], result=answer, feedback=packet["feedback_version"]))
-            tx.event("reviewed", key=key, job=job["id"], verdict=answer["verdict"])
+            row = dict(job=job["id"], method=action, result=answer, feedback=packet["feedback_version"])
+            if action == "integrate":
+                row["batch"] = data["batch"]
+            if action == "simulation":
+                receipt = tx.completed_receipt(job["id"])
+                row["run_observed"] = answer["mode"] == "computed" and successful_tool(
+                    receipt, ("command_execution", "mcp_tool_call", "dynamic_tool_call", "computation"))
+            r["reviews"].setdefault(key, []).append(row)
+            tx.event("reviewed", key=key, job=job["id"], method=action, verdict=answer["verdict"])
+            done = {row["method"] for row in r["reviews"][key]}
+            if "integrate" in done:
+                done.add("decompose")
+            if not r["holds"] and answer["verdict"] != "reject":
+                for method in necessary(r):
+                    if method not in done:
+                        queue(tx, method, f"required/{key}", target=key, focus="核查入赛所需依据")
+                        break
         elif action == "neighbors":
             for edge in answer["edges"]:
                 pair = sorted((data["target"], edge["other"]))
                 r["edges"].append(dict(pair=pair, score=edge["score"], relation=edge["relation"],
                                        reason=edge["reason"]))
             graph = self.graph(pool(r))
+            r["families"] = graph["families"]
             tx.event("neighbors", target=data["target"], compared=data["others"],
                      families=graph["families"], graph_hash=digest(graph))
         elif action in ("opening", "reply", "vote"):
             record_round(tx, job, answer, self.replay)
         else:
             self.supervisor_result(tx, job, packet, answer)
+        if action in (*REVIEWS, "neighbors", "vote", "generate", "evolve"):
+            track(r, job["id"], self.table(r))
         # Immediately expose a newly comparable version, even if another route is still busy.
-        if action in ("review", "recheck", "neighbors", "vote"):
-            pair = self.frontier(r)
-            if pair and pair["basis"]["unrated"]:
-                arrange(tx, pair)
+        if not r["holds"] and action in (*REVIEWS, "neighbors", "vote"):
+            self.automatic_match(tx)
         if s["phase"] == "running" or s.get("change"):
             self.advance(tx)
 
@@ -154,6 +343,7 @@ class Research:
         if not r:
             return dict(ideas={}, standings=None, feedback=0)
         ids, aliases = admitted(r)
-        return dict(ideas=r["ideas"], eligible=ids, aliases=aliases, standings=self.table(r),
-                    reviews=r["reviews"], edges=r["edges"], feedback=len(tx.s["feedback"]),
+        return dict(ideas=r["ideas"], eligible=ids, blocked=blocked(r), aliases=aliases, standings=self.table(r),
+                    reviews=r["reviews"], edges=r["edges"], contributions=contributions(r),
+                    feedback=len(tx.s["feedback"]),
                     decisions=r["decisions"], overviews=r["overviews"])

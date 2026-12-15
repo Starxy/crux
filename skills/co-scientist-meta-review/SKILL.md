@@ -33,4 +33,4 @@ description: 综合科研假设、证据和评审分歧，提炼共性问题，�
 
 ## 由 `co-scientist` 分派时
 
-`feedback` 综合审查、争议和辩论，写出共性风险、例外、复审问题和探索方向。由主持者把反馈送入 `co-scientist-reflection`、`co-scientist-generation` 和 `co-scientist-evolution`。`overview` 面向研究者，区分已查事实和未决问题，给出下一项有判别力的检验。只返回本次约定的结构，独立使用时仍按研究者指定的形式交付。
+`feedback` 综合审查、争议和辩论，写出共性风险、例外、复审问题和探索方向。由主持者把反馈送入 `co-scientist-reflection`、`co-scientist-generation` 和 `co-scientist-evolution`。`overview` 面向研究者，区分已查事实和未决问题，给出下一项有判别力的检验。把最重要的未决事项交给具备相应专长的人复核，列明该问什么、须回避什么利益关系。默认推荐专长，仅在有确切来源时建议具体专家。只返回本次约定的结构，独立使用时仍按研究者指定的形式交付。

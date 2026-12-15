@@ -2,7 +2,10 @@
 from collections import Counter
 from html import escape
 
+from attribution import contributions
+from evidence import audit_evidence, blocked_by
 from ledger import digest, require
+from outcomes import research_stats
 from protocol import check_answer
 from tournament import admitted, calculator, rankings
 
@@ -22,8 +25,13 @@ def audit(snap):
                 and sample["usage"]["active"] == 0, "changed or noncausal checkpoint")
     successes, history, contexts, times = {}, [], [], []
     uses, weights = Counter(), set()
+    tools, failures = Counter(), Counter()
+    overviews, uptake = Counter(), Counter()
     for i, call in enumerate(calls, 1):
         job, packet = jobs[call["job"]], call["packet"]
+        receipt = call.get("receipt") or {}
+        tools.update(receipt.get("tools", {}))
+        failures.update(receipt.get("tool_failures", {}))
         start = dispatch[i]
         require(call["id"] == i and start["job"] == job["id"] and start["worker"] == call["worker"]
                 and start["packet_hash"] == digest(packet), "dispatch mismatch")
@@ -39,6 +47,13 @@ def audit(snap):
                     and item["job"] in successes and item["result"] == packet["inputs"]["feedback"]
                     and successes[item["job"]]["result"] == item["result"], "feedback mismatch")
             uses[packet["role"]] += 1
+        overview = packet["inputs"].get("overview")
+        if overview:
+            origin = successes.get(overview["job"])
+            require(origin and origin["ended"] <= call["started"] and origin["result"] == overview["result"]
+                    and jobs[origin["job"]]["revision"] == job["revision"]
+                    and origin["packet"]["action"] == "overview", "overview delivery mismatch")
+            overviews[job["role"]] += 1
         times.append((call["started"], 1))
         if call["ended"] is not None:
             times.append((call["ended"], -1))
@@ -50,6 +65,9 @@ def audit(snap):
             continue
         require(job["id"] not in successes and job["status"] == "done", "duplicate job")
         check_answer(packet, call["result"])
+        if "uptake" in call["result"]:
+            require(version or overview, "unattributed feedback response")
+            uptake[call["result"]["uptake"]["disposition"]] += 1
         successes[job["id"]] = call
         if call["receipt"].get("provider") == "codex" and call["receipt"].get("context"):
             contexts.append(call["receipt"]["context"])
@@ -64,6 +82,9 @@ def audit(snap):
         replay = calculator("ranking")
         for record in [*s.get("history", []), dict(revision=s["revision"], research=s["research"])]:
             r = record["research"]
+            audit_evidence(r, successes, jobs)
+            for item in r["overviews"]:
+                require(item["result"] == successes[item["job"]]["result"], "changed overview")
             table = rankings(r, replay)
             for key, idea in r["ideas"].items():
                 require(all(k in r["ideas"] and k < key for k in idea["parents"]), "bad lineage")
@@ -85,17 +106,33 @@ def audit(snap):
                         "exhibits not swapped")
             children = [k for k, idea in r["ideas"].items() if idea["parents"]]
             history.append(dict(revision=record["revision"], candidates=len(r["ideas"]),
+                                contributions=contributions(r), strategy=research_stats(r, table),
                                 reviews=sum(map(len, r["reviews"].values())), edges=len(r["edges"]),
                                 children=children, matches=sum("record" in m for m in r["matches"]),
                                 child_matches=sum("record" in m and bool(set(m["pair"]) & set(children))
                                                   for m in r["matches"]),
                                 decisions=[d["choice"] for d in r["decisions"]], standings=table))
-    return dict(status=snap["status"], revisions=history, feedback_versions=len(s["feedback"]),
+    policies = [row["policy"] for row in dispatch.values() if "competition" in row["policy"]]
+    decisions = [c for c in successes.values() if c["packet"]["action"] == "decide"
+                 and "predecision" in c["packet"]["inputs"]]
+    agreed = sum(c["result"]["choice"] == c["packet"]["inputs"]["predecision"]["suggested"]
+                 for c in decisions)
+    allocation = dict(assessed_dispatches=len(policies),
+                      contested_dispatches=sum(row["competition"] for row in policies),
+                      decisions=len(decisions), accepted=agreed, overrides=len(decisions)-agreed,
+                      parallel_decisions=sum(c["packet"]["inputs"]["allocation"]["concurrent"]
+                                             for c in decisions),
+                      deferred=sum(e["kind"] == "deferred" for e in events))
+    return dict(status=snap["status"], revisions=history, allocation=allocation,
+                feedback_versions=len(s["feedback"]),
+                overview_dispatches=overviews, reported_use=uptake,
                 feedback_dispatches=uses, distinct_weights=len(weights), peak_inflight=peak,
                 successful_codex_contexts=len(set(contexts)),
                 all_successes_distinct_codex=bool(successes) and len(set(contexts)) == len(successes),
                 actions=Counter(c["packet"]["action"] for c in calls),
                 attempts=Counter(c["status"] for c in calls),
+                tools=tools, tool_failures=failures,
+                attempts_with_tool_telemetry=sum("tools" in (c["receipt"] or {}) for c in calls),
                 startup_warnings=sum((c["receipt"] or {}).get("startup_warnings", 0) for c in calls),
                 worker_seconds=round(sum(c["ended"] - c["started"] for c in calls if c["ended"]), 3),
                 checkpoints=[dict(calls=n, sha256=checkpoints[n]) for n in s["captured"]])
@@ -131,12 +168,38 @@ def report(snapshot):
              f"状态 `{state['status']}`，第 {state['revision']} 版。已派发 {usage['calls']} / {state['limit']} 项，"
              f"峰值同时在途 {info['peak_inflight']} 项。已报告 {usage['reported_tokens']} 个 token，"
              f"有 {usage['unmetered']} 项用量未知。"]
+    if info["attempts_with_tool_telemetry"]:
+        lines += ["", f"有 {info['attempts_with_tool_telemetry']} 项回执提供工具事件。"
+                  "次数只统计宿主报告的项目，外层派发上限不包含工具和嵌套调用。"]
+        for tool, n in sorted(info["tools"].items()):
+            lines.append(f"- {prose(tool)}　{n} 次，其中报告失败 {info['tool_failures'][tool]} 次")
+    if study.get("searches"):
+        lines += ["", "## 检索与来源", ""]
+        for item in study["searches"]:
+            lines.append(f"- {prose(item['provider'])}　{prose(item['query'])}　"
+                         f"{prose(item['error'] or item['status'])}，命中 {item['found']}，"
+                         f"收录 {len(item['keys'])}，跳过 {item['skipped']}")
+        for key, meta in study["catalog"].items():
+            lines.append(f"- {prose(key)}　{prose(meta['kind'])}　{prose(meta.get('title', ''))}"
+                         f"　{prose(meta['locator'])}　{prose(meta['accessed'])}")
     if not r:
         lines.extend(["", "## 单助手对照", ""])
         if s.get("baseline"):
             answer = s["baseline"][-1]
             lines.extend([prose(answer["title"]), "", *proposal_lines(answer), "", prose(answer["notebook"])])
     else:
+        if r.get("scientists") or r.get("interventions"):
+            lines += ["", "## 研究者的评审与处置", ""]
+            for row in r["scientists"]:
+                lines.append(f"- 第 {row['revision']} 版 {row['target']}　{prose(row['reviewer'])}"
+                             f"（{prose(row['expertise'])}）　{prose(row['recommendation'])}　"
+                             f"{prose(row['comment'])}。改判条件　{prose(row['change_if'])}。"
+                             f"利益冲突　{prose(row['conflict'])}")
+            for row in r["interventions"]:
+                lines.append(f"- 第 {row['revision']} 版 {row['target']}　{row['action']}　{prose(row['reason'])}")
+        for hold in r.get("holds", []):
+            lines += ["", "## 风险待研究者处理", "", prose("，".join(hold["reasons"])),
+                      "请根据风险调整研究目标、材料范围或补充说明，复审前暂停派发。"]
         if not info["all_successes_distinct_codex"]:
             lines.extend(["", "部分任务缺少可区分的 Codex 上下文记录。宿主申报与同会话自审单独看待。"])
         if s["workers"] < 2:
@@ -149,6 +212,20 @@ def report(snapshot):
                       "- 局限　" + prose(overview["limitations"]),
                       "- 下一项检验　" + prose(overview["next_test"]),
                       "- 改判条件　" + prose(overview["change_if"])]
+            for ref in overview["evidence"]:
+                lines.append(f"- 依据 {prose(ref['source'])}「{prose(ref['quote'])}」　{prose(ref['support'])}")
+            if overview.get("experts"):
+                lines += ["", "### 建议请谁复核", ""]
+                for expert in overview["experts"]:
+                    name = "" if expert["person"] == "none" else (
+                        f"　{prose(expert['person'])}（{prose(expert['source'])}）")
+                    lines.append(f"- {prose(expert['specialty'])}{name}　{prose(expert['question'])}"
+                                 f"　回避检查　{prose(expert['conflict_check'])}")
+        if r.get("deferred"):
+            lines += ["", "## 延期工作", "", "以下为当时未能在剩余额度内完成的工作，追加后按当前资格重估。"]
+            for entry in r["deferred"]:
+                lines.append(f"- {prose(entry['action'])}　{prose(entry['subject'])}　"
+                             f"预计 {entry['cost']} 项，另需预留综述。")
         lines += ["", "## 比较覆盖", ""]
         table = info["revisions"][-1]["standings"]
         cov = table["coverage"]
@@ -167,21 +244,69 @@ def report(snapshot):
         for key, idea in r["ideas"].items():
             p = idea["proposal"]
             lines += [f"### {key}　{prose(p['title'])}", "", *proposal_lines(p)]
+            credit = info["revisions"][-1]["contributions"][key]
+            lines.append(f"- 研究内增量　{prose(credit['kind'])}　{prose(credit['source'])}　"
+                         f"{prose(credit['basis'])}")
+            if credit["forecast_overlap"]:
+                lines.append("- 相同预测序列出现于 " + prose("、".join(credit["forecast_overlap"]))
+                             + "。仍需核对机制是否相同。")
             if idea["parents"]:
                 lines.append("- 父项　" + "，".join(idea["parents"]) + "。修订　" + prose(p["change"]))
+            reasons = blocked_by(r, key)
+            if reasons:
+                lines.append("- 未入赛　" + prose("，".join(reasons)))
             if key in aliases:
                 lines.append("- 同义代表　" + aliases[key])
             for row in r["reviews"].get(key, []):
                 v = row["result"]
-                lines.append(f"- 审查 `{v['verdict']}`　{prose(v['objection'])}。{prose(v['change_if'])}")
+                method = row.get("method", "review")
+                lines.append(f"- 审查 `{method}` / `{v['verdict']}`　{prose(v['objection'])}。{prose(v['change_if'])}")
+                for ref in v.get("evidence", []):
+                    relation = ref.get("stance") or ref.get("relation") or "原文"
+                    claim = ref.get("claim") or v["premise"]
+                    lines.append(f"  - {prose(claim)}　{prose(relation)}　{prose(ref['source'])}"
+                                 f"「{prose(ref['quote'])}」　{prose(ref['support'])}")
+            for batch in r.get("investigations", {}).values():
+                if batch["target"] != key:
+                    continue
+                lines.append(f"- 前提复核　会话记录 {prose(batch.get('contexts', 'pending'))}")
+                for i, question in enumerate(batch["questions"]):
+                    check = batch["checks"].get(str(i), {}).get("result", {})
+                    lines.append(f"  - {prose(question['question'])}　{prose(check.get('status', '待核'))}"
+                                 f"　{prose(check.get('check', ''))}")
             lines.append("")
-        if s["feedback"]:
-            lines += ["## 反馈与后续行动", ""]
+        policy = info["allocation"]
+        if policy["assessed_dispatches"]:
+            lines.extend(["## 资源分配", "",
+                          f"有 {policy['contested_dispatches']} / {policy['assessed_dispatches']} 次"
+                          f"派发时待办超过空位。主持者决策 {policy['decisions']} 次，"
+                          f"其中 {policy['parallel_decisions']} 次发生在其他工作仍在进行时，"
+                          f"{policy['overrides']} 次另选行动。", ""])
+            stats = info["revisions"][-1]["strategy"]
+            for name, row in stats["methods"].items():
+                lines.append(f"- {prose(name)}　采用 {row['attempts']} 次，入赛 {row['admitted']} 项，"
+                             f"初步判为新增机制 {row['new_mechanisms']} 项。")
+            lines.append("组合方法分别计入，研究内的差异判断仍需外部查证。")
+            parents = stats["parent_comparisons"]
+            lines.append(f"父子直接比较 {parents['tested']} / {parents['links']}，"
+                         f"子代获偏好 {parents['wins']}，平局 {parents['draws']}，"
+                         f"失利 {parents['losses']}。")
+        if s["feedback"] or r["decisions"]:
+            lines += ["", "## 反馈与后续行动", ""]
             for item in s["feedback"]:
                 if item["revision"] == s["revision"]:
                     lines.append(f"- 反馈 {item['version']}　" + prose(item["result"]["review_check"]))
             for d in r["decisions"]:
-                lines.append(f"- `{d['choice']}`　" + prose(d["reason"]))
+                suggestion = (f"（建议 {prose(d['suggested'])}）" if "suggested" in d else "")
+                status = "，条件已变，未执行" if d.get("superseded") else ""
+                lines.append(f"- `{d['choice']}`{suggestion}　" + prose(d["reason"]) + status)
+    if info["reported_use"]:
+        lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。"]
+        for call in snapshot["calls"]:
+            used = (call["result"] or {}).get("uptake") if call["status"] == "done" else None
+            if used:
+                lines.append(f"- 第 {call['id']} 项　{prose(used['disposition'])}　"
+                             f"{prose(used['reason'])}。{prose(used['effect'])}")
     if state["pending"]:
         lines += ["", "## 未完成任务", ""]
         lines.extend(f"- {j['id']}　{j['name']}　{j['status']}" for j in state["pending"])

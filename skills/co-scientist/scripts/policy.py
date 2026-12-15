@@ -1,0 +1,107 @@
+"""Inspectable advice for an autonomous supervisor. No score decides a scientific claim."""
+from collections import Counter
+
+from budget import match_cost, proposal_cost, review_cost
+from methods import for_action
+
+
+def signals(stats):
+    reviews = stats["issues"]
+    parents = stats["parent_comparisons"]
+    return dict(major=sum(v["critical"] + v["major"] for v in reviews.values()),
+                repeated=sum(v["repeated"] for v in stats["methods"].values()),
+                concentrated=(stats["families"]["largest_share"] or 0) >= .75,
+                stale=stats["trend"]["unchanged_candidate_mechanisms"] >= 5,
+                failed_children=parents["losses"], disputes=stats["unsettled"])
+
+
+def weights(stats, backlog):
+    change = signals(stats)
+    explorer = int(change["concentrated"]) + min(3, change["repeated"] + change["failed_children"])
+    return {"generation": (4 if stats["candidates"] < 2 else 1) + explorer,
+            "reflection": 3 + backlog["reflection"] + min(4, change["major"]),
+            "proximity": 3 + len(stats["leaders"]) + min(2, change["repeated"]),
+            "ranking": 4 + min(3, change["disputes"]),
+            "evolution": 2 + len(stats["leaders"]) + int(bool(change["major"])),
+            "meta-review": 2 + change["disputes"] + int(change["stale"]),
+            "supervisor": 3 + int(change["stale"])}
+
+
+def prices(r, choices, pair):
+    proposal = proposal_cost(r)
+    costs = dict(batch=proposal * 2, expand=proposal, route=proposal, evolve=proposal, combine=proposal, branch=2 * proposal,
+                 decompose=3, discover=2 + (review_cost(r) + 1) * len(r["ideas"]),
+                 compare=match_cost(pair) if pair else 0, finish=0, wait=0)
+    return {choice: costs.get(choice.split("/")[0], 1) for choice in choices}
+
+
+def propose_action(r, info, spendable):
+    stats, choices = info["progress"], info["choices"]
+    flags = signals(stats)
+    reasons, ordered = [], []
+    targets = sorted(r["reviews"])
+    recent = [decision["choice"] for decision in r["decisions"][-2:]]
+
+    def propose(action, reason):
+        if action in choices and action not in ordered:
+            ordered.append(action)
+            reasons.append(dict(choice=action, reason=reason))
+
+    if info.get("allocation", {}).get("concurrent"):
+        for option in choices:
+            if option.startswith("route/"):
+                propose(option, "已有初审完成，另一条路线尚在运行，可并行核查计划中的独立方向")
+    if info.get("continued"):
+        reasons.append(dict(choice="continue", reason="研究者追加了资源，复核上次综述尚未解决的问题"))
+    if any("外部依据" in reason for gaps in info["blocked"].values() for reason in gaps):
+        propose("discover", "尚无可核对的外部依据，先找先例或反证")
+    for key in targets:
+        result = r["reviews"][key][-1]["result"]
+        issue = result.get("issue")
+        if result.get("severity") in {"major", "critical"}:
+            action = {"identification": "decompose", "logic": "decompose", "measurement": "observation",
+                      "feasibility": "simulation", "evidence": "full", "novelty": "full"}.get(issue, "recheck")
+            option = f"{action}/{key}"
+            if option not in recent:
+                propose(option, f"{key} 的 {issue} 问题可能改变结论")
+    unresolved = set(stats["unresolved"])
+    for game in r["matches"]:
+        if game["id"] in unresolved:
+            for key in game["pair"]:
+                if f"recheck/{key}" not in recent:
+                    propose(f"recheck/{key}", "对争议票找新的判别依据，再考虑重评")
+    if flags["stale"] and not info.get("continued") and (
+            flags["repeated"] >= 2 or flags["failed_children"] >= 2):
+        propose("finish", "新增版本没有扩大机制覆盖，评估继续推理是否需要新的外部观测")
+    if flags["concentrated"] or flags["repeated"] or flags["failed_children"]:
+        propose("expand", "已比较的候选过于集中、出现重复或子代直接比较失利，尝试不同前提")
+    if stats["parent_comparisons"]["links"] > stats["parent_comparisons"]["tested"]:
+        propose("compare", "有子代尚未与父项直接比较，核查下一对是否有判别力")
+    for key in stats["leaders"]:
+        propose(f"evolve/{key}", "保留有依据的部分，利用现有反例改进具体预测")
+    for action in choices:
+        if action.startswith("route/"):
+            propose(action, "计划中尚有独立方向，检验遗漏机制")
+    propose("expand", "探查未覆盖的解释")
+    propose("compare", "补足可比较的配对")
+    propose("wait", "等待在途结果，避免重复工作")
+    propose("finish", "整合现有证据，列出仍需外部观测的分歧")
+    relevant = Counter({name: values["candidates"] for name, values in stats["issues"].items()})
+    common = relevant.most_common(1)[0][0] if relevant else None
+    generation = "literature" if common in {"novelty", "evidence"} else "expansion"
+    if generation not in stats["untried"]["generate"] and stats["untried"]["generate"]:
+        generation = stats["untried"]["generate"][0]
+    evolution = {"feasibility": "feasibility", "measurement": "feasibility",
+                 "logic": "simplify", "novelty": "diverge"}.get(common, "strengthen")
+    if flags["failed_children"]:
+        evolution = "diverge"
+    return dict(suggested=ordered[0], alternatives=ordered[1:5], reasons=reasons[:5],
+                spendable=spendable, costs=prices(r, choices, info.get("next_pair")),
+                methods=dict(generate=generation, evolve=evolution), signals=flags)
+
+
+def selection(answer, inputs, kind):
+    chosen = for_action(kind, answer["methods"])
+    if chosen:
+        return chosen
+    return [inputs["predecision"]["methods"][kind]]

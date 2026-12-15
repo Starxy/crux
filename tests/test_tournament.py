@@ -24,7 +24,14 @@ def idea(label):
 
 def review(verdict="admit"):
     return dict(verdict=verdict, premise="measured variable", check="control", objection="sparse",
-                alternative="lag", change_if="negative control", evidence=[])
+                alternative="lag", change_if="negative control", evidence=[],
+                issue="measurement", severity="minor", safety="clear")
+
+
+def method_work(packet):
+    fields = packet["schema"]["properties"]["work"]["properties"]
+    return {key: {name: ["assumption"] if value["type"] == "array" else name + " checked"
+                  for name, value in spec["properties"].items()} for key, spec in fields.items()}
 
 
 class Fixture:
@@ -38,18 +45,51 @@ class Fixture:
         self.count = 0
 
     def reply(self, packet):
+        result = self.draft(packet)
+        if "batch" in packet["schema"]["properties"]:
+            result["batch"] = []
+        if "uptake" in packet["schema"]["properties"]:
+            result["uptake"] = dict(disposition="applied", reason="shared risk", effect="varied phase")
+        return result
+
+    def draft(self, packet):
         self.packets.append(packet)
         action, data = packet["action"], packet["inputs"]
         if action == "plan":
-            return dict(question="goal", constraints="limits", comparison="truth",
-                        routes=["fast", "slow"], risks=["leakage"])
+            return dict(question="goal", constraints="limits", comparison="truth", requirements=[], safety="clear", queries=[],
+                        routes=[dict(focus="fast", methods=["premises"]),
+                                dict(focus="slow", methods=["debate"])], risks=["leakage"])
+        if action == "discover":
+            return dict(queries=[], leads=[], limitations="not found")
         if action == "generate":
-            return idea(data["route"])
+            return dict(idea(data["route"]), work=method_work(packet))
         if action == "evolve":
             self.count += 1
-            return dict(idea(f"child{self.count}"), change="new control")
-        if action in ("review", "recheck"):
-            return review(self.verdicts.get(data["proposal"]["title"], "admit"))
+            return dict(idea(f"child{self.count}"), change="new control", work=method_work(packet))
+        if action == "decompose":
+            return dict(questions=[dict(premise="assumed true", question=q)
+                                   for q in ("calibrated?", "reset?")])
+        if action == "verify":
+            status = "supports" if data["question"] == "calibrated?" else "unresolved"
+            return dict(status=status, check="calibration", counterexample="low", limitations="rare",
+                        evidence=[])
+        if action in ("review", "full", "observation", "simulation", "recheck", "integrate"):
+            result = review(self.verdicts.get(data["proposal"]["title"], "admit"))
+            if action == "review":
+                result.update(contribution=dict(kind="new_mechanism", source="none",
+                                                reason="different", discriminator="pulse response"))
+            if action == "integrate":
+                result.update(assessment="second uncertain")
+            if action == "full":
+                result.update(scope="study", closest="none", increment="test", novelty="unresolved")
+            if action == "observation":
+                result.update(evidence=[dict(source="s", quote="读数", support="checked",
+                                             conditions="single", relation="neutral")])
+            if action == "simulation":
+                result.update(mode="thought", positive="detect", negative="miss", artifact="not run")
+            if action == "recheck":
+                result.update(disposition="open", reason="more data needed")
+            return result
         if action == "neighbors":
             return dict(edges=[dict(other=k, reason="check", score=5, relation=self.relation)
                                for k in data["others"]])

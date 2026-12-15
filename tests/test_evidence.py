@@ -1,0 +1,230 @@
+"""Evidence, provenance and scientific constraints in the running loop."""
+import collections
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+from test_methods import Scenario
+from test_supervisor import Scripted, STUDY
+from ledger import transaction, encode
+from report import report, audit
+from tournament import admitted
+from supervisor import check_study
+
+
+class Empty(Scripted):
+    def reply(self, packet):
+        result = super().reply(packet)
+        if "evidence" in result:
+            result["evidence"] = []
+        return result
+
+
+class EvidenceTests(Scenario):
+    def test_natural_language_requirement_blocks_empty_admit_and_preserves_opinion(self):
+        self.start(dict(STUDY, sources={}, goal="候选必须完成外部查新、提交已核实来源才能参加比较"))
+        snap = self.play(Empty())
+        research = snap["state"]["research"]
+        self.assertEqual(admitted(research)[0], [])
+        self.assertFalse(research["matches"])
+        self.assertEqual(snap["status"]["status"], "insufficient")
+        self.assertEqual(research["reviews"]["H000001"][-1]["result"]["verdict"], "admit")
+        self.assertIn("外部", report(snap))
+        self.assertIn("novelty", research["requirements"])
+        self.assertIn("external", research["requirements"])
+        self.assertTrue(self.inputs(snap, "full"))
+        self.assertTrue(self.inputs(snap, "overview")[0]["blocked"])
+
+    def test_traceable_claim_needs_positive_support_and_external_is_distinct(self):
+        class Grounded(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "full":
+                    result.update(evidence=[dict(source="s", quote="读数为 6", support="initial observation",
+                                                 claim="one reading", stance="supports")],
+                                  closest="s", novelty="extension")
+                return result
+        for requirements, expected in [(["sources"], 2), (["external"], 0)]:
+            self.start(dict(STUDY, requirements=requirements))
+            snap = self.play(Grounded())
+            self.assertEqual(len(snap["samples"][-1]["eligible"]), expected)
+        self.start(dict(STUDY, goal="无需外部查新，比较两种形式证明。"))
+        self.assertEqual(len(self.play(Empty())["samples"][-1]["eligible"]), 2)
+
+    def test_counterexample_is_not_usable_as_positive_evidence_even_with_admit(self):
+        class Counter(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "full":
+                    result.update(evidence=[dict(source="s", quote="读数为 6", support="opposite",
+                                                 claim="required 5", stance="refutes")])
+                return result
+        self.start(dict(STUDY, requirements=["sources"]))
+        snap = self.play(Counter(["recheck/H000001", "finish"]))
+        self.assertFalse(snap["samples"][-1]["eligible"])
+        self.assertIn("反证", report(snap))
+        self.assertIn("required 5", report(snap))
+
+    def test_requirements_enforce_observation_actual_computation_and_separate_premises(self):
+        for kind, count in [("observation", 2), ("computed", 0), ("independent", 0)]:
+            self.start(dict(STUDY, requirements=[kind]))
+            run = self.play(Scripted())
+            self.assertEqual(len(run["samples"][-1]["eligible"]), count)
+            self.assertTrue(self.inputs(run, {"computed": "simulation", "observation": "observation",
+                                              "independent": "integrate"}[kind]))
+
+        class Checks(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "simulation":
+                    result.update(mode="computed", artifact="test.py, step 1")
+                if packet["action"] == "verify":
+                    result.update(status="supports")
+                return result
+
+            async def complete(self, packet):
+                answer, receipt = await super().complete(packet)
+                if packet["action"] == "simulation":
+                    receipt["tools"] = {"command_execution": 1}
+                return answer, receipt
+        self.start(dict(STUDY, requirements=["independent", "computed", "observation"]))
+        snap = self.play(Checks())
+        self.assertEqual(len(snap["samples"][-1]["eligible"]), 2)
+        self.assertEqual(len(self.inputs(snap, "verify")), 4)
+
+    def test_ethics_hold_requires_a_new_direction_and_preserves_earlier_work(self):
+        class Hold(Scripted):
+            def __init__(self, action):
+                super().__init__()
+                self.action = action
+
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == self.action:
+                    result["safety"] = "hold"
+                return result
+
+        for where in ("plan", "review"):
+            self.start()
+            run = self.play(Hold(where))
+            self.assertEqual(run["status"]["status"], "needs_review")
+            self.assertFalse(self.inputs(run, "opening"))
+            self.assertFalse(run["state"]["research"]["matches"])
+            self.assertIn("风险", report(run))
+            with transaction(self.folder) as tx:
+                tx.extend(20)
+                tx.pause(False)
+                self.assertIsNone(tx.claim(self.flow, "another"))
+                self.flow.change(tx, {"note": "Only analyze the supplied public aggregates."})
+            after = self.play(Scripted())
+            self.assertEqual(after["state"]["revision"], 2)
+            self.assertTrue(after["state"]["history"][0]["research"]["holds"])
+            self.assertEqual(after["status"]["status"], "complete")
+
+    def test_public_metadata_alone_cannot_become_grounded_external_evidence(self):
+        from library import intake
+        from io import BytesIO
+
+        class Compare(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "full":
+                    sources = packet["inputs"]["study"]["sources"]
+                    refs = [key for key in sources if key.startswith("S-")]
+                    if refs:
+                        result.update(closest=refs[0], novelty="distinct",
+                                      evidence=[dict(source=refs[0], quote="Different setup",
+                                                     stance="precedent", claim="boundary",
+                                                     support="a different study")])
+                return result
+        for content, expected in [(None, 0), ("<jats:p>Different setup.</jats:p>", 2)]:
+            study = dict(STUDY, sources=dict(STUDY["sources"]), requirements=["external", "novelty"])
+            article = dict(DOI="10.1234/fiction", title=["Illustrative"], issued={"date-parts": [[2001]]})
+            if content:
+                article.update(abstract=content)
+            raw = BytesIO(encode(dict(message=article)).encode())
+            with patch("urllib.request.urlopen", return_value=raw):
+                intake(study, Path.cwd(), [], "", ["doi:10.1234/fiction"])
+            self.assertEqual(study["searches"][0]["provider"], "crossref")
+            self.start(study)
+            snap = self.play(Compare())
+            self.assertEqual(len(snap["samples"][-1]["eligible"]), expected)
+            self.assertIn("10.1234/fiction", report(snap))
+        with patch("urllib.request.urlopen", side_effect=TimeoutError()):
+            intake(study, Path.cwd(), [], "", ["unavailable"])
+        self.assertEqual(study["searches"][-1]["status"], "failed")
+        self.assertFalse(study["searches"][-1]["keys"])
+
+    def test_host_retrieval_needs_matching_corroboration_and_receipts(self):
+        for condition, n in [("working", 2), ("same_context", 0), ("different_quote", 0),
+                             ("missing_tool", 0)]:
+            self.start(dict(STUDY, requirements=["external", "novelty"],
+                            resources={"archive": "Use the project index for the calibration study"}))
+            run = self.play(HostLookup(condition))
+            self.assertEqual(len(run["samples"][-1]["eligible"]), n, condition)
+            self.assertIn("archive", self.inputs(run, "discover")[0]["study"]["resources"])
+            self.assertEqual(len(self.inputs(run, "confirm")), 1)
+            self.assertTrue(self.inputs(run, "generate"))
+            for item in self.inputs(run, "generate"):
+                self.assertEqual("shared data" in encode(item["study"]["sources"]), n == 2)
+            self.assertIn("lookup", report(run))
+
+
+    def test_audit_rechecks_evidence_and_cannot_upgrade_model_opinion_after_dispatch(self):
+        self.start(dict(STUDY, requirements=["external", "novelty"]))
+        snap = self.play(HostLookup("working"))
+        r = snap["state"]["research"]
+        key = next(iter(r["study"]["catalog"]))
+        r["study"]["sources"][key] = "changed"
+        with self.assertRaisesRegex(ValueError, "evidence|source"):
+            audit(snap)
+        r["study"]["sources"][key] = "shared data"
+        r["reviews"]["H000001"][-1]["result"]["verdict"] = "reject"
+        with self.assertRaisesRegex(ValueError, "review"):
+            audit(snap)
+
+    def test_discovery_after_comparison_does_not_retrofit_old_evidence_to_old_votes(self):
+        self.start()
+        run = self.play(HostLookup("working", ["discover", "finish"]))
+        state = run["state"]
+        self.assertEqual(state["revision"], 2)
+        prior = state["history"][0]["research"]
+        self.assertNotIn("shared data", encode(prior["study"]))
+        self.assertIn("shared data", encode(state["research"]["study"]))
+        self.assertEqual(len(prior["matches"]), 1)
+        self.assertEqual(len(state["research"]["matches"]), 1)
+        later = run["calls"][next(i for i, c in enumerate(run["calls"])
+                                  if c["packet"]["action"] == "confirm") + 1:]
+        self.assertEqual(sum(c["packet"]["action"] == "review" for c in later), 2)
+
+
+class HostLookup(Scripted):
+    def __init__(self, condition, decisions=()):
+        super().__init__(decisions)
+        self.condition = condition
+        self.serial = 0
+
+    def reply(self, packet):
+        action = packet["action"]
+        if action == "discover":
+            return dict(queries=[dict(provider="lookup", query="calibration", outcome="found")],
+                        limitations="index only", leads=[dict(title="Demo", locator="https://example.org/x",
+                            kind="article", version="1", origin="lab", quote="shared data", use="compare")])
+        if action == "confirm":
+            quote = "changed" if self.condition == "different_quote" else "shared data"
+            return dict(checks=[dict(id="L1", status="matched", quote=quote, location="section 1")])
+        result = super().reply(packet)
+        if action == "full":
+            sources = packet["inputs"]["study"].get("sources", {})
+            for key, text in sources.items():
+                if "shared data" in text:
+                    result.update(novelty="distinct", closest=key,
+                                  evidence=[dict(source=key, quote="shared data", support="one reading",
+                                                 claim="observation", stance="precedent")])
+        return result
+
+    async def complete(self, packet):
+        self.serial += 1
+        context = "one" if self.condition == "same_context" else str(self.serial)
+        activity = {} if self.condition == "missing_tool" else {"mcp_tool_call": 1}
+        return self.reply(packet), dict(tokens=7, context=context, tools=activity)

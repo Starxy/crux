@@ -1,10 +1,16 @@
 """Research choices are model decisions. The coordinator checks prerequisites and accounts for work."""
 from collections import Counter
 
+from budget import match_cost, proposal_cost, reservations, review_cost
+from evidence import blocked, validate_requirements
 from ledger import digest, require
-from protocol import check_answer, make_packet
-from research import Research, evolve, examine, new_research, propose, queue, synopsis
-from tournament import admitted, arrange, contenders, pool
+from protocol import EVIDENCE, check_answer, make_packet, schema
+from outcomes import research_stats
+from memory import entries, for_worker, recall
+from methods import ASSESS
+from policy import propose_action, selection, weights as role_weights
+from research import Research, evolve, examine, new_research, propose, queue, schedule_proposal, synopsis
+from tournament import admitted, arrange, contenders, latest_games, pool
 
 
 def progress(r, table):
@@ -20,7 +26,43 @@ def progress(r, table):
                 verdicts=dict(Counter(reviews.values())), pairs=len(r["edges"]),
                 games=len(r["matches"]), coverage=table["coverage"], leaders=contenders(table),
                 unsettled=sum(m.get("outcome", {}).get("status") in {"abstain", "disputed"}
-                              for m in r["matches"]), routes=routes)
+                              for m in latest_games(r).values()), routes=routes,
+                **research_stats(r, table))
+
+
+FORMAL = {
+    "review": dict(target=str, reviewer=str, expertise=str, conflict=str,
+                   recommendation=("endorse", "revise", "reject", "abstain"),
+                   comment=str, change_if=str, evidence=EVIDENCE),
+    "withdraw": dict(target=str, reason=str),
+    "restore": dict(target=str, reason=str),
+}
+
+
+def check_scientist(research, study, update):
+    require(not ("restore" in update and "withdraw" in update), "conflicting actions")
+    for op in FORMAL.keys() & update.keys():
+        item = update[op]
+        packet = dict(action=op, inputs=dict(study=study), schema=schema(FORMAL[op]))
+        check_answer(packet, item)
+        key = item["target"]
+        require(key in research["ideas"], "unknown research version")
+        if op != "review":
+            require((op == "restore") == (key in research["withdrawn"]), "invalid withdrawal status")
+
+
+def apply_scientist(r, update, revision):
+    if "review" in update:
+        r["scientists"].append(dict(update["review"], revision=revision))
+    for op in ("withdraw", "restore"):
+        if op in update:
+            key = update[op]["target"]
+            entry = dict(update[op], action=op, revision=revision)
+            r["interventions"].append(entry)
+            if op == "withdraw":
+                r["withdrawn"][key] = entry
+            else:
+                del r["withdrawn"][key]
 
 
 def current_feedback(s):
@@ -28,11 +70,12 @@ def current_feedback(s):
 
 
 def check_study(study):
-    require(isinstance(study, dict) and set(study) <= {"goal", "criterion", "cases", "sources"},
-            "study accepts goal, criterion, cases and sources")
+    require(isinstance(study, dict) and set(study) <= {
+        "goal", "criterion", "cases", "sources", "requirements", "resources"}, "unexpected study fields")
+    validate_requirements(study)
     for k in ("goal", "criterion"):
         require(isinstance(study.get(k), str) and study[k].strip(), f"missing {k}")
-    for k in ("cases", "sources"):
+    for k in ("cases", "sources", "resources"):
         check_mapping(study.get(k, {}), k)
 
 
@@ -49,17 +92,16 @@ class Supervisor(Research):
         backlog = Counter(j["role"] for j in ready)
         busy = Counter(j["role"] for j in active)
         # Do not leave a new version waiting behind exploration. Age prevents starvation.
-        weights = {"generation": 4 if stats["candidates"] < 2 else 1,
-                   "reflection": 3 + backlog["reflection"], "proximity": 3 + len(stats["leaders"]),
-                   "ranking": 4 + stats["unsettled"], "evolution": 2 + len(stats["leaders"]),
-                   "meta-review": 2 + stats["unsettled"], "supervisor": 3}
+        weights = role_weights(stats, backlog)
 
         def priority(job):
             role = job["role"]
             return (weights[role] - busy[role] + (ready[-1]["id"] - job["id"]) / 4, -job["id"])
 
         job = max(ready, key=priority)
+        slots = tx.s["workers"] - len(active)
         return job, dict(backlog=backlog, active=busy, weights=weights, priority=priority(job)[0],
+                         free_slots=slots, competition=len(ready) > slots, budget=reservations(tx),
                          remaining=tx.s["limit"] - tx.s["issued"], progress=stats)
 
     def on_idle(self, tx):
@@ -69,7 +111,7 @@ class Supervisor(Research):
         last = current_feedback(s)
         if s["limit"] - s["issued"] == 1:
             queue(tx, "overview", s["issued"], reason="last call")
-        elif (stats["reviews"] >= 2 and
+        elif (s["config"].get("ablate") != "meta-review" and stats["reviews"] >= 2 and
                 (not last or last["games"] < stats["games"] or last["reviews"] + 2 <= stats["reviews"])):
             queue(tx, "feedback", s["issued"])
         elif s["limit"] - s["issued"] == 2:
@@ -77,47 +119,95 @@ class Supervisor(Research):
         else:
             queue(tx, "decide", s["issued"])
 
-    def choices(self, tx, remaining):
+    def capacity(self, tx, spendable, concurrent):
+        active = tx.jobs("running")
+        slots = tx.s["workers"] - len(active)
+        reserve = 4 if concurrent else 0
+        return min(slots, max(0, spendable - reserve) // proposal_cost(tx.s["research"]))
+
+    def choices(self, tx, remaining, concurrent=False):
         r = tx.s["research"]
         table = self.table(r)
         # Reserve one call for synthesis. Only offer optional work that can reach a
         # review (and in the case of a match, both votes) before that reservation.
+        ablate = tx.s["config"].get("ablate")
         options = {}
-        if remaining >= 4:
+        if remaining >= 2 and (not r["decisions"] or r["decisions"][-1]["choice"] != "recall"):
+            options["recall"] = "focus 填记录编号或主题，回查一份原始记录或一组相关依据后再决策"
+        if ablate != "meta-review" and remaining >= 3 and r["ideas"] and (not r["overviews"] or
+                r["overviews"][-1].get("size") != len(r["ideas"])):
+            options["survey"] = "先综合证据、知识边界和少数意见，再据此检查遗漏方向"
+        cost = proposal_cost(r)
+        if remaining >= 3 + (1 + review_cost(r)) * len(r["ideas"]):
+            options["discover"] = "用 focus 指定关键问题，检索并复核新资料。新增依据后复审原候选"
+        if remaining >= 1 + cost:
             options["expand"] = "探查遗漏的机制或边界"
+            used = {item["route"] for item in r["ideas"].values()}
+            used.update(j["data"]["route"] for j in tx.jobs("running", "ready")
+                        if j["action"] == "generate")
+            for i, route in enumerate(r["plan"]["routes"], 1):
+                if route["focus"] not in used:
+                    options[f"route/{i}"] = route["focus"]
+        if self.capacity(tx, remaining - 1, concurrent) >= 2:
+            options["batch"] = "依预算和空位并行安排不同生成路线" + ("" if ablate == "evolution" else "或单父项演化")
+        if concurrent:
+            return {k: v for k, v in options.items() if k.startswith("route/") or k in {"expand", "batch"}} | {
+                "wait": "等待在途结果，保留资源，不重复发起同一决策"}
         ids, duplicates = admitted(r)
         leaders = contenders(table)
         last = current_feedback(tx.s)
         for key, rows in r["reviews"].items():
             row = rows[-1]
-            if remaining >= 4 and key not in duplicates and row["result"]["verdict"] != "reject":
+            if (ablate != "evolution" and remaining >= 1 + cost and key not in duplicates
+                    and row["result"]["verdict"] != "reject"):
                 reason = "依据竞争者的异议改进组内领先版本" if key in leaders else "修订关键缺陷"
                 options[f"evolve/{key}"] = reason
-                if remaining >= 7 and last and key in leaders and tx.s["workers"] > 1:
+                if remaining >= 1 + 2 * cost and last and key in leaders and tx.s["workers"] > 1:
                     options[f"branch/{key}"] = "并行修订领先版本和探索反馈指出的不同方向"
-            if remaining >= 2 and last and row["feedback"] < last["version"]:
-                options[f"recheck/{key}"] = "以新共性检查复审既有版本"
+            if remaining >= 2:
+                for method, purpose in ASSESS.items():
+                    if method != "decompose" or remaining >= 4:
+                        options[f"{method}/{key}"] = purpose
         for m in r["matches"][-4:]:
-            if remaining >= 4 and set(m["pair"]) <= set(ids):
+            if ablate != "evolution" and remaining >= 1 + cost and set(m["pair"]) <= set(ids):
                 options["combine/" + "/".join(m["pair"])] = "结合双方各自解释的现象并加入拆分对照"
         pair = self.frontier(r)
-        if pair and remaining >= (5 if pair["debate"] else 3):
+        if pair and remaining >= 1 + match_cost(pair):
             options["compare"] = "补充尚未覆盖的比较"
         options["finish"] = "依据充分或后续必须补充观测时，综合交付并说明限制"
         return options
 
     def supervisor_input(self, tx, job):
-        s, action = tx.s, job["action"]
+        s, action = for_worker(tx.s), job["action"]
         r = s["research"]
         table = self.table(r)
-        info = dict(plan=r["plan"], proposals=synopsis(r), progress=progress(r, table),
+        info = dict(plan=r["plan"], deferred=r["deferred"], blocked=blocked(r), proposals=synopsis(r), progress=progress(r, table),
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
-                    matches=r["matches"][-4:], previous_decisions=r["decisions"][-3:])
+                    previous_decisions=r["decisions"][-3:])
         if action == "decide":
             remaining = s["limit"] - s["issued"] - 1
-            info.update(choices=self.choices(tx, remaining), remaining_after_this_call=remaining,
-                        continued=bool(s.get("continued")), next_pair=self.frontier(r),
+            if "recall" in job["data"]:
+                focus = job["data"]["recall"].strip()
+                exact = any(row["id"] == focus for row in entries(s))
+                info["requested_records"] = recall(s, record=focus) if exact else recall(s, query=focus)
+            concurrent = bool(job["data"].get("concurrent"))
+            free = reservations(tx)["free"]
+            active = tx.jobs("running")
+            allocation = dict(concurrent=concurrent, free_slots=s["workers"] - len(active),
+                              max_batch=self.capacity(tx, free, concurrent),
+                              parents=[key for key, rows in r["reviews"].items()
+                                       if rows[-1]["result"]["verdict"] != "reject"
+                                       and key not in r["withdrawn"]],
+                              in_flight=[j["action"] for j in active], committed=remaining - free)
+            if s["config"].get("ablate") == "evolution":
+                allocation["parents"] = []
+            info.update(choices=self.choices(tx, free + 1, concurrent), allocation=allocation,
+                        remaining_after_this_call=remaining, continued=bool(s.get("continued")),
+                        next_pair=self.frontier(r),
                         families=self.graph(pool(r))["families"] if r["ideas"] else [])
+            info["predecision"] = propose_action(r, info, free)
+            if not allocation["parents"]:
+                info["predecision"]["methods"].pop("evolve", None)
         elif action == "overview":
             info.update(standings=table, proposals=r["ideas"], reason=job["data"]["reason"],
                         aliases=admitted(r)[1])
@@ -134,28 +224,61 @@ class Supervisor(Research):
             tx.event("feedback", version=item["version"], revision=s["revision"],
                      job=job["id"], content_hash=digest(answer))
         elif action == "decide":
-            remaining = packet["inputs"]["remaining_after_this_call"]
-            require(answer["choice"] in self.choices(tx, remaining), "decision no longer applicable")
-            r["decisions"].append(dict(answer, job=job["id"], feedback=packet["feedback_version"]))
-            tx.event("decision", job=job["id"], **answer)
+            inputs = packet["inputs"]
+            concurrent = inputs["allocation"]["concurrent"]
+            current = self.choices(tx, reservations(tx)["free"] + 1, concurrent)
+            stale = answer["choice"] not in current or bool(s.get("change"))
+            if answer["choice"] == "batch":
+                stale |= len(answer["batch"]) > self.capacity(tx, reservations(tx)["free"], concurrent)
+            suggested = inputs["predecision"]["suggested"]
+            record = dict(answer, job=job["id"], feedback=packet["feedback_version"],
+                          suggested=suggested, followed=suggested == answer["choice"],
+                          concurrent=concurrent, superseded=stale)
+            r["decisions"].append(record)
+            tx.event("decision", **record)
+            if stale:
+                return
             s["continued"] = False
             act, *keys = answer["choice"].split("/")
-            if act == "expand":
-                queue(tx, "generate", f"expand/{job['id']}", route=answer["focus"])
-            elif act == "recheck":
-                queue(tx, "recheck", job["id"], target=keys[0], focus=answer["focus"])
+            if act == "wait":
+                return
+            if act == "batch":
+                for i, task in enumerate(answer["batch"]):
+                    name = f"batch/{job['id']}/{i}"
+                    if task["kind"] == "generate":
+                        schedule_proposal(tx, name, route=task["focus"], methods=selection(task, inputs, "generate"))
+                    else:
+                        evolve(tx, [task["target"]], task["focus"], selection(task, inputs, "evolve"), name)
+            elif act == "route":
+                route = r["plan"]["routes"][int(keys[0])-1]
+                schedule_proposal(tx, f"route/{job['id']}", route=route["focus"], methods=route["methods"])
+            elif act == "recall":
+                queue(tx, "decide", s["issued"], recall=answer["focus"])
+            elif act == "survey":
+                queue(tx, "overview", job["id"], reason=answer["focus"], stage="intermediate")
+            elif act == "discover":
+                queue(tx, "discover", job["id"], queries=[answer["focus"]], initial=False)
+            elif act == "expand":
+                queue(tx, "generate", f"expand/{job['id']}", route=answer["focus"],
+                      methods=selection(answer, inputs, "generate"))
+            elif act in ASSESS:
+                queue(tx, act, job["id"], target=keys[0], focus=answer["focus"])
             elif act in ("evolve", "combine", "branch"):
-                evolve(tx, keys, answer["focus"])
+                evolve(tx, keys, answer["focus"], selection(answer, inputs, "evolve"))
                 if act == "branch":
-                    queue(tx, "generate", f"branch/{job['id']}", route=current_feedback(s)["result"]["explore"])
+                    queue(tx, "generate", f"branch/{job['id']}", route=current_feedback(s)["result"]["explore"],
+                          methods=selection(answer, inputs, "generate"))
             elif act == "compare":
                 arrange(tx, self.frontier(r))
             else:
                 queue(tx, "overview", job["id"], reason=answer["reason"])
         elif action == "overview":
-            r["overviews"].append(dict(result=answer, job=job["id"], reason=job["data"]["reason"]))
-            s["phase"] = "complete" if admitted(r)[0] else "insufficient"
-            tx.event("overview", job=job["id"], status=s["phase"])
+            stage = job["data"].get("stage", "final")
+            r["overviews"].append(dict(result=answer, job=job["id"], reason=job["data"]["reason"],
+                                       stage=stage, size=len(r["ideas"])))
+            if stage == "final":
+                s["phase"] = "complete" if admitted(r)[0] else "insufficient"
+            tx.event("overview", job=job["id"], status=s["phase"], stage=stage)
         else:
             raise ValueError("unknown action")
 
@@ -163,7 +286,8 @@ class Supervisor(Research):
         """Take interventions at the next transaction boundary with no live worker."""
         s = tx.s
         require(isinstance(update, dict) and update and set(update) <= {
-            "goal", "criterion", "sources", "note", "candidate", "idea"}, "invalid update")
+            "goal", "criterion", "sources", "note", "candidate", "idea", "resources", "requirements",
+            *FORMAL}, "invalid update")
         require(not s.get("change"), "previous intervention still draining")
         require(not tx.jobs("unknown", "failed"), "resolve failed tasks before intervention")
         study = dict(s.get("research", {}).get("study", s["config"]["study"]))
@@ -179,10 +303,22 @@ class Supervisor(Research):
             require(update["sources"] and not set(study.get("sources", {})).intersection(update["sources"]),
                     "add new evidence under a fresh identifier")
             study["sources"] = {**study.get("sources", {}), **update["sources"]}
+        if "resources" in update:
+            check_mapping(update["resources"], "resources")
+            study["resources"] = {**study.get("resources", {}), **update["resources"]}
+        if "requirements" in update:
+            validate_requirements(update)
+            study["requirements"] = update["requirements"]
+        if FORMAL.keys() & update.keys():
+            require("research" in s, "research has not started")
+            check_scientist(s["research"], study, update)
         if "candidate" in update:
             check_answer(make_packet("generate", dict(study=study)), update["candidate"])
         require(study != s.get("research", {}).get("study", s["config"]["study"])
-                or "candidate" in update or "idea" in update, "intervention changes nothing")
+                or "candidate" in update or "idea" in update or FORMAL.keys() & update.keys(),
+                "intervention changes nothing")
+        if s.get("research", {}).get("holds"):
+            require(study != s["research"]["study"], "address the review hold with revised guidance")
         s["change"] = dict(study=study, update=update)
         tx.event("scientist", update=update, active=tx.usage()["active"])
         self.advance(tx)
@@ -195,15 +331,18 @@ class Supervisor(Research):
             pending = s.pop("change")
             update, study = pending["update"], pending["study"]
             previous = s.get("research")
-            if previous and study != previous["study"]:
+            if previous and (study != previous["study"] or FORMAL.keys() & update.keys()):
                 s.setdefault("history", []).append(dict(revision=s["revision"], research=previous))
                 tx.db.execute("UPDATE jobs SET status='superseded' WHERE status='ready'")
                 s["revision"] += 1
-                r = s["research"] = new_research(study)
-                r["ideas"] = dict(previous["ideas"])
-                for key in sorted(r["ideas"]):
-                    examine(tx, key)
-                queue(tx, "plan", "start")
+                r = s["research"] = new_research(study, previous)
+                apply_scientist(r, update, s["revision"])
+                if study == previous["study"] and previous["plan"]:
+                    r.update(plan=previous["plan"], requirements=previous["requirements"])
+                    for key in sorted(r["ideas"]):
+                        examine(tx, key)
+                else:
+                    queue(tx, "plan", "start")
             elif not previous:
                 s["research"] = new_research(study)
                 queue(tx, "plan", "start")
@@ -215,9 +354,24 @@ class Supervisor(Research):
             if "candidate" in update:
                 propose(tx, update["candidate"], [], "scientist")
             if "idea" in update:
-                queue(tx, "generate", f"scientist/{n}", route=update["idea"])
+                schedule_proposal(tx, f"scientist/{n}", route=update["idea"])
             tx.event("applied", number=n, revision=s["revision"], study_hash=digest(study))
         super().advance(tx)
+        if s["phase"] != "running" or s["paused"] or tx.jobs("ready", "failed", "unknown"):
+            return
+        active = tx.jobs("running")
+        if not active or len(active) >= s["workers"]:
+            return
+        r = s["research"]
+        outstanding = [j["id"] for j in active if j["action"] in {"generate", "evolve"}]
+        if (not r["reviews"] or not outstanding or any(j["action"] == "decide" for j in active)
+                or not any(j not in r.get("consulted", []) and tx.review_arrived_during(j)
+                           for j in outstanding)):
+            return
+        # Pay for the consultation, a distinct route, and the original match if eligible.
+        if reservations(tx)["free"] >= 1 + proposal_cost(r) + 4:
+            r["consulted"] = sorted(set(r.get("consulted", [])) | set(outstanding))
+            queue(tx, "decide", f"parallel/{s['issued']}", concurrent=outstanding)
 
 
 class Single:
@@ -240,6 +394,9 @@ class Single:
         return make_packet("single", dict(study=s["config"]["study"], round=len(notes) + 1,
                                           previous=notes[-1] if notes else None,
                                           earlier_notes=[n["notebook"] for n in notes[:-1]],
+                                          alternatives=[{k: n[k] for k in ("claim", "mechanism", "forecasts",
+                                                                            "falsifier", "limitations")}
+                                                        for n in notes[:-1]],
                                           remaining_after_this_call=s["limit"] - s["issued"] - 1))
 
     def accept(self, tx, job, packet, answer):

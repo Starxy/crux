@@ -18,22 +18,24 @@ class Scripted(Fixture):
         super().__init__(**kw)
         self.actions = iter(decisions)
 
-    def reply(self, packet):
+    def draft(self, packet):
         action, data = packet["action"], packet["inputs"]
         if action == "decide":
             choice = next(self.actions, "finish")
             if choice == "leader":
                 choice = "evolve/" + data["progress"]["leaders"][0]
-            return dict(choice=choice, reason="addresses assumptions", focus="measure at 2 Hz")
+            return dict(choice=choice, reason="addresses assumptions", focus="measure at 2 Hz", methods=[])
         if action == "feedback":
             return dict(pattern="confounding", exception="steady", review_check="vary phase",
                         explore="test inverse relation")
         if action == "overview":
             return dict(conclusion="limited", evidence=[], disagreements="lag", limitations="one sensor",
-                        next_test="alternate", change_if="delayed")
+                        next_test="alternate", change_if="delayed",
+                        experts=[dict(specialty="计量", person="none", source="none",
+                                      question="phase?", conflict_check="conflicting affiliations")])
         if action == "single":
             return dict(idea(f"round {data['round']}"), notebook=f"iteration {data['round']}")
-        return super().reply(packet)
+        return super().draft(packet)
 
 
 class StudyTests(unittest.TestCase):
@@ -93,31 +95,31 @@ class StudyTests(unittest.TestCase):
         self.assertEqual(audit(snap)["peak_inflight"], 2)
 
     def test_detect_modified_packet_vote_or_checkpoint_and_keep_research_limits_visible(self):
-        self.make(10, [6, 10])
-        snap = self.run_until()
+        self.make(12, [6, 10])
+        snap = self.run_until(10)
         self.assertEqual(audit(snap)["revisions"][0]["matches"], 1)
         self.assertIn("未完成任务", report(snap))
         self.assertIn("推翻条件", report(snap))
         snap["calls"][1]["packet"]["inputs"]["route"] += " tampered"
         with self.assertRaisesRegex(ValueError, "dispatch mismatch"):
             audit(snap)
-        snap = self.run_until()
+        snap = self.run_until(10)
         snap["state"]["research"]["matches"][0]["votes"]["ba"]["result"]["vote"] = "abstain"
         with self.assertRaisesRegex(ValueError, "vote mismatch"):
             audit(snap)
-        snap = self.run_until()
+        snap = self.run_until(10)
         snap["samples"][0]["usage"]["calls"] += 1
         with self.assertRaisesRegex(ValueError, "checkpoint"):
             audit(snap)
 
     def test_more_compute_continues_same_job_history_and_frozen_samples(self):
-        self.make(10, [6, 10])
-        first = self.run_until()
-        self.assertEqual(first["status"]["status"], "limit")
+        self.make(12, [6, 10])
+        first = self.run_until(10)
+        self.assertEqual(first["status"]["status"], "running")
         with transaction(self.folder) as tx:
             with self.assertRaisesRegex(ValueError, "future"):
                 tx.extend(10, [8])
-            tx.extend(10, [13, 20])
+            tx.extend(8, [13, 20])
         more = self.run_until()
         self.assertEqual(first["samples"], more["samples"][:2])
         self.assertEqual([p["usage"]["calls"] for p in more["samples"]], [6, 10, 13, 20])

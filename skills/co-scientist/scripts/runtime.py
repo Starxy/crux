@@ -13,6 +13,8 @@ if __name__ == "__main__":
 from codex_worker import Codex
 from dispatcher import drive
 from ledger import create, decode, digest, encode, require, transaction
+from library import intake
+from memory import recall
 from protocol import prompt
 from report import report, audit
 from supervisor import check_study, Single, Supervisor
@@ -35,7 +37,10 @@ def output(value, target=None):
 def parse():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("doctor", help="check the installed skill set and both calculators locally")
+    doctor = sub.add_parser("doctor", help="check the installed skill set and both calculators locally")
+    doctor.add_argument("--check-shell", action="store_true", help="probe the Windows CLI sandbox, no model")
+    doctor.add_argument("--project", type=Path, default=Path.cwd())
+    doctor.add_argument("--profile", help="optional existing Codex CLI profile for the probe")
     commands = dict(init="create a study without issuing work", start="create and run a study",
                     run="work until stopped or the limit is reached", status="show usage and pending jobs",
                     pause="let in-flight requests finish, issue no more", resume="allow new requests",
@@ -43,6 +48,7 @@ def parse():
                     recover="mark a lost job unknown", retry="authorize another paid attempt",
                     claim="take a task for a host worker", submit="complete a host task",
                     export="write the audit trail without live tickets", report="write a Markdown summary",
+                    recall="retrieve prior decisions, debates, reviews or sources by topic or ID",
                     audit="verify frozen samples and tally observed behavior")
     for name, help_text in commands.items():
         c = sub.add_parser(name, help=help_text, allow_abbrev=False)
@@ -52,11 +58,22 @@ def parse():
             source.add_argument("--study", help="UTF-8 study JSON or - for stdin")
             source.add_argument("--goal", help="one research question")
             c.add_argument("--criterion", help="comparison criterion for --goal")
+            c.add_argument("--library", action="append", type=Path, default=[],
+                           help="approved text file or folder relative to project (repeatable)")
+            c.add_argument("--crossref", action="append", default=[],
+                           help="send this public query or DOI to Crossref (repeatable)")
+            c.add_argument("--local-query", default="", help="local search terms")
+            c.add_argument("--project", type=Path, default=Path.cwd(), help="Codex project root")
+            c.add_argument("--profile", help="optional existing Codex CLI profile")
+            c.add_argument("--prefer-mxc", action="store_true", help="prefer the Windows MXC sandbox for this study")
             c.add_argument("--model", help="requested Codex CLI model for the entire study")
             c.add_argument("--calls", type=int, default=24, help="maximum dispatched tasks")
             c.add_argument("--workers", type=int, help="default 2, single-author mode uses 1")
             c.add_argument("--at", type=int, nargs="+", default=[], help="freeze cumulative call counts")
-            c.add_argument("--single", action="store_true", help="run the serial single-author control")
+            comparison = c.add_mutually_exclusive_group()
+            comparison.add_argument("--single", action="store_true", help="run the serial single-author control")
+            comparison.add_argument("--ablate", choices=["evolution", "meta-review"],
+                                    help="omit revision tasks or shared meta-review for an experiment")
         if name in {"start", "run"}:
             c.add_argument("--codex", action="store_true", required=True,
                            help="use the signed-in Codex CLI, consumes model quota")
@@ -74,7 +91,12 @@ def parse():
             c.add_argument("--worker", required=True)
         if name in {"submit", "change"}:
             c.add_argument("file", help="UTF-8 JSON or - for stdin")
-        if name in {"report", "export", "audit"}:
+        if name == "recall":
+            c.add_argument("--query", default="", help="rank by topic")
+            c.add_argument("--target", action="append", default=[], help="favor a candidate (repeatable)")
+            c.add_argument("--record", help="return one complete record, including long passages")
+            c.add_argument("--revision", type=int)
+        if name in {"report", "export", "audit", "recall"}:
             c.add_argument("--out", help="new output file, stdout by default")
     args = p.parse_args()
     if getattr(args, "timeout", 1) <= 0 or (getattr(args, "until", None) is not None and args.until <= 0):
@@ -89,14 +111,21 @@ def initialize(args):
     else:
         study = dict(goal=args.goal, criterion=args.criterion or "解释已有观察并提出能区分替代解释的检验",
                      cases={}, sources={})
+    project = args.project.resolve(strict=True)
+    require(project.is_dir(), "project must be a directory")
+    if args.profile:
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.profile), "invalid profile name")
     check_study(study)
+    intake(study, project, args.library, args.local_query, args.crossref)
     if args.model:
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", args.model), "invalid model name")
     flow = Single() if args.single else Supervisor()
     workers = args.workers if args.workers is not None else (1 if args.single else 2)
     require(not args.single or workers == 1, "single author requires one worker")
     config = dict(mode="single" if args.single else "team", study=study, study_hash=digest(study),
-                  model=args.model, skills=flow.skills, limit=args.calls, workers=workers,
+                  project=str(project), profile=args.profile, model=args.model, skills=flow.skills,
+                  ablate=args.ablate, prefer_mxc=args.prefer_mxc,
+                  limit=args.calls, workers=workers,
                   points=sorted(set([*args.at, args.calls])))
     create(args.folder, config)
     with transaction(args.folder) as tx:
@@ -135,8 +164,15 @@ def control(tx, args):
         call = tx.lookup(data["ticket"])
         require(call["worker"].startswith("host/"), "not a host job")
         receipt = data.get("receipt", {})
-        require(isinstance(receipt, dict) and set(receipt) <= {"tokens", "context", "model"},
-                "unsupported receipt")
+        require(isinstance(receipt, dict) and set(receipt) <= {
+            "tokens", "context", "model", "tools", "tool_failures"}, "unsupported receipt")
+        for field in ("tools", "tool_failures"):
+            counts = receipt.get(field, {})
+            require(isinstance(counts, dict) and all(
+                re.fullmatch(r"[a-zA-Z0-9._-]{1,80}", k) and type(v) is int and v >= 0
+                for k, v in counts.items()), "expected tool counts")
+        require(all(n <= receipt.get("tools", {}).get(k, 0)
+                    for k, n in receipt.get("tool_failures", {}).items()), "invalid tool failure count")
         for k in ("context", "model"):
             if k in receipt:
                 require(isinstance(receipt[k], str) and receipt[k].strip(), f"invalid {k}")
@@ -148,13 +184,19 @@ def control(tx, args):
 def main():
     args = parse()
     if args.command == "doctor":
-        output(dict(installed=Supervisor().skills, calculators="verified", model_calls=0))
+        info = dict(installed=Supervisor().skills, calculators="verified", model_calls=0)
+        if args.check_shell:
+            info["shell"] = Codex(project=args.project, profile=args.profile).check_shell()
+        output(info)
         return 0
     if args.command in {"init", "start"}:
         initialize(args)
     if args.command in {"run", "start"}:
         with transaction(args.folder, write=False) as tx:
-            flow, worker = load_flow(tx), Codex(tx.s["config"]["model"])
+            config = tx.s["config"]
+            flow = load_flow(tx)
+            worker = Codex(config["model"], project=config.get("project"), profile=config.get("profile"),
+                           prefer_mxc=config.get("prefer_mxc", False))
 
         def show(item):
             packet = item["packet"]
@@ -164,6 +206,11 @@ def main():
                                   timeout=args.timeout, progress=show))
         output(state)
         return 2 if state["status"] == "needs_resolution" else 0
+    if args.command == "recall":
+        with transaction(args.folder, write=False) as tx:
+            found = recall(tx.s, args.query, args.target, record=args.record, revision=args.revision)
+        output(found, args.out)
+        return 0
     if args.command in {"export", "report", "audit"}:
         with transaction(args.folder, write=False) as tx:
             snapshot = tx.snapshot()

@@ -11,6 +11,28 @@ from ledger import create, transaction, encode
 from report import audit
 from supervisor import Supervisor
 from tournament import ballot
+from test_tournament import method_work
+
+
+def historical_fixture(packet, recorded):
+    """Adapt old shapes only for the scheduling simulation. Never alter archived data."""
+    result = dict(recorded)
+    if "batch" in packet["schema"]["properties"]:
+        result["batch"] = []
+    if "uptake" in packet["schema"]["properties"]:
+        result["uptake"] = dict(disposition="deferred", reason="archive", effect="unknown")
+    if packet["action"] == "plan":
+        result.update(requirements=[], safety="clear", queries=[])
+        result["routes"] = [dict(focus=route, methods=["premises"]) for route in result["routes"]]
+    if packet["action"] in ("generate", "evolve"):
+        result["work"] = method_work(packet)
+    if packet["action"] == "review":
+        result.update(issue="other", severity="minor", safety="clear",
+                      contribution=dict(kind="uncertain", source="none",
+                                        reason="archive", discriminator="unknown"))
+    if packet["action"] == "decide":
+        result["methods"] = []
+    return result
 
 
 class SensorTests(unittest.TestCase):
@@ -61,17 +83,16 @@ class SensorTests(unittest.TestCase):
         self.assertEqual([v["result"]["vote"] for v in votes], ["B", "A"])
 
     def test_avoid_budget_overrun_when_replaying_the_actual_decision_point(self):
-        # Feed only the already recorded responses back into the current queue.
+        # Simulate the same choices and arrival order under today's contracts.
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "replay"
             flow = Supervisor()
-            create(work, self.team["state"]["config"])
-            tickets = {}
+            # Keep the two historical checkpoints under the full 24-call allowance.
+            # A new study with a hard stop at ten must now reserve a synthesis.
+            create(work, dict(self.team["state"]["config"], limit=24, points=[6, 10, 24]))
+            tickets, packets = {}, {}
             for event in self.team["events"]:
                 data = event["data"]
-                if event["kind"] == "extension":
-                    with transaction(work) as tx:
-                        tx.extend(data["amount"])
                 if event["kind"] not in {"dispatch", "result"}:
                     continue
                 i = data["call"]
@@ -86,10 +107,15 @@ class SensorTests(unittest.TestCase):
                             self.assertNotIn("compare", inputs["choices"])
                             self.assertIn("compare", old["packet"]["inputs"]["choices"])
                             break
-                        tickets[i] = item["ticket"]
+                        tickets[i], packets[i] = item["ticket"], item["packet"]
                     else:
-                        tx.complete(flow, tickets[i], old["result"])
+                        tx.complete(flow, tickets[i], historical_fixture(packets[i], old["result"]))
             self.assertEqual(len(tickets), 20)
+
+    def test_old_plan_already_mentioned_the_six_child_forecasts(self):
+        evidence = audit(self.team)["revisions"][0]["contributions"]["H000003"]
+        self.assertIn("plan/3", evidence["forecast_overlap"])
+        self.assertNotEqual(evidence["kind"], "new_mechanism")
 
     def test_unusable_predictions_are_not_treated_as_successful_or_silently_dropped(self):
         truth = {"x": 3}

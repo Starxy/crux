@@ -57,7 +57,7 @@ class CliTest(unittest.TestCase):
         self.cli_run("submit", "-", data=response)
         state = self.cli_run("submit", "-", data=response)
         self.assertEqual(state["captured"], [1])
-        self.assertEqual(len(state["pending"]), 2)
+        self.assertEqual([j["role"] for j in state["pending"]], ["meta-review"])
         self.assertEqual(state["usage"]["unmetered"], 1)
         self.cli_run("export", "--out", "record.json")
         snap = json.loads((self.work / "record.json").read_text(encoding="utf-8"))
@@ -73,6 +73,64 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.cli_run("status")["revision"], 2)
         self.assertFalse(list(self.root.rglob("*.sqlite3")))
         self.assertFalse(list(self.root.rglob("*.pyc")))
+
+    def test_host_can_report_tool_activity_without_exporting_raw_logs(self):
+        self.cli_run("init", "--goal", "verify")
+        item = self.cli_run("claim", "--worker", "host")["task"]
+        answer = Scripted().reply(item["packet"])
+        data = dict(ticket=item["ticket"], result=answer,
+                    receipt={"tools": {"web_search": 2}, "tool_failures": {"web_search": 1}})
+        self.cli_run("submit", "-", data=dict(data, receipt={"tools": {"x": "payload"}}), success=False)
+        self.cli_run("submit", "-", data=data)
+        info = self.cli_run("audit")
+        self.assertEqual(info["tools"], {"web_search": 2})
+        self.assertEqual(info["tool_failures"], {"web_search": 1})
+        self.assertEqual(info["attempts_with_tool_telemetry"], 1)
+        self.assertFalse(info["all_successes_distinct_codex"])
+
+    def test_local_library_keeps_versioned_matches_in_both_study_modes(self):
+        folder = self.work / "参考材料"
+        folder.mkdir()
+        article = folder / "测量.txt"
+        article.write_text("zeroing failed. 复位条件不明", encoding="utf-8")
+        (folder / "other.md").write_text("unrelated", encoding="utf-8")
+        (folder / ".env").write_text("secret", encoding="utf-8")
+        for label, args in (("team", []), ("solo", ["--single"])):
+            self.folder = label
+            self.cli_run("init", "--goal", "why", "--library", "参考材料",
+                         "--local-query", "复位", *args)
+            item = self.cli_run("claim", "--worker", "w")["task"]
+            data = item["packet"]["inputs"]["study"]
+            self.assertIn("复位条件不明", encode(data))
+            self.assertNotIn("unrelated", encode(data))
+            self.assertNotIn("secret", encode(data))
+            key, = data["sources"]
+            entry = data["catalog"][key]
+            self.assertEqual(len(entry["sha256"]), 64)
+            self.assertEqual(entry["kind"], "file")
+            self.assertFalse(entry["external"])
+            self.assertIn("测量.txt", entry["locator"])
+            article.write_text("changed 复位条件不明", encoding="utf-8")
+            self.assertEqual(self.cli_run("export")["calls"][0]["packet"]["inputs"]["study"], data)
+
+    def test_recall_returns_exact_historical_records_outside_the_source_tree(self):
+        self.cli_run("init", "--goal", "first question")
+        self.cli_run("change", "-", data={"goal": "current question"})
+        match = self.cli_run("recall", "--query", "first question")["records"][0]
+        self.assertEqual(match["revision"], 1)
+        self.assertEqual(self.cli_run("recall", "--record", match["id"])["records"], [match])
+        self.assertEqual(self.cli_run("recall", "--revision", "2")["records"][0]["revision"], 2)
+        self.cli_run("recall", "--record", "unknown", success=False)
+
+    def test_project_and_profile_stay_with_the_run(self):
+        (self.work / "资料 一").mkdir()
+        self.cli_run("init", "--goal", "verify", "--project", "资料 一", "--profile", "research")
+        config = self.cli_run("export")["state"]["config"]
+        self.assertEqual(Path(config["project"]), (self.work / "资料 一").resolve())
+        self.assertEqual(config["profile"], "research")
+        self.folder = "其他"
+        self.cli_run("init", "--goal", "verify", "--project", "absent", success=False)
+        self.assertFalse((self.work / self.folder).exists())
 
     def test_lost_job_and_manual_retry_on_an_independent_copy(self):
         self.cli_run("init", "--goal", "ASCII / 中文")

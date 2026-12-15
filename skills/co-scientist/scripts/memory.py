@@ -1,0 +1,126 @@
+"""Retrieve accountable study records from the ledger, including earlier versions."""
+import re
+from collections import Counter, defaultdict
+
+from ledger import digest, encode, require
+
+
+def for_worker(state):
+    """In the control, summaries are for the reader only, even after extension or explicit recall."""
+    if state["config"].get("ablate") != "meta-review":
+        return state
+    history = [dict(v, research=dict(v["research"], overviews=[])) for v in state.get("history", [])]
+    return dict(state, feedback=[], research=dict(state["research"], overviews=[]), history=history)
+
+
+def entries(state):
+    versions = [*state.get("history", [])]
+    if "research" in state:
+        versions.append(dict(revision=state["revision"], research=state["research"]))
+    for version in versions:
+        revision, r = version["revision"], version["research"]
+
+        def row(kind, key, body, targets=(), important=False):
+            return dict(id=f"R{revision}/{kind}/{key}", revision=revision, kind=kind,
+                        targets=list(targets), important=important, body=body)
+
+        yield row("scope", 1, dict(goal=r["study"]["goal"], criterion=r["study"]["criterion"],
+                                   requirements=r.get("requirements", []),
+                                   guidance=r["study"].get("scientist", [])))
+        if r.get("plan"):
+            yield row("plan", 1, r["plan"])
+        for key, item in r["ideas"].items():
+            yield row("idea", key, item, [key, *item["parents"]])
+        for key, reviews in r["reviews"].items():
+            for i, item in enumerate(reviews, 1):
+                result = item["result"]
+                negative = result["verdict"] != "admit" or result.get("severity") in {"major", "critical"}
+                yield row("review", f"{key}/{i}", item, [key], negative)
+        for key, item in r.get("investigations", {}).items():
+            yield row("verification", key, item, [item["target"]], True)
+        for match in r["matches"]:
+            status = match.get("outcome", {}).get("status")
+            if status:
+                yield row("match", match["id"], match, match["pair"], status in {"disputed", "abstain"})
+        for key, item in r.get("searches", {}).items():
+            yield row("search", key, item)
+        for key, text in r["study"].get("sources", {}).items():
+            yield row("source", key, dict(text=text, meta=r["study"].get("catalog", {}).get(key)))
+        for item in state["feedback"]:
+            if item["revision"] == revision:
+                yield row("feedback", item["version"], item)
+        for item in r["overviews"]:
+            yield row("overview", item["job"], item, important=True)
+        for decision in r["decisions"]:
+            yield row("decision", decision["job"], decision)
+        for i, review in enumerate(r.get("scientists", []), 1):
+            yield row("scientist", i, review, [review["target"]], True)
+
+
+def terms(text):
+    words = re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]+", text.casefold())
+    return {token for word in words for token in
+            ([word] if word.isascii() or len(word) < 3 else [word[i:i+2] for i in range(len(word)-1)])}
+
+
+def recall(state, query="", targets=(), *, record=None, revision=None, kinds=None, budget=24000):
+    """Small histories are lossless. Rank larger ones by topic, dissent, time and coverage."""
+    require(budget >= 600, "recall budget must allow a readable excerpt")
+    focus, keywords = set(targets), terms(query)
+    rows = [row for row in entries(state)
+            if (not revision or revision == row["revision"]) and (not kinds or row["kind"] in kinds)
+            and (not record or record == row["id"])]
+    if record:
+        require(len(rows) == 1, "unknown study record")
+    counts = Counter(row["kind"] for row in rows)
+    groups = defaultdict(list)
+    for row in rows:
+        groups[(row["kind"], row["revision"])].append(row["id"])
+    scored = []
+    for i, row in enumerate(rows):
+        series = groups[(row["kind"], row["revision"])]
+        body = encode(row["body"])
+        hits = len(terms(body) & keywords) if keywords else 0
+        relevance = hits / max(len(keywords), 1)
+        if query and query.casefold() in body.casefold():
+            relevance += 2
+        score = (4 * relevance + 3 * bool(focus.intersection(row["targets"]))
+                 + 2 * row["important"] + (row["revision"] == state["revision"])
+                 + (row["id"] in {series[0], series[-1]}))
+        scored.append((score, i, row, body))
+    chosen, used, shortened = [], 0, 0
+    for score, _, row, body in sorted(scored, reverse=True):
+        cost = len(encode(row))
+        if not record and cost > min(budget, 6500):
+            # Keep the trace identifier and an excerpt near the match, never silently truncate.
+            span = max(100, min(budget - 380, 5800))
+            start = max(0, body.casefold().find(query.casefold()) - span // 3) if query else 0
+            row = dict(row, body=dict(excerpt=body[start:start+span], offset=start,
+                                      length=len(body), sha256=digest(row["body"])))
+            cost = len(encode(row))
+        if not record and used + cost > budget:
+            continue
+        shortened += int("excerpt" in row["body"])
+        used += cost
+        chosen.append(row)
+    return dict(records=chosen, counts=dict(counts), total=len(rows), omitted=len(rows)-len(chosen),
+                shortened=shortened, query=query, current_revision=state["revision"])
+
+
+def context(state, job):
+    """No ratings, jury history or answers enter neutral checks or initial parallel proposals."""
+    action, data = job["action"], job["data"]
+    if action in ("overview", "feedback", "decide"):
+        kinds = {"review", "match", "overview", "verification", "scientist", "scope",
+                 "feedback", "search", "decision"}
+    elif action == "evolve" or action == "generate" and "initial" not in data:
+        kinds = {"review", "match", "overview", "verification", "scientist", "scope", "feedback"}
+    elif action in ("full", "recheck", "decompose", "observation", "simulation"):
+        kinds = {"review", "verification", "scientist", "scope", "feedback"}
+    elif action == "plan" and state.get("history"):
+        kinds = {"scope", "overview", "scientist", "feedback", "review"}
+    else:
+        return None
+    query = data.get("focus") or data.get("route") or ""
+    targets = data.get("parents", []) or ([data["target"]] if "target" in data else [])
+    return recall(state, query, targets, kinds=kinds)

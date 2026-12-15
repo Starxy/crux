@@ -1,0 +1,151 @@
+"""Apply a researcher's comparison conditions to evidence, independent of a model's vote."""
+import re
+
+from ledger import require
+
+REQUIREMENTS = ("sources", "external", "novelty", "original", "independent", "observation", "computed")
+
+
+def requested(study, plan=None):
+    """Explicit requirements are a floor. Catch direct mandatory wording even if planning misses it."""
+    needs = set(study.get("requirements", ()))
+    needs.update((plan or {}).get("requirements", ()))
+    for field in ("goal", "criterion"):
+        for sentence in re.split(r"[。.!！?？\n；;]", study[field].lower()):
+            if re.search(r"不(?:需要?|要求|必|用)|无须|无需|not required|no need", sentence):
+                continue
+            if not re.search(r"必须|务必|须先|才(?:能|可)|要求|强制|方可|must|required|before (?:entry|comparison)", sentence):
+                continue
+            if re.search(r"已核实来源|核实[的过]?来源|验证[的过]?来源|引用来源|可核验来源|verified sources?", sentence):
+                needs.add("sources")
+            if re.search(r"查新|新颖性|novelty|prior art", sentence):
+                needs.add("novelty")
+            if re.search(r"外部|联网|外文文献|在线检索|external|web search", sentence):
+                needs.add("external")
+    if "original" in needs:
+        needs.add("novelty")
+    if needs.intersection({"novelty", "external"}):
+        needs.add("sources")
+    return sorted(needs)
+
+
+def validate_requirements(study):
+    needs = study.get("requirements", [])
+    require(isinstance(needs, list) and all(k in REQUIREMENTS for k in needs)
+            and len(set(needs)) == len(needs), "invalid study requirements")
+
+
+def necessary(research):
+    needs = set(research.get("requirements", ()))
+    methods = []
+    if needs.intersection({"sources", "external", "novelty"}):
+        methods.append("full")
+    for condition, method in (("observation", "observation"), ("computed", "simulation"),
+                              ("independent", "decompose")):
+        if condition in needs:
+            methods.append(method)
+    return methods
+
+
+def successful_tool(receipt, kinds):
+    return any(receipt.get("tools", {}).get(kind, 0) > receipt.get("tool_failures", {}).get(kind, 0)
+               for kind in kinds)
+
+
+def verification_blockers(research, key, rows, needs):
+    reasons = []
+    by_method = {row.get("method"): row for row in rows}
+    observation = by_method.get("observation", {}).get("result", {})
+    if "observation" in needs and not observation.get("evidence"):
+        reasons.append("未核查具体观测")
+    simulation = by_method.get("simulation", {})
+    if "computed" in needs and not simulation.get("run_observed"):
+        reasons.append("需要实算结果和工具记录")
+    batch = research.get("investigations", {}).get(by_method.get("integrate", {}).get("batch"), {})
+    statuses = [item["result"]["status"] for item in batch.get("checks", {}).values()]
+    if "contradicts" in statuses:
+        reasons.append("独立核查发现必要前提不成立")
+    if "independent" in needs and (
+            batch.get("contexts") not in {"separate_codex", "reported_separate"}
+            or len(statuses) != len(batch.get("questions", ())) or set(statuses) != {"supports"}):
+        reasons.append("必要前提未全部通过分开核查")
+    return reasons
+
+
+def blocked_by(research, key):
+    """A verdict is recorded verbatim. Eligibility additionally depends on the evidence."""
+    if key in research.get("withdrawn", {}):
+        return ["研究者撤回：" + research["withdrawn"][key]["reason"]]
+    if research.get("holds"):
+        return ["风险待研究者处理"]
+    rows = research["reviews"].get(key, [])
+    if not rows:
+        return ["待初审"]
+    reasons = []
+    if rows[-1]["result"]["verdict"] != "admit":
+        reasons.append("评审未同意入赛")
+    needs = set(research.get("requirements", ()))
+    reasons.extend(verification_blockers(research, key, rows, needs))
+    full = next((row["result"] for row in reversed(rows) if row.get("method") == "full"), {})
+    refs = [ref for ref in full.get("evidence", []) if ref.get("stance") in {"supports", "precedent"}]
+    for row in rows:
+        if any(ref.get("stance") == "refutes" or ref.get("relation") == "disproved"
+               for ref in row["result"].get("evidence", [])):
+            reasons.append("必要条件有反证，原版撤回")
+            break
+    if "sources" in needs and not refs:
+        reasons.append("完整评审缺少核实过的来源和原文")
+    if "external" in needs and not any(
+            research["study"].get("catalog", {}).get(ref["source"], {}).get("external") for ref in refs):
+        reasons.append("外部依据未核实")
+    closest = [ref for ref in refs if ref["source"] == full.get("closest")]
+    if "external" in needs:
+        closest = [ref for ref in closest if research["study"].get("catalog", {}).get(ref["source"], {}).get("external")]
+    if "novelty" in needs and (not closest or full.get("novelty", "unresolved") == "unresolved"):
+        reasons.append("最接近的先例或新颖性待核")
+    if "original" in needs and full.get("novelty") != "distinct":
+        reasons.append("尚未与已知先例区分")
+    return reasons
+
+
+def blocked(research):
+    return {k: reasons for k in research["ideas"] if (reasons := blocked_by(research, k))}
+
+def audit_evidence(research, successes, jobs):
+    from ledger import digest
+    study = research["study"]
+    for key, meta in study.get("catalog", {}).items():
+        text = study.get("sources", {}).get(key, "")
+        require(meta["excerpt_hash"] == digest(text) and key == "S-" + digest((meta["origin"], text))[:16],
+                "source passage changed")
+        require(not meta["external"] or (text and meta["kind"] in {"article", "abstract", "database"}),
+                "unsupported external source")
+        if meta.get("verification") == "corroborated":
+            find, check = [successes[j] for j in meta["jobs"]]
+            require(find["packet"]["action"] == "discover" and check["packet"]["action"] == "confirm"
+                    and any(lead["quote"] == text and lead["locator"] == meta["locator"]
+                            for lead in find["result"]["leads"])
+                    and any(row["status"] == "matched" and row["quote"] == text
+                            for row in check["result"]["checks"]), "source confirmation changed")
+    for key, rows in research["reviews"].items():
+        for row in rows:
+            call = successes.get(row["job"])
+            require(call and jobs[row["job"]]["data"]["target"] == key and row["result"] == call["result"]
+                    and row.get("method", call["packet"]["action"]) == call["packet"]["action"],
+                    "review changed")
+    for batch in research.get("investigations", {}).values():
+        require(batch["questions"] == successes[batch["job"]]["result"]["questions"],
+                "changed verification questions")
+        for item in batch["checks"].values():
+            require(item["result"] == successes[item["job"]]["result"], "changed verification result")
+    for batch in research.get("searches", {}).values():
+        found = successes[batch["job"]]["result"]
+        require(batch["queries"] == found["queries"] and
+                batch["leads"] == {f"L{i}": lead for i, lead in enumerate(found["leads"], 1)},
+                "changed discovery")
+        if "confirm" in batch:
+            require(batch["checks"] == successes[batch["confirm"]]["result"]["checks"],
+                    "changed source checks")
+    if "requirements" in research:
+        require(requested(study, research.get("plan")) == research["requirements"],
+                "changed evidence requirements")
