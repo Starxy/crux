@@ -255,3 +255,20 @@ class AllocationTests(Scenario):
         self.assertTrue(all(q["eligible"] for q in outcome["tasks"]))
         self.assertEqual([q["job"] for q in outcome["tasks"]], [q["job"] for q in row["tasks"]])
         self.assertIn("直接安排", report(complete))
+
+    def test_parallel_premise_reviews_do_not_give_the_first_route_all_spare_checks(self):
+        self.start(dict(STUDY, requirements=["independent", "observation"]), budget=42, workers=2)
+        worker = Scripted()
+        self.play(worker, 8)
+        with transaction(self.folder) as tx:
+            items = [tx.claim(self.flow, name) for name in ("first", "second")]
+            self.assertEqual([item["packet"]["action"] for item in items], ["decompose"] * 2)
+            limits = [item["packet"]["inputs"]["capacity"] for item in items]
+            self.assertLessEqual(abs(limits[0] - limits[1]), 1, limits)
+            self.assertGreater(min(limits), 2)
+            for item in reversed(items):
+                tx.complete(self.flow, item["ticket"], worker.reply(item["packet"]))
+        done = self.play(worker)
+        self.assertEqual(len(self.inputs(done, "verify")), 4)
+        self.assertFalse(done["status"]["pending"])
+        self.assertTrue(self.inputs(done, "overview"))

@@ -49,6 +49,26 @@ def reservations(tx):
                 free=tx.s["limit"] - tx.s["issued"] - waiting - successors - synthesis)
 
 
+def premise_capacity(tx):
+    """Split uncommitted checks across routes still awaiting their first question budget."""
+    research = tx.s["research"]
+    required = "decompose" in necessary(research)
+    lanes = 0
+    for job in tx.jobs("ready", "running"):
+        action, data = job["action"], job["data"]
+        if action == "decompose":
+            # A running decomposition has already reserved its share.
+            lanes += int(job["status"] == "ready")
+        elif required and action in ("generate", "evolve"):
+            lanes += 1
+        elif required and action in REVIEWS and action != "integrate":
+            history = research["reviews"].get(data["target"], [])
+            lanes += int(not any(v["method"] == "integrate" for v in history))
+    spare = max(0, reservations(tx)["free"])
+    # Each route's first verification and synthesis are already in reservations.
+    return 1 + (spare + lanes - 1) // lanes
+
+
 def defer(tx, action, subject, cost, **data):
     r = tx.s["research"]
     ticket = dict(action=action, subject=subject, cost=cost, data=data)
