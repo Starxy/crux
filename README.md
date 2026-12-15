@@ -1,6 +1,6 @@
 # Co-Scientist Skills
 
-用 `$co-scientist` 从一个研究问题、一组数据或一份已有方案开始。可以只核对一句引文，也可以从文献梳理、课题设计一路做到结果复核和组会汇报。
+用 `$co-scientist` 从研究问题、数据、稿件或审稿意见开始。可以只核对一句引文、润色一段摘要，也可以从选题、课题设计和结果复核继续到论文写作与返修。
 
 ```text
 $co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
@@ -8,7 +8,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 帮我解释这个现象，区分可计算的事实和待验证的原因，建议明天先做哪项检查。
 ```
 
-[查看复算](examples/retrieval/README.md)和[配对评测开题方案](examples/retrieval/proposal.md)。这个教学案例说明，解释两期汇总指标的变化和判断版本优劣需要不同的证据。
+这道题中，查询构成变化足以解释总体与组内趋势相反，版本优劣仍需另行检验。可在同一案例中查看[分组复算](examples/retrieval/README.md)、[开题方案](examples/retrieval/proposal.md)、[论文示例](examples/retrieval/manuscript.md)和[模拟审稿回复](examples/retrieval/revision.md)。
 
 ## 从正在做的工作开始
 
@@ -18,10 +18,14 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 | 文献综述或引文核查 | 只用提供的文章，对照研究对象和指标，指出哪些结论共用同一批数据。 | [证据核查](.agents/skills/co-scientist-reflection/references/evidence.md) |
 | 分析计划或结果核查 | 按固定权重重算两期差异。分开列出已算出的结果和必须有逐条记录才能估计的量。 | [分析与复核](.agents/skills/co-scientist/references/analysis.md) |
 | 科研汇报 | 写一份中文组会报告，先说发现和局限，再给相互竞争的解释和优先验证建议。 | [报告模板](.agents/skills/co-scientist-meta-review/references/report.md) |
+| 论文初稿或润色 | 根据结果表写摘要和结果段，保留分母与单位。对照稿件指出过强的因果表述。 | [论文写作](.agents/skills/co-scientist-meta-review/references/manuscript.md) |
+| 投稿自查或返修 | 按审稿意见编号核对修订稿，分开交付给作者的待办事项和给审稿人的逐条回复。 | [审稿与返修](.agents/skills/co-scientist-reflection/references/revision.md) |
 
-## 看一次实际研究
+只希望修改文字时，可以直接指定“保留原意、公式和引用键，只返回修改后的正文”。交付材料放在当前工作位置。写作请求不包含提交稿件、发送回复或对外共享数据的授权。
 
-先读面向研究者的成稿。[科研假设分析](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) · [单项检验建议](examples/instrument/report.md)。下面是对应的试用过程和复算材料。
+## 其他示例与试用记录
+
+[科研假设分析](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) · [单项检验建议](examples/instrument/report.md)
 
 - [黑箱预测与强单助手对照](examples/queue/README.md)。两组都准确预测了事先隐藏的 27 条读数。新增的一条反例排除了两个模型，让原本需要 9 步的检验缩短到 3 步。可以查看原票，复算近邻图、排名和最短检验。
 - [长文档问答的文献试用](examples/long-context/README.md)。从两篇论文出发，检查“中间位置答对更多”能否说明位置偏差减轻。研究者只能取得文字回答时，保留旧假设，另设计可执行的检验。
@@ -38,11 +42,11 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 | 想完成的任务 | 调用 |
 |---|---|
 | 从现象出发寻找竞争假设 | [`$co-scientist-generation`](.agents/skills/co-scientist-generation/SKILL.md) |
-| 找反例、核对论文和关键前提 | [`$co-scientist-reflection`](.agents/skills/co-scientist-reflection/SKILL.md) |
+| 核对论文、查反例、处理审稿意见 | [`$co-scientist-reflection`](.agents/skills/co-scientist-reflection/SKILL.md) |
 | 去重，找出预测真正分叉的地方 | [`$co-scientist-proximity`](.agents/skills/co-scientist-proximity/SKILL.md) |
 | 在统一标准下比较方案、复算 Elo | [`$co-scientist-ranking`](.agents/skills/co-scientist-ranking/SKILL.md) |
 | 针对反例修订假设，保留父版本 | [`$co-scientist-evolution`](.agents/skills/co-scientist-evolution/SKILL.md) |
-| 复盘争议、寻找共同盲点、形成综述 | [`$co-scientist-meta-review`](.agents/skills/co-scientist-meta-review/SKILL.md) |
+| 综合证据、形成综述或撰写论文段落 | [`$co-scientist-meta-review`](.agents/skills/co-scientist-meta-review/SKILL.md) |
 
 [主入口与六个模块的关系图](docs/01-建设方案.md)展示了候选如何进入审查、比较、演化和复审。开放式发现默认先试两条互补路线，已有前提或反例可以直接核查。是否检索、深入、安排锦标赛或结束由当前问题决定。无需填写预算、轮数、角色配额或候选数量。正式比赛按[换序与计分规则](.agents/skills/co-scientist-ranking/references/tournament.md)复核。分数反映比较偏好，科学结论要看独立证据。
 
