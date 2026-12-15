@@ -12,7 +12,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 带到其他项目
 
-**Crux 只用于开发。** 交付物是[七个同级技能目录](.agents/skills/)，包含全部指引、研究笔记样例、赛表和计分脚本。无需安装 Crux、配置模型接口或启动服务。通用智能体沿用宿主提供的工具和权限。只有计算 Elo 才需要 Python 3，使用标准库。
+**Crux 只用于开发。** 交付物是[七个同级技能目录](.agents/skills/)，包含全部指引、研究笔记样例、赛表和计分脚本。无需安装 Crux、配置模型接口或启动服务。通用智能体沿用宿主提供的工具和权限。计算 Elo 或近邻图时使用 Python 3 标准库，无须安装第三方包。
 
 1. 将 `co-scientist-skills.zip` 直接解压到宿主的技能目录，或从源码复制这七个目录。保留相对位置。以 [Codex 的项目级目录](https://developers.openai.com/codex/skills/)为例，主文件应位于 `目标项目/.agents/skills/co-scientist/SKILL.md`，其余六个目录与 `co-scientist` 并列。
 2. 在目标项目中使用 `$co-scientist`。宿主没有自动发现功能时，直接指定[主文件](.agents/skills/co-scientist/SKILL.md)并允许读取相邻模块。研究产物留在用户的工作目录。
@@ -38,5 +38,7 @@ python -m unittest discover -s tests
 $stamp = git log -1 --format=%cI -- .agents/skills
 git -c core.autocrlf=false archive --format=zip --mtime=$stamp --output=co-scientist-skills.zip HEAD:.agents/skills
 ```
+
+独立包包含[论文方法索引](docs/02-论文机制与复现要点.md)所列的 18 段英文原文。只在选择对应方法时加载。近邻分析支持[离线分字段比较与可选向量](.agents/skills/co-scientist-proximity/references/graph.md)，有相似之处的候选仍需复核才能归类。
 
 [设计方案](docs/01-建设方案.md) · [论文对照](docs/02-论文机制与复现要点.md) · [维护约定](docs/03-工程设计.md) · [试用与验收](docs/04-本地启动与验收.md) · [论文依据](references/README.md)
