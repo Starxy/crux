@@ -82,6 +82,30 @@ class TranscriptTests(unittest.TestCase):
 
 
 class ParentTests(unittest.TestCase):
+    def test_observed_revision_improves_one_prediction_but_loses_the_vote(self):
+        folder = ROOT / "batches"
+        record = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        ideas = record["ideas"]
+        self.assertEqual(ideas["H000001"]["proposal"],
+                         json.loads((folder / "prior.json").read_text(encoding="utf-8"))["candidate"])
+        score = runpy.run_path(str(folder / "score.py"))["compare"](ideas)
+        self.assertEqual([score[k]["mae"] for k in sorted(score)], [1.375, 0, 0, 1.225])
+        self.assertEqual(score["H000004"]["delta"], -0.15)
+        self.assertEqual(score["H000004"]["parents"], ["H000001"])
+        calls = record["calls"]
+        self.assertEqual(len(calls), 30)
+        self.assertEqual(sum(x["tokens"] for x in calls), 1096828)
+        self.assertEqual(calls[19]["answer"]["choice"], "evolve/H000001")
+        self.assertIn("18.6", calls[18]["answer"]["explore"])
+        self.assertEqual(record["contributions"]["H000004"]["source"], "feedback/1")
+        for item in ideas.values():
+            if item["job"] is None:
+                continue
+            answer = next(c["answer"] for c in calls if c["job"] == item["job"])
+            self.assertEqual(item["proposal"], {k: answer[k] for k in item["proposal"]})
+        self.assertEqual(record["matches"][-1]["pair"], ["H000001", "H000004"])
+        self.assertEqual(record["matches"][-1]["winner"], "H000001")
+
     def test_equal_training_fit_and_parent_delta_use_all_six_unseen_cases(self):
         import copy
         score = runpy.run_path(str(ROOT / "batches/score.py"))
