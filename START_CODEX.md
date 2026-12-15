@@ -1,9 +1,15 @@
 # 在 Crux 中工作
 
-做研究时，从 [主 Skill](skills/co-scientist/SKILL.md) 进入，按问题选模块。只做一项分析时可以直接点名对应 Skill。让宿主沿用当前项目的工具和权限。
+## 用仓库里的技能做研究
 
-维护本包时，先读 [开发约定](AGENTS.md)、[使用说明](README.md)、[设计](docs/01-建设方案.md)、[研究方法](docs/02-研究方法与边界.md)、[工程约定](docs/03-工程设计.md)、[验收](docs/04-本地启动与验收.md)和[资料索引](references/README.md)。
+从[首页](README.md)按任务选择工作流。在本仓库可直接打开相应的 `skills/<name>/SKILL.md`，按需使用同级目录中的其他技能。在另一个项目中使用时，按[安装指南](docs/install.md)选择需要的技能。
 
-每种方法在所属模块内说明何时使用、需要什么材料、如何判断、结论受哪些条件限制。只把适用条件和必需的操作放入 `SKILL.md`，长例与分支说明放在相应模块的 `references/` 下。保持六个模块能单独使用。涉及学术主张时，按[资料与证据](references/README.md)核对实际出处。
+- [课题设计](workflows/study-design/README.md)从方向或初步结果开始，给出关键比较和可行方案。
+- [论文写作与返修](workflows/manuscript-revision/README.md)从原稿、证据和审稿意见开始，按要求交付改稿或回信。
+- [Co-Scientist](workflows/co-scientist/README.md)适合探索相互竞争的解释、审查假设和选择检验。
 
-只在变更近邻或计分规则时修改对应脚本、算例与测试。试跑放在被 Git 忽略的 `workspace/` 或仓库外的临时目录。执行 `python -B -m unittest discover -s tests -v`。分发前按 README 导出并在独立目录复测。
+## 维护仓库
+
+先读[开发约定](AGENTS.md)、[使用说明](README.md)、[设计](docs/01-建设方案.md)、[研究方法](docs/02-研究方法与边界.md)、[工程约定](docs/03-工程设计.md)、[验收](docs/04-本地启动与验收.md)和[资料索引](references/README.md)。
+
+修改技能时编辑 `skills/` 中的源文件，修改组合方式时编辑 `workflows/`。不要手改宿主的安装副本来代替源码改动。试跑放在被 Git 忽略的 `workspace/` 或仓库外的临时目录。先运行 `python -B -m unittest discover -s tests -v`，发布前再按[验收说明](docs/04-本地启动与验收.md)检查真实安装。

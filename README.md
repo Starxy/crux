@@ -1,27 +1,42 @@
 # Crux
 
-Crux 为通用智能体提供可组合的科研工作流与独立技能。研究者可以从选题、文献、数据分析、假设检验或论文写作中的任一环节开始。首套工作流 Co-Scientist 包含一个研究入口和六个专项技能。
+Crux 是面向研究者的科研工作流与 Agent Skills 集合。你可以从一个现象、一组数据或一篇待改的稿件开始，选择适合当前任务的方法，让通用智能体协助设计课题、核查证据、检验假设和撰写论文。
 
-## 安装
+**技能**可以单独安装和调用。**工作流**说明如何把技能用在一个具体的研究任务上，哪些步骤可以省略，以及怎样复核交付物。
 
-在要做研究的项目中运行。使用 [Skills CLI](https://github.com/vercel-labs/skills) 需要 Git 和带有 npm、npx 的 Node.js 22.20 及以上版本。
+## 按研究任务开始
+
+| 现在要解决的问题 | 工作流 | 可核对的成果 |
+|---|---|---|
+| 一个方向值得研究吗，怎样把它写成可执行的课题？ | [课题设计](workflows/study-design/README.md) | [开题方案](examples/retrieval/proposal.md) |
+| 哪些主张有证据支持，如何改稿或回复审稿人？ | [论文写作与返修](workflows/manuscript-revision/README.md) | [引文改写](examples/citations/revised.tex) · [摘要与审稿回复](examples/poster/README.md) |
+| 同一现象有多种解释，下一项检验应如何选择？ | [Co-Scientist 假设研究](workflows/co-scientist/README.md) | [科研报告](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) |
+
+## 使用 npx 安装
+
+在要使用技能的研究项目中运行。准备好 Git 和包含 npm、npx 的 Node.js。当前验证的 [Skills CLI](https://github.com/vercel-labs/skills) 版本要求 Node.js 22.20 或更高。
 
 ```bash
-# 列出可用技能
+# 查看可安装的技能
 npx skills add Starxy/crux --list
 
-# 为当前项目的 Codex 安装 Co-Scientist 整套工作流
+# 交互选择技能和宿主
+npx skills add Starxy/crux
+```
+
+若使用 Codex，可以按需选择下面一条命令。默认只安装到当前项目。
+
+```bash
+# 安装完整的 Co-Scientist 工作流
 npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 
-# 或只装一个模块
+# 仅安装引文核查、审稿与返修模块
 npx skills add Starxy/crux --skill co-scientist-reflection --agent codex
 ```
 
-只运行 `npx skills add Starxy/crux` 可交互选择技能和宿主。主入口也能单独安装。更多用法见[安装指南](docs/install.md)。
+每个技能都能独立使用。单装 `co-scientist` 只会安装主入口和它自带的资料。其他宿主、本地源码、手动复制与 ZIP 导出见[安装指南](docs/install.md)。
 
-## 使用 Co-Scientist
-
-用 `$co-scientist` 从研究问题、数据、稿件或审稿意见开始。可以只核对一句引文、润色一段摘要，也可以从选题、课题设计和结果复核继续到论文写作与返修。
+## 试一个研究问题
 
 ```text
 $co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
@@ -31,52 +46,21 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 这道题中，查询构成变化足以解释总体与组内趋势相反，版本优劣仍需另行检验。可在同一案例中查看[分组复算](examples/retrieval/README.md)、[开题方案](examples/retrieval/proposal.md)、[论文示例](examples/retrieval/manuscript.md)和[模拟审稿回复](examples/retrieval/revision.md)。
 
-## 从正在做的工作开始
+## 技能目录
 
-| 需要的产物 | 可以直接提出的请求 | 随包方法 |
-|---|---|---|
-| 选题或开题报告 | 只有两期汇总表和两周时间。哪些问题能回答？要比较版本还缺什么？给出首选方案和备选路径。 | [课题设计](skills/co-scientist/references/study-design.md) |
-| 文献综述或引文核查 | 只用提供的文章，对照研究对象和指标，指出哪些结论共用同一批数据。 | [证据核查](skills/co-scientist-reflection/references/evidence.md) |
-| 分析计划或结果核查 | 按固定权重重算两期差异。分开列出已算出的结果和必须有逐条记录才能估计的量。 | [分析与复核](skills/co-scientist/references/analysis.md) |
-| 科研汇报 | 写一份中文组会报告，先说发现和局限，再给相互竞争的解释和优先验证建议。 | [报告模板](skills/co-scientist-meta-review/references/report.md) |
-| 论文初稿或润色 | 根据结果表写摘要和结果段，保留分母与单位。对照稿件指出过强的因果表述。 | [论文写作](skills/co-scientist-meta-review/references/manuscript.md) |
-| 投稿自查或返修 | 按审稿意见编号核对修订稿，分开交付给作者的待办事项和给审稿人的逐条回复。 | [审稿与返修](skills/co-scientist-reflection/references/revision.md) |
-
-只希望修改文字时，可以直接指定“保留原意、公式和引用键，只返回修改后的正文”。交付材料放在当前工作位置。写作请求不包含提交稿件、发送回复或对外共享数据的授权。
-
-## 其他示例与试用记录
-
-[核查引文的模拟来稿](examples/citations/materials.md)与[单段 LaTeX 改稿](examples/citations/revised.tex) · [配对数据核查与返修](examples/poster/README.md)
-
-[科研假设分析](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) · [单项检验建议](examples/instrument/report.md)
-
-- [黑箱预测与强单助手对照](examples/queue/README.md)。两组都准确预测了事先隐藏的 27 条读数。新增的一条反例排除了两个模型，让原本需要 9 步的检验缩短到 3 步。可以查看原票，复算近邻图、排名和最短检验。
-- [长文档问答的文献试用](examples/long-context/README.md)。从两篇论文出发，检查“中间位置答对更多”能否说明位置偏差减轻。研究者只能取得文字回答时，保留旧假设，另设计可执行的检验。
-- [早期的仪器案例](examples/instrument/README.md)。五个解释都能拟合已有观测，怎样只用复位后的一个读数区分剩余两个？
-
-## 可独立安装的模块
-
-主入口自带课题设计、分析复核和研究笔记指引。安装整套后，还能按需调用专项方法、报告模板和计算脚本。近邻分析与 Elo 计分只使用 Python 标准库。
-
-| 想完成的任务 | 调用 |
+| 技能 | 适用场景 |
 |---|---|
-| 从现象出发寻找竞争假设 | [`$co-scientist-generation`](skills/co-scientist-generation/SKILL.md) |
-| 核对论文、查反例、处理审稿意见 | [`$co-scientist-reflection`](skills/co-scientist-reflection/SKILL.md) |
-| 去重，找出预测真正分叉的地方 | [`$co-scientist-proximity`](skills/co-scientist-proximity/SKILL.md) |
-| 在统一标准下比较方案、复算 Elo | [`$co-scientist-ranking`](skills/co-scientist-ranking/SKILL.md) |
-| 针对反例修订假设，保留父版本 | [`$co-scientist-evolution`](skills/co-scientist-evolution/SKILL.md) |
-| 综合证据、形成综述或撰写论文段落 | [`$co-scientist-meta-review`](skills/co-scientist-meta-review/SKILL.md) |
+| [co-scientist](skills/co-scientist/SKILL.md) | 从问题、数据、稿件或研究笔记开始，组织课题设计、结果复核与后续研究 |
+| [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 从异常观测和文献缺口提出竞争假设 |
+| [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核查证据、寻找反例、审稿与返修 |
+| [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 区分同义改写、暂时难分的机制和预测相反的近邻 |
+| [co-scientist-ranking](skills/co-scientist-ranking/SKILL.md) | 比较候选方案或检验，按需复算锦标赛的相对评分 |
+| [co-scientist-evolution](skills/co-scientist-evolution/SKILL.md) | 针对反例修订假设或检验，保留旧判断和修订理由 |
+| [co-scientist-meta-review](skills/co-scientist-meta-review/SKILL.md) | 综合研究与评审分歧，撰写综述、科研汇报和论文 |
 
-[架构图](docs/architecture/co-scientist-architecture.png)和[设计说明](docs/01-建设方案.md)展示了主入口何时直接交付，以及何时需要生成、审查、比较或修订假设。开放式发现默认先试两条互补路线，已有前提或反例可以直接核查。是否检索、深入、安排锦标赛或结束由当前问题决定。无需填写预算、轮数、角色配额或候选数量。正式比赛按[换序与计分规则](skills/co-scientist-ranking/references/tournament.md)复核。分数反映比较偏好，科学结论要看独立证据。
+## 项目与贡献
 
-## 研究方法
+Crux 按研究问题组织工作流。Co-Scientist 是第一套借鉴已有科研智能体设计的实现。未来可以加入 Scientist-Two 或其他方法。当前可安装范围以[技能目录](skills/)为准。
 
-设计思路受 Co-Scientist 启发。各项方法在包内独立说明，研究材料由当前课题决定。按[问题选择方法](docs/02-研究方法与边界.md)，可以从不同方向提出假设、核查决定性的前提，或针对新证据修订方案。判断一项观测能否区分两种解释时，参见[观测评审](skills/co-scientist-reflection/references/observation-review.md)。
-
-近邻分析支持[分字段文字比较与可选向量](skills/co-scientist-proximity/references/graph.md)。脚本先找相似候选，研究者或智能体再检查机制、预测和检验条件。仅凭相似度不自动合并，也不把分数当作证据。
-
-## 开发与验证
-
-在仓库根目录用 `python -B -m unittest discover -s tests` 检查技能和脚本。用 `npx skills add . --list` 核对可安装目录。手动复制与 ZIP 导出见[安装指南](docs/install.md)。
-
-[设计方案](docs/01-建设方案.md) · [方法与边界](docs/02-研究方法与边界.md) · [维护约定](docs/03-工程设计.md) · [试用与验收](docs/04-本地启动与验收.md) · [资料与证据](references/README.md)
+- [工作流设计](docs/01-建设方案.md) · [研究方法与边界](docs/02-研究方法与边界.md) · [案例索引](examples/README.md)
+- [添加技能与工作流](docs/03-工程设计.md) · [本地检查与验收](docs/04-本地启动与验收.md) · [资料与设计来源](references/README.md)
