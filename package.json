@@ -1,0 +1,10 @@
+{
+  "name": "crux",
+  "private": true,
+  "description": "Research workflows and installable Agent Skills for scientific work.",
+  "scripts": {
+    "skills:list": "npx skills add . --list",
+    "check": "python -B -m unittest discover -s tests",
+    "test:install": "python -B scripts/check_install.py"
+  }
+}

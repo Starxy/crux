@@ -38,6 +38,8 @@ npx skills add Starxy/crux --skill co-scientist-reflection --agent codex
 
 ## 试一个研究问题
 
+装好主入口后，在目标项目里试下面这条请求。只装了某个专项技能时，用对应名称调用。
+
 ```text
 $co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
 上线前甲组 90/100、乙组 450/900，上线后甲组 720/900、乙组 40/100。
@@ -61,6 +63,8 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 ## 项目与贡献
 
 Crux 按研究问题组织工作流。Co-Scientist 是第一套借鉴已有科研智能体设计的实现。未来可以加入 Scientist-Two 或其他方法。当前可安装范围以[技能目录](skills/)为准。
+
+维护者无需运行 `npm install`。在仓库根目录运行 `npm run check` 检查目录与脚本，`npm run skills:list` 查看可发现的技能，`npm run test:install` 用已缓存的 CLI 实测安装。检查与安装测试需要 Python。
 
 - [工作流设计](docs/01-建设方案.md) · [研究方法与边界](docs/02-研究方法与边界.md) · [案例索引](examples/README.md)
 - [添加技能与工作流](docs/03-工程设计.md) · [本地检查与验收](docs/04-本地启动与验收.md) · [资料与设计来源](references/README.md)

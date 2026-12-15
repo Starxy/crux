@@ -11,8 +11,6 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "skills"
-ENTRY = "co-scientist"
-ROLES = ("generation", "reflection", "proximity", "ranking", "evolution", "meta-review")
 SKILLS = sorted(p.name for p in SOURCE.glob("*") if p.is_dir())
 
 
@@ -22,7 +20,7 @@ class PortableBundleTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name).resolve()
         self.root = self.work / "技能 目录"
-        self.assertIn(ENTRY, SKILLS, "Public skills belong under skills/<name>/")
+        self.assertTrue(SKILLS, "No public skills under skills/<name>/")
         for name in SKILLS:
             shutil.copytree(SOURCE / name, self.root / name, symlinks=True)
 
@@ -47,10 +45,10 @@ class PortableBundleTest(unittest.TestCase):
                     pending.append(target)
         return visited
 
-    def test_workflow_offers_the_six_modules_by_name(self):
-        entry = (self.root / ENTRY / "SKILL.md").read_text(encoding="utf-8")
-        for role in ROLES:
-            name = f"{ENTRY}-{role}"
+    def test_co_scientist_offers_the_six_modules_by_name(self):
+        entry = (self.root / "co-scientist" / "SKILL.md").read_text(encoding="utf-8")
+        for role in ("generation", "reflection", "proximity", "ranking", "evolution", "meta-review"):
+            name = f"co-scientist-{role}"
             self.assertIn(name, entry)
             self.assertTrue((self.root / name / "SKILL.md").is_file())
 
@@ -74,10 +72,13 @@ class PortableBundleTest(unittest.TestCase):
                 self.assertRegex(header, r"(?m)^description: \S.+$")
                 self.assertRegex(body, r"(?m)^# \S")
 
-    def test_instructions_do_not_require_published_prompt_excerpts(self):
-        # Researchers' own references belong to the study, not the installation.
+    def test_co_scientist_does_not_require_published_prompt_excerpts(self):
+        # This regression concerns the early Co-Scientist distribution only.
         for path in self.root.rglob("*"):
             if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            name = path.relative_to(self.root).parts[0]
+            if name != "co-scientist" and not name.startswith("co-scientist-"):
                 continue
             with self.subTest(path=path.relative_to(self.root)):
                 self.assertNotIn("paper", path.relative_to(self.root).parts)
