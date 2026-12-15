@@ -15,7 +15,8 @@ from tournament import (admitted, anonymous, arrange, ballot, calculator, pool, 
 
 def new_research(study, previous=None):
     old = previous or {}
-    return dict(study=study, plan=None, ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
+    return dict(study=study, plan=None, routes_open=False, pending_ideas=list(old.get("pending_ideas", [])),
+                ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
                 decisions=[], overviews=[], investigations={}, requirements=requested(study), holds=[],
                 searches={}, deferred=[], origins=dict(old.get("origins", {})),
                 suggestions=dict(old.get("suggestions", {})), scientists=list(old.get("scientists", [])),
@@ -38,13 +39,19 @@ def schedule_proposal(tx, name, **data):
         queue(tx, "generate", name, **data)
 
 
-def launch_routes(tx):
+def launch_routes(tx, *, initial=True):
+    """Open the queue only after the plan and any initial source checks have settled."""
     r = tx.s["research"]
+    r["routes_open"] = True
     for key in sorted(r["ideas"]):
         examine(tx, key)
-    for i, route in enumerate(r["plan"]["routes"][:2]):
-        schedule_proposal(tx, i, route=route["focus"], methods=route["methods"],
-              initial=sorted(r["ideas"]))
+    for key in r["pending_ideas"]:
+        schedule_proposal(tx, f"scientist/{key}", route=r["suggestions"][key])
+    r["pending_ideas"].clear()
+    if initial:
+        for i, route in enumerate(r["plan"]["routes"][:2]):
+            schedule_proposal(tx, i, route=route["focus"], methods=route["methods"],
+                              initial=sorted(r["ideas"]))
 
 
 def settle_search(tx, job, answer):
@@ -74,8 +81,7 @@ def settle_search(tx, job, answer):
         s["revision"] += 1
         fresh = s["research"] = new_research(updated, r)
         fresh.update(plan=r["plan"], requirements=r["requirements"])
-        for name in sorted(fresh["ideas"]):
-            examine(tx, name)
+        launch_routes(tx, initial=False)
     else:
         r["study"] = updated
 
@@ -110,7 +116,7 @@ def propose(tx, proposal, parents, route, job=None):
     r["ideas"][key] = dict(proposal=proposal, parents=parents, route=route, job=job,
                            revision=tx.s["revision"])
     tx.event("proposal", key=key, job=job, parents=parents, revision=tx.s["revision"])
-    if r["plan"]:
+    if r["routes_open"]:
         examine(tx, key)
     return key
 

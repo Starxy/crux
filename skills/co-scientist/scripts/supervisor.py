@@ -9,7 +9,7 @@ from outcomes import research_stats
 from memory import entries, for_worker, recall
 from methods import ASSESS
 from policy import propose_action, selection, weights as role_weights
-from research import Research, evolve, examine, new_research, propose, queue, schedule_proposal, synopsis
+from research import Research, evolve, launch_routes, new_research, propose, queue, schedule_proposal, synopsis
 from tournament import admitted, arrange, contenders, latest_games, pool
 
 
@@ -357,10 +357,9 @@ class Supervisor(Research):
                 s["revision"] += 1
                 r = s["research"] = new_research(study, previous)
                 apply_scientist(r, update, s["revision"])
-                if study == previous["study"] and previous["plan"]:
+                if study == previous["study"] and previous["routes_open"]:
                     r.update(plan=previous["plan"], requirements=previous["requirements"])
-                    for key in sorted(r["ideas"]):
-                        examine(tx, key)
+                    launch_routes(tx, initial=False)
                 else:
                     queue(tx, "plan", "start")
             elif not previous:
@@ -376,7 +375,10 @@ class Supervisor(Research):
             if "candidate" in update:
                 propose(tx, update["candidate"], [], "scientist")
             if "idea" in update:
-                schedule_proposal(tx, f"scientist/{n}", route=update["idea"])
+                if s["research"]["routes_open"]:
+                    schedule_proposal(tx, f"scientist/{n}", route=update["idea"])
+                else:
+                    s["research"]["pending_ideas"].append(str(n))
             tx.event("applied", number=n, revision=s["revision"], study_hash=digest(study))
             if new_holds:
                 s["research"]["holds"] = new_holds

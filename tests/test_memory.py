@@ -264,3 +264,67 @@ class MemoryTests(Scenario):
                     self.assertNotIn("phase shift 571", encode(c["packet"]["inputs"]))
             count = audit(later)["historical_overview_dispatches"]
             self.assertEqual(count.get("generation", 0), 0 if control else 2)
+
+    def test_new_directions_follow_the_revised_plan_and_its_required_search(self):
+        class Replan(Scripted):
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "plan":
+                    answer.update(constraints="new material limits", queries=["new reading"])
+                return answer
+
+        self.start(budget=65, workers=4)
+        first = self.play(Scripted())
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"note": "check the new reading", "idea": "alternate clock"})
+        more = self.play(Replan())
+        calls = more["calls"][len(first["calls"]):]
+        self.assertEqual([c["packet"]["action"] for c in calls[:2]], ["plan", "discover"])
+        attempts = [c for c in calls if c["packet"]["action"] == "generate"
+                    and c["packet"]["inputs"]["route"] == "alternate clock"]
+        self.assertEqual(len(attempts), 1)
+        self.assertGreaterEqual(attempts[0]["started"], calls[1]["ended"])
+        self.assertEqual(attempts[0]["packet"]["inputs"]["plan"]["constraints"], "new material limits")
+
+    def test_held_suggestion_is_preserved_and_cannot_run_before_new_authorization(self):
+        class Pause(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "plan":
+                    result.update(safety="hold", risks=["need to clarify scope"])
+                return result
+
+        self.start(workers=2)
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"idea": "delayed measurement"})
+        held = self.play(Pause())
+        self.assertEqual(held["status"]["status"], "needs_review")
+        self.assertEqual([c["packet"]["action"] for c in held["calls"]], ["plan"])
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"note": "analyze only the example in the study"})
+        result = self.play(Scripted())
+        self.assertEqual([p["route"] for p in self.inputs(result, "generate")].count("delayed measurement"), 1)
+        self.assertEqual(result["state"]["research"]["pending_ideas"], [])
+
+    def test_candidate_submitted_in_the_middle_of_initial_retrieval_waits_for_material(self):
+        class NewSources(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "plan":
+                    result["queries"] = ["new data"]
+                if packet["action"] == "decide" and packet["inputs"]["allocation"]["concurrent"]:
+                    result["choice"] = "wait"
+                return result
+
+        self.start(workers=4)
+        self.play(NewSources(), 1)
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"candidate": idea("delayed")})
+            first = tx.claim(self.flow, "search")
+            self.assertEqual(first["packet"]["action"], "discover")
+            self.assertIsNone(tx.claim(self.flow, "reviewer"))
+            tx.complete(self.flow, first["ticket"], NewSources().reply(first["packet"]))
+        run = self.play(NewSources())
+        checks = [row for row in self.inputs(run, "review") if row["proposal"]["title"] == "delayed"]
+        self.assertEqual(len(checks), 1)
+        self.assertEqual(checks[0]["study"]["searches"][0]["status"], "empty")
