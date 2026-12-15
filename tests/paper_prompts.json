@@ -1,0 +1,110 @@
+{
+  "feasibility": {
+    "note": "9.4",
+    "pages": "67-68",
+    "sha256": "636b86c235d0ed2d35dd6623b34f22984d9e5511f720fa893c3a5f17ce17f6ab",
+    "role": "evolution"
+  },
+  "generation_debate": {
+    "note": "9.1",
+    "pages": "63-64",
+    "sha256": "0b0d72d76930b0ff16b17a11fb65288c0fa5089cf3730ef35011d5ed1fd1c0d9",
+    "role": "generation"
+  },
+  "literature": {
+    "note": "9.1",
+    "pages": "62",
+    "sha256": "c719d8b9a218e3a4a466b1ce2e417f0b66346c0d70a54f5d9936a90050c6f0ea",
+    "role": "generation"
+  },
+  "meta_review": {
+    "note": "9.5",
+    "pages": "69",
+    "sha256": "9be85d037b97500514171c0b057fe475fd10093dc513769717eaeaa9d85cfda8",
+    "role": "meta-review"
+  },
+  "observation": {
+    "note": "9.2",
+    "pages": "64-65",
+    "sha256": "e37d2a01a4c064c4867f76eea99d087cd378eed7787cb314abf33f7b7be2117e",
+    "role": "reflection"
+  },
+  "out_of_box": {
+    "note": "9.4",
+    "pages": "68",
+    "sha256": "0d70f60d22d9dace91a306eaccd5bdd648f700455bcb0cb00d8996407219f1e3",
+    "role": "evolution"
+  },
+  "pairwise": {
+    "note": "9.3",
+    "pages": "65-66",
+    "sha256": "c86b1f86e112fd232f5dc3573871b2c75eb6c15fc572faf83ef033bea2515264",
+    "role": "ranking"
+  },
+  "ranking_debate": {
+    "note": "9.3",
+    "pages": "66-67",
+    "sha256": "ceb5acd4ca9e92d2803e66644847c45c83b6547ad5347c7131bac60cba7754b0",
+    "role": "ranking"
+  },
+  "short_combine": {
+    "note": "8",
+    "pages": "59",
+    "sha256": "8aa13bf6b17dbf40f6f167fe6e08086125394cbbed7d08fa2d01feb4c1397cd0",
+    "role": "evolution"
+  },
+  "short_compare": {
+    "note": "8",
+    "pages": "59",
+    "sha256": "23f0f63164542107600d22dee0f807d020f38f9532b5cc581d962d3b8045a368",
+    "role": "ranking"
+  },
+  "short_debate": {
+    "note": "8",
+    "pages": "58",
+    "sha256": "f677f6d87bbb14bb6a317f48efff655302ae447be34d4079bd268f222cb8755e",
+    "role": "generation"
+  },
+  "short_decompose": {
+    "note": "8",
+    "pages": "58",
+    "sha256": "e3c0df7db0f099e048e2ec28b414f2747bf269438f8104a8a861c4b43d2b55c5",
+    "role": "reflection"
+  },
+  "short_diverge": {
+    "note": "8",
+    "pages": "60",
+    "sha256": "9068668633f9f13ba765b6acaf736b77ef5db1c3c3e20dfc3c9aa8da72c21cc1",
+    "role": "evolution"
+  },
+  "short_feedback": {
+    "note": "8",
+    "pages": "60",
+    "sha256": "cb63d25e329d2df06e924bf30709ae0a7401870bfd0718734bfe819f3b4e86cc",
+    "role": "meta-review"
+  },
+  "short_full_review": {
+    "note": "8",
+    "pages": "58",
+    "sha256": "5a777fc6a6420e19c18cd52f4d0b70890261110c4d65b3af6bf7eafa5424fff9",
+    "role": "reflection"
+  },
+  "short_overview": {
+    "note": "8",
+    "pages": "61",
+    "sha256": "9a350c4fb0df8ce4f228662c6757b367311cf645fa9cd0cb1044f04ac090611b",
+    "role": "meta-review"
+  },
+  "short_propose": {
+    "note": "8",
+    "pages": "58",
+    "sha256": "47cab3dcfbf0d50b1c3dfb8f7d716b695041fb6923d794dcedeca011165ac8e2",
+    "role": "generation"
+  },
+  "short_simplify": {
+    "note": "8",
+    "pages": "60",
+    "sha256": "8fb0ff89caa87c30cbb80f9945feeee13a44d6071d30512b3cdd2940316be53c",
+    "role": "evolution"
+  }
+}

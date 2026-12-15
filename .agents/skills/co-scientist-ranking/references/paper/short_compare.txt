@@ -1,0 +1,3 @@
+Simulate a debate between two scientists, one
+defending HypothesisA and one defending HypothesisB. Conclude by declaring which
+one is superior.
