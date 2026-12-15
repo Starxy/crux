@@ -1,0 +1,14 @@
+id,order,photo,score
+X01,1,smooth,3
+X02,1,smooth,4
+X03,1,smooth,5
+X04,1,smooth,5
+X05,1,smooth,6
+X06,1,smooth,10
+X07,1,smooth,9
+X03,2,textured,6
+X05,2,textured,6
+X01,2,textured,4
+X04,2,textured,4
+X02,2,textured,5
+X06,2,textured,10

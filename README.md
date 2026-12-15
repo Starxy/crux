@@ -25,7 +25,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 其他示例与试用记录
 
-[科研假设分析](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) · [单项检验建议](examples/instrument/report.md)
+[配对数据核查与返修](examples/poster/README.md) · [科研假设分析](examples/long-context/report.md) · [新证据下的复审](examples/queue/report.md) · [单项检验建议](examples/instrument/report.md)
 
 - [黑箱预测与强单助手对照](examples/queue/README.md)。两组都准确预测了事先隐藏的 27 条读数。新增的一条反例排除了两个模型，让原本需要 9 步的检验缩短到 3 步。可以查看原票，复算近邻图、排名和最短检验。
 - [长文档问答的文献试用](examples/long-context/README.md)。从两篇论文出发，检查“中间位置答对更多”能否说明位置偏差减轻。研究者只能取得文字回答时，保留旧假设，另设计可执行的检验。
