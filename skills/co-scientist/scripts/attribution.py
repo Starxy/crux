@@ -5,7 +5,7 @@ import unicodedata
 NUM = re.compile(r"(?<![A-Za-z0-9_])[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
 
 
-def seeds(r, feedback=(), before=None):
+def seeds(r, feedback=(), before=None, *, candidate=None):
     plan = r.get("plan") or {}
     items = {f"plan/{i}": route if isinstance(route, str) else route["focus"]
              for i, route in enumerate(plan.get("routes", []), 1)}
@@ -13,16 +13,37 @@ def seeds(r, feedback=(), before=None):
         items["plan"] = " ".join(plan[k] for k in ("question", "constraints", "comparison"))
     items["question"] = r["study"]["goal"]
     items.update({f"scientist/{i}": note for i, note in enumerate(r["study"].get("scientist", []), 1)})
+    items.update({f"scientist_idea/{key}": idea for key, idea in r.get("suggestions", {}).items()})
+    for i, row in enumerate(r.get("scientists", []), 1):
+        items[f"scientist_review/{i}"] = row["comment"]
+    for key, rows in r["reviews"].items():
+        for row in rows:
+            if before and row["job"] >= before:
+                continue
+            items[f"review/{key}/{row['job']}"] = row["result"]["alternative"]
     for row in feedback:
         items["feedback/" + str(row["version"])] = row["result"]["explore"]
+        items[f"feedback/{row['version']}/exception"] = row["result"]["exception"]
     for overview in r["overviews"]:
         if before and overview["job"] >= before:
             continue
         items[f"overview/{overview['job']}"] = overview["result"]["next_test"]
+        items[f"overview/{overview['job']}/conclusion"] = overview["result"]["conclusion"]
     for decision in r["decisions"]:
         if before and decision["job"] >= before:
             continue
         items[f"decision/{decision['job']}"] = decision["focus"]
+        items[f"decision/{decision['job']}/reason"] = decision["reason"]
+        for i, task in enumerate(decision.get("batch", []), 1):
+            items[f"decision/{decision['job']}/batch/{i}"] = task["focus"]
+    if candidate:
+        # Keep matching prior arguments. Full debates remain in the ledger and in recall.
+        for match in r["matches"]:
+            for step in ("opening", "reply"):
+                for side, argument in match.get(step, {}).items():
+                    name = f"match/{match['id']}/{step}/{side}"
+                    if stated(candidate["mechanism"], argument) or overlaps(candidate, {name: argument}):
+                        items[name] = argument
     return items
 
 
@@ -39,6 +60,12 @@ def antecedents(r, key):
 def normalize(text):
     # Retain signs, case and units. Even a one-character change can reverse a prediction.
     return " ".join(unicodedata.normalize("NFC", text).split())
+
+
+def stated(mechanism, text):
+    key = normalize(mechanism)
+    long_enough = len(key) >= 12 or len(re.findall(r"[\u3400-\u9fff]", key)) >= 6
+    return key == normalize(text) or (long_enough and key in normalize(text))
 
 
 def signature(proposal):
@@ -79,8 +106,7 @@ def classify(r, key):
         if edge["pair"][1] == key and edge["relation"] == "duplicate":
             return conclusion("wording", edge["pair"][0], "近邻评审判定为同义")
     for name, text in prior.items():
-        if isinstance(text, str) and (mechanism == normalize(text) or
-                                     len(mechanism) >= 12 and mechanism in normalize(text)):
+        if isinstance(text, str) and stated(mechanism, text):
             return conclusion("elaboration", name, "较早记录已给出该机制")
     for name, other in prior.items():
         if not isinstance(other, dict):

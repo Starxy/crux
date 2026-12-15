@@ -13,6 +13,21 @@ def for_worker(state):
     return dict(state, feedback=[], research=dict(state["research"], overviews=[]), history=history)
 
 
+OVERVIEW_FIELDS = ("conclusion", "disagreements", "limitations", "next_test", "change_if")
+
+
+def prior_overview(state):
+    """Attach the original question and criterion. Old conclusions are hypotheses to re-examine."""
+    for version in reversed(state.get("history", [])):
+        research = version["research"]
+        if research["overviews"]:
+            row = research["overviews"][-1]
+            study = research["study"]
+            return dict(revision=version["revision"], job=row["job"], goal=study["goal"],
+                        criterion=study["criterion"], result={k: row["result"][k] for k in OVERVIEW_FIELDS})
+    return None
+
+
 def entries(state):
     versions = [*state.get("history", [])]
     if "research" in state:

@@ -209,3 +209,58 @@ class MemoryTests(Scenario):
         self.assertEqual(actions["records"][0]["body"]["reason"], reason)
         self.assertIn(reason, encode(self.inputs(last, "plan")[-1]))
         self.assertNotIn(reason, encode(self.inputs(last, "vote")))
+
+    def test_earlier_review_alternatives_and_researcher_ideas_are_not_new_discoveries(self):
+        class Prior(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "review" and packet["inputs"]["proposal"]["title"] == "fast":
+                    result["alternative"] = "try the child1 mechanism first"
+                if packet["action"] == "generate" and "external clue" in packet["inputs"]["route"]:
+                    result.update(idea("buffer"))
+                    result["mechanism"] = "latency at the buffer"
+                return result
+
+        self.start(budget=60)
+        first = self.play(Prior(["leader"]))
+        credit = audit(first)["revisions"][0]["contributions"]["H000003"]
+        self.assertEqual(credit["kind"], "elaboration")
+        self.assertTrue(credit["source"].startswith("review/"), credit)
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"idea": "external clue: latency at the buffer"})
+        second = self.play(Prior())
+        credit = audit(second)["revisions"][0]["contributions"]["H000004"]
+        self.assertEqual(credit["kind"], "elaboration")
+        self.assertTrue(credit["source"].startswith("scientist_idea/"), credit)
+        self.assertNotIn("external clue", encode(self.inputs(second, "vote")))
+
+    def test_changed_evidence_delivers_the_old_limit_as_history_without_carrying_its_votes(self):
+        for control in (None, "meta-review"):
+            self.start(budget=70, ablate=control)
+            first = self.play(Marked())
+            with transaction(self.folder) as tx:
+                self.flow.change(tx, {"criterion": "hold out a new phase",
+                                      "sources": {"cal": "new phase data"}})
+            later = self.play(Marked())
+            following = later["calls"][len(first["calls"]):]
+            proposals = [c for c in following if c["packet"]["action"] == "generate"]
+            self.assertEqual(len(proposals), 2)
+            for call in proposals:
+                inputs = call["packet"]["inputs"]
+                if control:
+                    self.assertNotIn("phase shift 571", encode(inputs))
+                    self.assertNotIn("prior_overview", inputs)
+                    continue
+                past = inputs["prior_overview"]
+                self.assertEqual(past["revision"], 1)
+                self.assertEqual(past["criterion"], STUDY["criterion"])
+                self.assertEqual(past["result"]["next_test"], "phase shift 571")
+                self.assertNotIn("votes", past)
+                self.assertIn("uptake", call["result"])
+                self.assertEqual(inputs["study"]["criterion"], "hold out a new phase")
+                self.assertEqual(set(inputs["prior"]), {"H000001", "H000002"})
+            for c in following:
+                if c["packet"]["action"] == "vote":
+                    self.assertNotIn("phase shift 571", encode(c["packet"]["inputs"]))
+            count = audit(later)["historical_overview_dispatches"]
+            self.assertEqual(count.get("generation", 0), 0 if control else 2)

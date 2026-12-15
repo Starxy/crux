@@ -239,7 +239,7 @@ def make_packet(action, inputs, feedback_version=0):
     if action in ("generate", "evolve") and inputs.get("methods"):
         available = GENERATION if action == "generate" else EVOLUTION
         spec = dict(spec, work={method: available[method] for method in inputs["methods"]})
-    if (feedback_version or "overview" in inputs) and action in (
+    if (feedback_version or "overview" in inputs or "prior_overview" in inputs) and action in (
             "decide", "generate", "evolve", "review", "full", "recheck", "observation", "simulation"):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
@@ -270,6 +270,7 @@ def prompt(packet):
         "无法确定归属用 unclear。反驳对手、过度推论和反驳本候选要分开。"
         "如有 forecasts，每个 study.cases 的键恰好出现一次，value 遵循研究者约定，无案例返回空数组。"
         "提案和审查正文按机制称呼各项，省去作者、路线序号、排名与胜负。不得推定某个版本是研究者的原案。"
+        "prior_overview 标记了旧目标与旧标准。先核对改变的条件，旧结论不能当成本轮的证据或排名。"
         "若要求 uptake，说明对反馈或综述采纳了哪一项、怎样改变检验、假设或选择。"
         "不适用或暂缓时写明原因，不能只复述建议。"
         "memory 中旧版本的记录只说明当时的判断。withdrawn 是研究者当前撤回的版本，核对理由，避免重新推荐已撤回的观点。"

@@ -5,6 +5,7 @@ from html import escape
 from attribution import contributions
 from evidence import SUBJECTS, audit_evidence, blocked_by, premise_effect, source_coverage
 from ledger import digest, require, state_hash
+from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
 from protocol import check_answer
 from tournament import admitted, calculator, rankings
@@ -26,7 +27,8 @@ def audit(snap):
     successes, history, contexts, times = {}, [], [], []
     uses, weights = Counter(), set()
     tools, failures = Counter(), Counter()
-    overviews, uptake = Counter(), Counter()
+    overviews, historical, uptake = Counter(), Counter(), Counter()
+    studies = {row["revision"]: row["research"]["study"] for row in s.get("history", [])}
     for i, call in enumerate(calls, 1):
         job, packet = jobs[call["job"]], call["packet"]
         receipt = call.get("receipt") or {}
@@ -54,6 +56,17 @@ def audit(snap):
                     and jobs[origin["job"]]["revision"] == job["revision"]
                     and origin["packet"]["action"] == "overview", "overview delivery mismatch")
             overviews[job["role"]] += 1
+        previous = packet["inputs"].get("prior_overview")
+        if previous:
+            old = successes.get(previous["job"])
+            revision = previous["revision"]
+            study = studies.get(revision)
+            require(old and study and revision < job["revision"] and old["ended"] <= call["started"]
+                    and jobs[old["job"]]["revision"] == revision and old["packet"]["action"] == "overview"
+                    and previous["result"] == {k: old["result"][k] for k in OVERVIEW_FIELDS}
+                    and previous["goal"] == study["goal"] and previous["criterion"] == study["criterion"],
+                    "historical overview delivery mismatch")
+            historical[job["role"]] += 1
         times.append((call["started"], 1))
         if call["ended"] is not None:
             times.append((call["ended"], -1))
@@ -66,7 +79,7 @@ def audit(snap):
         require(job["id"] not in successes and job["status"] == "done", "duplicate job")
         check_answer(packet, call["result"])
         if "uptake" in call["result"]:
-            require(version or overview, "unattributed feedback response")
+            require(version or overview or previous, "unattributed feedback response")
             uptake[call["result"]["uptake"]["disposition"]] += 1
         successes[job["id"]] = call
         if call["receipt"].get("provider") == "codex" and call["receipt"].get("context"):
@@ -129,7 +142,7 @@ def audit(snap):
     return dict(status=snap["status"], revisions=history, allocation=allocation,
                 shell_probe=s.get("shell_probe"),
                 feedback_versions=len(s["feedback"]),
-                overview_dispatches=overviews, reported_use=uptake,
+                overview_dispatches=overviews, historical_overview_dispatches=historical, reported_use=uptake,
                 feedback_dispatches=uses, distinct_weights=len(weights), peak_inflight=peak,
                 successful_codex_contexts=len(set(contexts)),
                 all_successes_distinct_codex=bool(successes) and len(set(contexts)) == len(successes),

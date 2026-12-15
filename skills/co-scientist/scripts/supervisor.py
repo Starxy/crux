@@ -368,6 +368,8 @@ class Supervisor(Research):
                               "AND action IN ('decide', 'overview')")
             s["phase"] = "running"
             n = s["interventions"] = s.get("interventions", 0) + 1
+            if "idea" in update:
+                s["research"]["suggestions"][str(n)] = update["idea"]
             if "candidate" in update:
                 propose(tx, update["candidate"], [], "scientist")
             if "idea" in update:

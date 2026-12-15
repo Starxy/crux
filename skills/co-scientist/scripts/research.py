@@ -2,7 +2,7 @@
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, proposal_cost, reservations, review_cost
 from evidence import blocked, necessary, observed_calculation, requested, source_coverage
-from memory import context, for_worker
+from memory import context, for_worker, prior_overview
 from outcomes import track
 from library import attach_search, confirm_leads
 from ledger import digest, require
@@ -17,7 +17,8 @@ def new_research(study, previous=None):
     old = previous or {}
     return dict(study=study, plan=None, ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
                 decisions=[], overviews=[], investigations={}, requirements=requested(study), holds=[],
-                searches={}, deferred=[], origins=dict(old.get("origins", {})), scientists=list(old.get("scientists", [])),
+                searches={}, deferred=[], origins=dict(old.get("origins", {})),
+                suggestions=dict(old.get("suggestions", {})), scientists=list(old.get("scientists", [])),
                 withdrawn=dict(old.get("withdrawn", {})), interventions=list(old.get("interventions", [])))
 
 
@@ -100,7 +101,12 @@ def propose(tx, proposal, parents, route, job=None):
     require(key not in r["ideas"], "candidate already exists")
     visible = for_worker(tx.s)
     r["origins"][key] = seeds(visible["research"],
-                              [f for f in visible["feedback"] if f["revision"] == tx.s["revision"]])
+                              [f for f in visible["feedback"] if f["revision"] == tx.s["revision"]],
+                              candidate=proposal)
+    if prior := prior_overview(visible):
+        for field in ("conclusion", "next_test"):
+            origin = f"R{prior['revision']}/overview/{prior['job']}/{field}"
+            r["origins"][key][origin] = prior["result"][field]
     r["ideas"][key] = dict(proposal=proposal, parents=parents, route=route, job=job,
                            revision=tx.s["revision"])
     tx.event("proposal", key=key, job=job, parents=parents, revision=tx.s["revision"])
@@ -254,6 +260,9 @@ class Research:
             inputs["material_limits"] = r["plan"].get("material_limits", [])
         if r["overviews"] and action in ("generate", "decide", "evolve", "feedback", "recheck"):
             inputs["overview"] = r["overviews"][-1]
+        if "overview" not in inputs and action in ("generate", "evolve", "decide", "recheck"):
+            if previous := prior_overview(s):
+                inputs["prior_overview"] = previous
         memory = context(s, job)
         if memory:
             inputs["memory"] = memory
