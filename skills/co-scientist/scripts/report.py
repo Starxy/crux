@@ -3,7 +3,7 @@ from collections import Counter
 from html import escape
 
 from attribution import contributions
-from evidence import audit_evidence, blocked_by
+from evidence import SUBJECTS, audit_evidence, blocked_by
 from ledger import digest, require, state_hash
 from outcomes import research_stats
 from protocol import check_answer
@@ -268,6 +268,8 @@ def report(snapshot):
                 for ref in v.get("evidence", []):
                     relation = ref.get("stance") or ref.get("relation") or "原文"
                     claim = ref.get("claim") or v["premise"]
+                    if "subject" in ref:
+                        claim = SUBJECTS[ref["subject"]] + "　" + claim
                     lines.append(f"  - {prose(claim)}　{prose(relation)}　{prose(ref['source'])}"
                                  f"「{prose(ref['quote'])}」　{prose(ref['support'])}")
             for batch in r.get("investigations", {}).values():

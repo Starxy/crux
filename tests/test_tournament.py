@@ -84,7 +84,7 @@ class Fixture:
                 result.update(scope="study", closest="none", increment="test", novelty="unresolved")
             if action == "observation":
                 result.update(evidence=[dict(source="s", quote="读数", support="checked",
-                                             conditions="single", relation="neutral")])
+                                             claim="one reading", subject="necessary", conditions="single", relation="neutral")])
             if action == "simulation":
                 result.update(mode="thought", positive="detect", negative="miss", artifact="not run")
             if action == "recheck":

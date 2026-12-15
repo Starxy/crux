@@ -3,6 +3,8 @@ import re
 
 from ledger import require
 
+SUBJECTS = {"necessary": "必要前提或预测", "alternative": "替代解释", "boundary": "外推边界",
+            "background": "背景或先例", "unclear": "对象待核"}
 REQUIREMENTS = ("sources", "external", "novelty", "original", "independent", "observation", "computed")
 
 
@@ -62,7 +64,8 @@ def verification_blockers(research, key, rows, needs):
     reasons = []
     by_method = {row.get("method"): row for row in rows}
     observation = by_method.get("observation", {}).get("result", {})
-    if "observation" in needs and not observation.get("evidence"):
+    if "observation" in needs and not any(ref.get("subject") not in {"unclear", "alternative"}
+                                          for ref in observation.get("evidence", [])):
         reasons.append("未核查具体观测")
     simulation = by_method.get("simulation", {})
     if "computed" in needs and not simulation.get("run_observed"):
@@ -97,12 +100,16 @@ def blocked_by(research, key):
     needs = set(research.get("requirements", ()))
     reasons.extend(verification_blockers(research, key, rows, needs))
     full = next((row["result"] for row in reversed(rows) if row.get("method") == "full"), {})
-    refs = [ref for ref in full.get("evidence", []) if ref.get("stance") in {"supports", "precedent"}]
-    for row in rows:
-        if any(ref.get("stance") == "refutes" or ref.get("relation") == "disproved"
-               for ref in row["result"].get("evidence", [])):
-            reasons.append("必要条件有反证，原版撤回")
-            break
+    refs = [ref for ref in full.get("evidence", [])
+            if ref.get("stance") in {"supports", "precedent"}
+            and ref.get("subject") not in {"alternative", "boundary", "unclear"}]
+    challenged = {ref.get("subject", "necessary") for row in rows
+                  for ref in row["result"].get("evidence", [])
+                  if ref.get("stance") == "refutes" or ref.get("relation") == "disproved"}
+    if "necessary" in challenged:
+        reasons.append("必要条件有反证，原版撤回")
+    if "unclear" in challenged:
+        reasons.append("反证对象待核，暂不比较")
     if "sources" in needs and not refs:
         reasons.append("完整评审缺少核实过的来源和原文")
     if "external" in needs and not any(

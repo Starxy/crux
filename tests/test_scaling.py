@@ -120,3 +120,36 @@ class ReviewerTests(unittest.TestCase):
         pack["items"][0]["proposal"]["claim"] += " edited"
         with self.assertRaises(ValueError):
             reviewers.link(pack, private, [response])
+
+
+class IsolationTests(unittest.TestCase):
+    def test_task_local_shell_files_do_not_cross_into_the_other_jury_or_proposal(self):
+        from unittest.mock import patch
+        from fit import TrainingFit
+        design = matrix.locked()
+        manifest = matrix.manifest(design, codex=True, model="mock-model", prefer_mxc=True)
+        folders, execution = [], TrainingFit()
+
+        class FakeCodex:
+            def __init__(self, model, *, project, profile, prefer_mxc):
+                self.model = model
+                self.prefer = prefer_mxc
+                self.project = Path(project)
+                self.name = "codex"
+
+            async def complete(self, packet):
+                if not self.prefer or set(p.name for p in self.project.iterdir()) != {"question.json"}:
+                    raise AssertionError("role received another role's scratchpad")
+                folders.append(self.project)
+                (self.project / "scratch.txt").write_text("not for the next role", encoding="utf-8")
+                answer, receipt = await execution.complete(packet)
+                receipt.update(provider="codex", requested_model=self.model)
+                return answer, receipt
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(matrix, "Codex", FakeCodex):
+            run = asyncio.run(matrix.execute(Path(folder) / "run", design,
+                                             ("sequence", 1, "full"), manifest))
+        self.assertEqual(run["status"]["status"], "complete")
+        self.assertEqual(len(set(folders)), len(run["calls"]))
+        self.assertFalse(any(p.exists() for p in folders))
+        self.assertEqual(len(folders), 21)

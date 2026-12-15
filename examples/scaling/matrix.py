@@ -66,7 +66,7 @@ def manifest(design, *, codex=False, model=None, profile=None, prefer_mxc=False)
     require(bool(model) == codex and (codex or not (profile or prefer_mxc)), "provider options require --codex and a model")
     files = {p.name: sha(p) for p in SCRIPTS.glob("*.py")}
     return dict(provider="codex" if codex else "fixture", model=model, profile=profile,
-                skills=Supervisor().skills, prefer_mxc=prefer_mxc, runtime=digest(files), driver=sha(HERE / "matrix.py"),
+                skills=Supervisor().skills, prefer_mxc=prefer_mxc, timeout=600, runtime=digest(files), driver=sha(HERE / "matrix.py"),
                 fixture=None if codex else sha(HERE / "fit.py"), lock=read(HERE / "lock.json"),
                 schedule=[label(t) for t in schedule(design)])
 
@@ -111,20 +111,32 @@ def verify(snap, trial, design, plan):
     return checks
 
 
+class IsolatedCodex:
+    """Task-local files prevent a scratch calculation or draft from identifying a contestant."""
+    name = "codex"
+
+    def __init__(self, plan, study):
+        self.plan, self.study = plan, study
+
+    async def complete(self, packet):
+        with tempfile.TemporaryDirectory(prefix="crux-trial-") as work:
+            write(Path(work) / "question.json", self.study)
+            worker = Codex(self.plan["model"], project=work, profile=self.plan["profile"],
+                           prefer_mxc=self.plan["prefer_mxc"])
+            return await worker.complete(packet)
+
+
 async def execute(folder, design, trial, plan):
     config = settings(design, trial, plan)
     flow = Single() if config["mode"] == "single" else Supervisor()
     require(flow.skills == config["skills"], "method set changed")
-    with tempfile.TemporaryDirectory(prefix="crux-trial-") as work:
-        # Never put scoring code, other arms, logs or outcomes in the participant's project.
-        write(Path(work) / "question.json", config["study"])
-        create(folder, dict(config, project=work))
-        if plan["provider"] == "codex":
-            worker = Codex(plan["model"], project=work, profile=plan["profile"], prefer_mxc=plan["prefer_mxc"])
-        else:
-            from fit import TrainingFit
-            worker = TrainingFit()
-        await drive(folder, flow, worker)
+    create(folder, dict(config, project="isolated-per-task"))
+    if plan["provider"] == "codex":
+        worker = IsolatedCodex(plan, config["study"])
+    else:
+        from fit import TrainingFit
+        worker = TrainingFit()
+    await drive(folder, flow, worker, timeout=plan["timeout"])
     with transaction(folder, write=False) as tx:
         snap = tx.snapshot()
     verify(snap, trial, design, plan)
@@ -157,6 +169,7 @@ async def run(args):
             snap = snapshot(path)
             verify(snap, trial, design, plan)
         else:
+            print("starting", label(trial), flush=True)
             snap = await execute(path, design, trial, plan)
         print(label(trial), snap["status"]["status"], len(snap["calls"]), flush=True)
 

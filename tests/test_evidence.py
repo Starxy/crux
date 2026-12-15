@@ -41,7 +41,7 @@ class EvidenceTests(Scenario):
                 result = super().reply(packet)
                 if packet["action"] == "full":
                     result.update(evidence=[dict(source="s", quote="读数为 6", support="initial observation",
-                                                 claim="one reading", stance="supports")],
+                                                 claim="one reading", subject="necessary", stance="supports")],
                                   closest="s", novelty="extension")
                 return result
         for requirements, expected in [(["sources"], 2), (["external"], 0)]:
@@ -57,7 +57,7 @@ class EvidenceTests(Scenario):
                 result = super().reply(packet)
                 if packet["action"] == "full":
                     result.update(evidence=[dict(source="s", quote="读数为 6", support="opposite",
-                                                 claim="required 5", stance="refutes")])
+                                                 claim="required 5", subject="necessary", stance="refutes")])
                 return result
         self.start(dict(STUDY, requirements=["sources"]))
         snap = self.play(Counter(["recheck/H000001", "finish"]))
@@ -134,7 +134,7 @@ class EvidenceTests(Scenario):
                     if refs:
                         result.update(closest=refs[0], novelty="distinct",
                                       evidence=[dict(source=refs[0], quote="Different setup",
-                                                     stance="precedent", claim="boundary",
+                                                     stance="precedent", subject="background", claim="boundary",
                                                      support="a different study")])
                 return result
         for content, expected in [(None, 0), ("<jats:p>Different setup.</jats:p>", 2)]:
@@ -220,7 +220,7 @@ class HostLookup(Scripted):
                 if "shared data" in text:
                     result.update(novelty="distinct", closest=key,
                                   evidence=[dict(source=key, quote="shared data", support="one reading",
-                                                 claim="observation", stance="precedent")])
+                                                 claim="observation", subject="background", stance="precedent")])
         return result
 
     async def complete(self, packet):
@@ -264,3 +264,27 @@ class IndependentSourceTests(Scenario):
         needs = requested(dict(STUDY, goal="必须核查外部文献，不需要独立核查前提。"))
         self.assertEqual(set(needs), {"external", "sources"})
         self.assertFalse(requested(dict(STUDY, goal="不需要核实来源，但必须提出独立的新实验。")))
+
+
+    def test_counterexample_to_an_unwarranted_inference_is_not_a_refutation_of_the_candidate(self):
+        # Live retrieval pilot. A constructed reversal falsified a competing inference.
+        class Reversal(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "generate":
+                    result.update(claim="即使统一长度权重，仍可能掩盖同题检索损失")
+                if packet["action"] == "full":
+                    common = dict(source="s", quote="读数", support="合成汇总")
+                    result["evidence"] = [
+                        dict(common, claim="观察到分层率提高", stance="supports", subject="background"),
+                        dict(common, claim="统一权重可保证同题净收益为正",
+                             stance="refutes", subject=subject)]
+                return result
+        for subject, expected in [("alternative", 2), ("boundary", 2), ("necessary", 0), ("unclear", 0)]:
+            with self.subTest(subject=subject):
+                self.start(dict(STUDY, requirements=["sources"]))
+                snap = self.play(Reversal())
+                self.assertEqual(len(snap["samples"][-1]["eligible"]), expected)
+                self.assertIn("统一权重可保证", report(snap))
+                if subject == "alternative":
+                    self.assertIn("替代解释", report(snap))

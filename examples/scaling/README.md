@@ -27,5 +27,5 @@ python -I -S -B examples/scaling/reviewers.py prepare workspace/trial-01 workspa
 
 - 每次运行保存一份 `manifest.json` 和每个条件的 SQLite 账本。复算前核对题面、配置、回执、检查点、两张票和反馈。结果文件的 `outcomes` 记录原值和用量，`comparisons` 记录各对差值、分母、均值、方向和是否只用恰达档位的版本。
 - 人工复核前检查 `review/` 中原文是否仍有可识别的身份线索，`private.json` 由组织者保管。评审者填写 `response-template.json` 的副本，无冲突填 `none`，不评分的条目从数组移除。用 `python -I -S -B examples/scaling/reviewers.py link workspace/review-01 答复文件.json --out workspace/ratings-01.json` 对应原始版本。可传多份答复。回执的独立性来自声明，无法自动认证身份。该工具不会对外发送材料。
-- 经授权运行真实矩阵时，在第一条命令换一个目录，加 `--codex --model 已获准的模型名 --max-calls 352`。可选 `--profile 名称`，在 Windows 上可按[宿主诊断](../../skills/co-scientist/references/runtime.md)加 `--prefer-mxc`。同一矩阵内固定模型请求和配置。每次派发以相同工具权限在本次试验的临时项目内工作。宿主可能保留会话，工具与嵌套调用不在外层上限内。工作目录分开不能防止越界访问，应用时另行检查盲法、权限和实际费用。
+- 经授权运行真实矩阵时，在第一条命令换一个目录，加 `--codex --model 已获准的模型名 --max-calls 352`。可选 `--profile 名称`，在 Windows 上可按[宿主诊断](../../skills/co-scientist/references/runtime.md)加 `--prefer-mxc`。同一矩阵内固定模型请求和配置。每次派发以相同工具权限在只含题面的独立临时项目中工作，超时设为 600 秒，避免中间文件泄露先前答案。宿主可能保留会话，工具与嵌套调用不在外层上限内。工作目录分开不能防止越界访问，应用时另行检查盲法、权限和实际费用。
 - 进程中断时先查已有账本。确认失联后才能用主入口的 `recover` 标记。相同命令加 `--resume` 只启动从未开始的条件，已有失败不会自动重试。保留状态和未达到的档位。若无法确认在途请求，暂不评分。
