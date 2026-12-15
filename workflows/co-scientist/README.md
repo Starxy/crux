@@ -49,8 +49,11 @@ $co-scientist
 ```bash
 python -I -S .agents/skills/co-scientist/scripts/runtime.py status study-01
 python -I -S .agents/skills/co-scientist/scripts/runtime.py recall study-01 --query "未决问题"
+python -I -S .agents/skills/co-scientist/scripts/runtime.py report study-01 --brief --out brief-01.md
 python -I -S .agents/skills/co-scientist/scripts/runtime.py audit study-01 --out audit-01.json
 ```
+
+先读简报里的判断、分歧与下一项检验。发生过改题、撤回或补交新材料时，对照上一版，核实哪些解释受到了影响。省略 `--brief` 可查看每份评审、来源片段、争议和延期任务。输出文件名应当尚未使用。实例如[补交同题配对表](../../examples/research-loop/README.md)和[从研究者草案继续](../../examples/research-loop/batches/README.md)。
 
 ## 一个入口，六个专长
 
