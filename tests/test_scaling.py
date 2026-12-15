@@ -86,6 +86,36 @@ class MetricTests(unittest.TestCase):
             self.assertFalse(measure.points(run, design, trial)[-1].get("exact"))
 
 
+    def test_tables_do_not_count_checkpoints_as_independent_trials(self):
+        import readout
+        import measure
+        with tempfile.TemporaryDirectory() as folder:
+            design = matrix.locked(True)
+            trial = ("sequence", 1, "full")
+            run = asyncio.run(matrix.execute(Path(folder) / "run", design, trial, matrix.manifest(design)))
+        rows = measure.points(run, design, trial)
+        count = len(run["calls"])
+        self.assertEqual(readout.totals(rows)["full"]["calls"], count)
+        self.assertEqual(readout.totals(rows)["full"]["early"], 1)
+        self.assertIsNone(rows[0]["recommended_mae"])
+        self.assertEqual(readout.score(rows[0]), "未选出")
+        self.assertIn("沿用", readout.score(rows[-1]))
+        run["status"]["status"] = "needs_resolution"
+        failed = measure.points(run, design, trial)
+        self.assertEqual(readout.score(failed[-1]), "缺测")
+        self.assertEqual(readout.totals(failed)["full"]["missing"], 1)
+        self.assertIsNone(readout.totals(failed)["full"]["mae"])
+        groups = ("full", 22), ("full", 10)
+        pair = measure.pairs(rows, *groups, "recommended_mae")
+        same = measure.pairs(rows, *groups, "recommended_mae", exact=True)
+        text = readout.render(dict(provider="fixture", outcomes=rows, comparisons=[pair, same]))
+        self.assertIn("离线", text)
+        self.assertIn("1/1", text)
+        self.assertIn("0/1", text)
+        self.assertIn("H000003", text)
+        self.assertNotIn("None", text)
+
+
 class ReviewerTests(unittest.TestCase):
     def test_blinding_linkage_and_human_declarations(self):
         import reviewers
