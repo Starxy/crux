@@ -62,4 +62,7 @@ async def drive(folder, flow, worker, *, until=None, timeout=300, progress=None)
                     if tx.lookup(item["ticket"])["status"] == "running":
                         tx.fail(item["ticket"], "driver interrupted", unknown=True)
     with transaction(folder, write=False) as tx:
-        return tx.status()
+        state = tx.status()
+        if until is not None and tx.s["issued"] >= until and state["status"] == "running":
+            state["stopped_at"] = until
+        return state

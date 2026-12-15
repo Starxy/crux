@@ -85,4 +85,6 @@ class Codex:
                     await proc.wait()
             if proc.returncode:
                 raise WorkerError(f"Codex CLI exited {proc.returncode}", unknown=True)
-            return parse_events(out)
+            result, receipt = parse_events(out)
+            receipt["requested_model"] = self.model
+            return result, receipt

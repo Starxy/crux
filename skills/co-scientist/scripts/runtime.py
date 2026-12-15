@@ -1,0 +1,192 @@
+"""Run a research study in its own directory. No model calls without explicit --codex."""
+import argparse
+import asyncio
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from codex_worker import Codex
+from dispatcher import drive
+from ledger import create, decode, digest, encode, require, transaction
+from protocol import prompt
+from report import report, audit
+from supervisor import check_study, Single, Supervisor
+
+
+def read(path):
+    text = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8-sig")
+    return decode(text)
+
+
+def output(value, target=None):
+    body = value if isinstance(value, str) else encode(value)
+    if target:
+        with Path(target).open("x", encoding="utf-8", newline="\n") as out:
+            out.write(body.rstrip() + "\n")
+    else:
+        print(body, flush=True)
+
+
+def parse():
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("doctor", help="check the installed skill set and both calculators locally")
+    commands = dict(init="create a study without issuing work", start="create and run a study",
+                    run="work until stopped or the limit is reached", status="show usage and pending jobs",
+                    pause="let in-flight requests finish, issue no more", resume="allow new requests",
+                    extend="add calls to the current limit", change="add evidence, ideas or guidance",
+                    recover="mark a lost job unknown", retry="authorize another paid attempt",
+                    claim="take a task for a host worker", submit="complete a host task",
+                    export="write the audit trail without live tickets", report="write a Markdown summary",
+                    audit="verify frozen samples and tally observed behavior")
+    for name, help_text in commands.items():
+        c = sub.add_parser(name, help=help_text, allow_abbrev=False)
+        c.add_argument("folder", type=Path)
+        if name in {"init", "start"}:
+            source = c.add_mutually_exclusive_group(required=True)
+            source.add_argument("--study", help="UTF-8 study JSON or - for stdin")
+            source.add_argument("--goal", help="one research question")
+            c.add_argument("--criterion", help="comparison criterion for --goal")
+            c.add_argument("--model", help="requested Codex CLI model for the entire study")
+            c.add_argument("--calls", type=int, default=24, help="maximum dispatched tasks")
+            c.add_argument("--workers", type=int, help="default 2, single-author mode uses 1")
+            c.add_argument("--at", type=int, nargs="+", default=[], help="freeze cumulative call counts")
+            c.add_argument("--single", action="store_true", help="run the serial single-author control")
+        if name in {"start", "run"}:
+            c.add_argument("--codex", action="store_true", required=True,
+                           help="use the signed-in Codex CLI, consumes model quota")
+            c.add_argument("--timeout", type=int, default=300, help="seconds per CLI task")
+        if name in {"start", "run", "claim"}:
+            c.add_argument("--until", type=int, help="stop issuing at this cumulative call count")
+        if name in {"recover", "retry"}:
+            c.add_argument("job", type=int)
+        if name == "retry":
+            c.add_argument("--reason", required=True)
+        if name == "extend":
+            c.add_argument("amount", type=int)
+        if name == "claim":
+            c.add_argument("--worker", required=True)
+        if name in {"submit", "change"}:
+            c.add_argument("file", help="UTF-8 JSON or - for stdin")
+        if name in {"report", "export", "audit"}:
+            c.add_argument("--out", help="new output file, stdout by default")
+    args = p.parse_args()
+    if getattr(args, "timeout", 1) <= 0 or (getattr(args, "until", None) is not None and args.until <= 0):
+        p.error("timeout and until must be positive")
+    return args
+
+
+def initialize(args):
+    if args.study:
+        require(args.criterion is None, "set criterion inside the study file")
+        study = read(args.study)
+    else:
+        study = dict(goal=args.goal, criterion=args.criterion or "解释已有观察并提出能区分替代解释的检验",
+                     cases={}, sources={})
+    check_study(study)
+    if args.model:
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", args.model), "invalid model name")
+    flow = Single() if args.single else Supervisor()
+    workers = args.workers if args.workers is not None else (1 if args.single else 2)
+    require(not args.single or workers == 1, "single author requires one worker")
+    config = dict(mode="single" if args.single else "team", study=study, study_hash=digest(study),
+                  model=args.model, skills=flow.skills, limit=args.calls, workers=workers,
+                  points=sorted(set([*args.at, args.calls])))
+    create(args.folder, config)
+    with transaction(args.folder) as tx:
+        flow.advance(tx)
+
+
+def load_flow(tx):
+    config = tx.s["config"]
+    flow = Single() if config["mode"] == "single" else Supervisor()
+    require(flow.skills == config["skills"], "installed methods differ from the original study")
+    return flow
+
+
+def control(tx, args):
+    op = args.command
+    if op in ("pause", "resume"):
+        tx.pause(op == "pause")
+    elif op == "recover":
+        tx.recover(args.job)
+    elif op == "retry":
+        tx.retry(args.job, args.reason)
+    elif op == "extend":
+        tx.extend(args.amount)
+    elif op == "change":
+        require(tx.s["config"]["mode"] == "team", "intervention is only available in team mode")
+        load_flow(tx).change(tx, args.payload)
+    elif op == "claim":
+        require(args.worker.strip(), "empty worker identifier")
+        item = tx.claim(load_flow(tx), "host/" + args.worker, args.until)
+        if item:
+            item["prompt"] = prompt(item["packet"])
+        return dict(task=item, status=tx.status())
+    elif op == "submit":
+        data = args.payload
+        require(isinstance(data, dict) and isinstance(data.get("ticket"), str), "expected host ticket")
+        call = tx.lookup(data["ticket"])
+        require(call["worker"].startswith("host/"), "not a host job")
+        receipt = data.get("receipt", {})
+        require(isinstance(receipt, dict) and set(receipt) <= {"tokens", "context", "model"},
+                "unsupported receipt")
+        for k in ("context", "model"):
+            if k in receipt:
+                require(isinstance(receipt[k], str) and receipt[k].strip(), f"invalid {k}")
+        receipt["provider"] = "host"
+        tx.complete(load_flow(tx), data["ticket"], data["result"], receipt)
+    return tx.status()
+
+
+def main():
+    args = parse()
+    if args.command == "doctor":
+        output(dict(installed=Supervisor().skills, calculators="verified", model_calls=0))
+        return 0
+    if args.command in {"init", "start"}:
+        initialize(args)
+    if args.command in {"run", "start"}:
+        with transaction(args.folder, write=False) as tx:
+            flow, worker = load_flow(tx), Codex(tx.s["config"]["model"])
+
+        def show(item):
+            packet = item["packet"]
+            print(f"#{item['call']} {packet['role']} {packet['action']}", file=sys.stderr, flush=True)
+
+        state = asyncio.run(drive(args.folder, flow, worker, until=args.until,
+                                  timeout=args.timeout, progress=show))
+        output(state)
+        return 2 if state["status"] == "needs_resolution" else 0
+    if args.command in {"export", "report", "audit"}:
+        with transaction(args.folder, write=False) as tx:
+            snapshot = tx.snapshot()
+        if args.command == "report":
+            output(report(snapshot), args.out)
+        elif args.command == "audit":
+            output(audit(snapshot), args.out)
+        else:
+            output(snapshot, args.out)
+        return 0
+    if args.command in {"submit", "change"}:
+        args.payload = read(args.file)
+    with transaction(args.folder, write=args.command not in {"init", "status"}) as tx:
+        result = control(tx, args)
+    output(result)
+    return 0
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
+        sys.exit(f"research: {exc}")
+    except KeyboardInterrupt:
+        sys.exit("interrupted; check status and resolve any lost task before retrying")

@@ -80,7 +80,9 @@ class Research:
         s = tx.s
         action, data, r = job["action"], job["data"], s["research"]
         inputs = dict(study=r["study"])
-        if action == "generate":
+        if action == "plan" and r["ideas"]:
+            inputs["prior"] = synopsis(r)
+        elif action == "generate":
             inputs.update(route=data["route"], plan=r["plan"], prior=synopsis(r))
             if r["edges"]:
                 inputs["families"] = self.graph(pool(r))["families"]
@@ -143,7 +145,7 @@ class Research:
             pair = self.frontier(r)
             if pair and pair["basis"]["unrated"]:
                 arrange(tx, pair)
-        if s["phase"] == "running":
+        if s["phase"] == "running" or s.get("change"):
             self.advance(tx)
 
     def sample(self, tx):

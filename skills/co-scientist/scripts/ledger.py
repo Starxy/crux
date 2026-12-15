@@ -143,12 +143,14 @@ class Ledger:
         else:
             reason = "running"
         return dict(status=reason, revision=s["revision"], limit=s["limit"], workers=s["workers"],
+                    mode=s["config"].get("mode"), change_pending=bool(s.get("change")),
                     usage=self.usage(), captured=s["captured"],
                     pending=[{k: j[k] for k in ("id", "name", "role", "status")} for j in waiting])
 
     def capture(self, flow):
         s = self.s
-        if s["issued"] in s["points"] and s["issued"] not in s["captured"]:
+        final = s["phase"] in {"complete", "insufficient"}
+        if (s["issued"] in s["points"] or final) and s["issued"] not in s["captured"]:
             if not self.jobs("running", "unknown", "failed"):
                 record = dict(revision=s["revision"], usage=self.usage(), **flow.sample(self))
                 self.db.execute("INSERT INTO samples VALUES (?,?)", (s["issued"], encode(record)))
@@ -168,6 +170,8 @@ class Ledger:
         if len(active) >= s["workers"]:
             return None
         flow.advance(self)
+        if s.get("change") or s["phase"] != "running":
+            return None
         ready = self.jobs("ready")
         if not ready:
             require(active or s["phase"] != "running", "scheduler stalled without a decision")

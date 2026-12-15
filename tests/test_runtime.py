@@ -1,0 +1,101 @@
+"""Launch the installed CLI from a different working directory and verify the audit trail."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1] / "skills"
+sys.path.insert(0, str(SOURCE / "co-scientist/scripts"))
+from ledger import encode
+from test_supervisor import Scripted
+from test_tournament import STUDY
+
+
+class CliTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name) / "工作 空间"
+        self.root = self.work / "installed"
+        shutil.copytree(SOURCE, self.root)
+        self.cli = self.root / "co-scientist/scripts/runtime.py"
+        self.folder = "课题"
+
+    def cli_run(self, cmd, *args, data=None, success=True):
+        base = [sys.executable, "-I", "-S", str(self.cli), cmd]
+        if cmd != "doctor":
+            base.append(self.folder)
+        result = subprocess.run([*base, *args], input=encode(data) if data else None, text=True,
+                                capture_output=True, cwd=self.work, timeout=20, encoding="utf-8")
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout) if result.stdout else None
+        self.assertNotEqual(result.returncode, 0)
+        return result.stderr
+
+    def test_host_exchange_control_and_no_automatic_model_requests(self):
+        self.assertEqual(self.cli_run("doctor")["model_calls"], 0)
+        self.cli_run("start", "--goal", "test", success=False)
+        self.assertFalse((self.work / self.folder).exists())
+        command = ("init", "--study", "-", "--calls", "2", "--at", "1")
+        initial = self.cli_run(*command, data=STUDY)
+        self.assertEqual(initial["usage"]["calls"], 0)
+        self.cli_run(*command, data=STUDY, success=False)
+        self.cli_run("pause")
+        self.assertIsNone(self.cli_run("claim", "--worker", "a")["task"])
+        self.cli_run("resume")
+        task = self.cli_run("claim", "--worker", "a")["task"]
+        self.assertIn("name: co-scientist", task["prompt"])
+        answer = Scripted().reply(task["packet"])
+        response = dict(ticket=task["ticket"], result=answer, receipt={"context": "ctx"})
+        invalid = dict(response, result={"bad": True})
+        self.cli_run("submit", "-", data=invalid, success=False)
+        self.assertEqual(self.cli_run("status")["usage"]["active"], 1)
+        self.cli_run("submit", "-", data=response)
+        state = self.cli_run("submit", "-", data=response)
+        self.assertEqual(state["captured"], [1])
+        self.assertEqual(len(state["pending"]), 2)
+        self.assertEqual(state["usage"]["unmetered"], 1)
+        self.cli_run("export", "--out", "record.json")
+        snap = json.loads((self.work / "record.json").read_text(encoding="utf-8"))
+        self.assertNotIn(task["ticket"], encode(snap))
+        self.cli_run("export", "--out", "record.json", success=False)
+        info = self.cli_run("audit")
+        self.assertFalse(info["all_successes_distinct_codex"])
+        self.cli_run("report", "--out", "result.md")
+        self.assertIn("未完成任务", (self.work / "result.md").read_text(encoding="utf-8"))
+        self.cli_run("extend", "4")
+        self.assertEqual(self.cli_run("status")["limit"], 6)
+        self.cli_run("change", "-", data={"goal": "新目标"})
+        self.assertEqual(self.cli_run("status")["revision"], 2)
+        self.assertFalse(list(self.root.rglob("*.sqlite3")))
+        self.assertFalse(list(self.root.rglob("*.pyc")))
+
+    def test_lost_job_and_manual_retry_on_an_independent_copy(self):
+        self.cli_run("init", "--goal", "ASCII / 中文")
+        job = self.cli_run("claim", "--worker", "host-a")["task"]
+        self.cli_run("recover", str(job["job"]))
+        self.assertEqual(self.cli_run("status")["status"], "needs_resolution")
+        self.cli_run("retry", str(job["job"]), "--reason", "worker stopped")
+        new = self.cli_run("claim", "--worker", "host-b")["task"]
+        self.assertNotEqual(new["ticket"], job["ticket"])
+        self.assertEqual(self.cli_run("audit")["attempts"], {"unknown": 1, "running": 1})
+
+    def test_optional_modules_may_be_absent_but_full_run_will_not_impersonate_them(self):
+        entry = self.root / "co-scientist-reflection/SKILL.md"
+        entry.rename(entry.with_suffix(".disabled"))
+        self.assertIn("missing installed skill", self.cli_run("doctor", success=False))
+        self.cli_run("init", "--goal", "test", success=False)
+        self.assertFalse((self.work / self.folder).exists())
+        single = self.cli_run("init", "--goal", "test", "--single")
+        self.assertEqual(single["workers"], 1)
+
+    def test_do_not_silently_change_a_study_midrun(self):
+        self.cli_run("init", "--goal", "test")
+        entry = self.root / "co-scientist-evolution/SKILL.md"
+        entry.write_text(entry.read_text(encoding="utf-8") + "\nchange\n", encoding="utf-8")
+        self.assertIn("differ", self.cli_run("claim", "--worker", "w", success=False))
+        self.assertEqual(self.cli_run("status")["usage"]["calls"], 0)
