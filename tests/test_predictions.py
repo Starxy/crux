@@ -228,3 +228,44 @@ class PredictionTests(Scenario):
                 else:
                     self.assertIn(case, data["shared"])
         self.assertEqual(n, 11)
+
+    def test_provenance_compares_numerical_value_but_preserves_units_and_the_claimed_mechanism(self):
+        from attribution import classify, overlaps
+
+        def proposal(mechanism, numbers):
+            return dict(mechanism=mechanism, prediction="first readings", test="repeat",
+                        forecasts=[dict(case_id=f"Q{n}", value=value) for n, value in enumerate(numbers)])
+
+        base = proposal("cap at 6", ["6", "10", "0.5"])
+        same = proposal("cap at 6.0", ["6.00", "10.0", "5e-1"])
+        other = proposal("different mechanism", ["6", "1e1", ".5"])
+        different = proposal("cap at 6 kg", ["6 kg", "10", "0.5"])
+        self.assertEqual(overlaps(other, {"old": base, "unit": different}), ["old"])
+        self.assertEqual(overlaps(same, {"plan": "expect 6, 10, .5", "negative": "−6, 10, 0.5"}), ["plan"])
+        review = dict(contribution=dict(kind="new_mechanism", source="none", reason="a new explanation"))
+        r = dict(ideas={"H1": dict(proposal=base), "H2": dict(proposal=same, job=2),
+                        "H3": dict(proposal=other, job=3)}, edges=[], origins={"H2": {}, "H3": {}},
+                 reviews={"H3": [dict(result=review)]})
+        self.assertEqual(classify(r, "H2")["kind"], "wording")
+        self.assertEqual(classify(r, "H3")["kind"], "new_mechanism")
+        r["origins"]["H3"]["plan/1"] = "6.0, 10, 0.5"
+        self.assertEqual(classify(r, "H3")["kind"], "uncertain")
+
+    def test_historical_candidate_with_decimal_zeros_gets_a_replay_warning_only(self):
+        _, load = recording.source(ROOT / "examples/scaling/real-v1.json.gz")
+        run = load("mixture-2-full")
+        original = digest(run)
+        recorded = run["samples"][-1]["contributions"]["H000002"]
+        self.assertEqual(recorded["forecast_overlap"], [])
+        reassessed = audit(run)["revisions"][-1]["contributions"]["H000002"]
+        self.assertIn("H000001", reassessed["forecast_overlap"])
+        self.assertEqual(recorded["kind"], reassessed["kind"])
+        self.assertEqual(digest(run), original)
+
+    def test_repeated_unknown_values_are_not_repeated_predictions(self):
+        from attribution import overlaps
+        for value in ("unknown", "未测", "N/A", "?", "待核", "NaN", "无数据", "未提供"):
+            item = dict(forecasts=[dict(case_id="Q1", value="6"), dict(case_id="Q2", value=value)])
+            self.assertEqual(overlaps(item, {"H1": item}), [], value)
+        up = dict(forecasts=[dict(case_id="Q1", value="higher")])
+        self.assertEqual(overlaps(up, {"H1": up}), ["H1"])

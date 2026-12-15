@@ -11,7 +11,10 @@ NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?"
 
 def point(text):
     """Do not round, infer a unit, or treat a missing value as a prediction."""
-    if not text or not NUMBER.fullmatch(text):
+    if not text:
+        return None
+    text = text.replace("−", "-")
+    if not NUMBER.fullmatch(text):
         return None
     try:
         value = Decimal(text)

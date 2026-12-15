@@ -2,7 +2,11 @@
 import re
 import unicodedata
 
-NUM = re.compile(r"(?<![A-Za-z0-9_])[-+]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+from predictions import point
+
+MISSING = {"", "?", "-", "—", "unknown", "nan", "n/a", "null", "missing", "not available", "not measured",
+           "未测", "待核", "未知", "无数据", "未提供", "未观测", "未测量", "缺测"}
+NUM = re.compile(r"(?<![A-Za-z0-9_.])[-+−]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 
 def seeds(r, feedback=(), before=None, *, candidate=None):
@@ -68,8 +72,18 @@ def stated(mechanism, text):
     return key == normalize(text) or (long_enough and key in normalize(text))
 
 
+def comparable(text):
+    text = text.strip()
+    value = point(text)
+    return value if value is not None else text
+
+
 def signature(proposal):
-    return tuple(sorted((row["case_id"], row["value"].strip()) for row in proposal["forecasts"]))
+    return tuple(sorted((row["case_id"], comparable(row["value"])) for row in proposal["forecasts"]))
+
+
+def numbers(text):
+    return [comparable(token) for token in NUM.findall(text)]
 
 
 def overlaps(proposal, prior):
@@ -77,14 +91,16 @@ def overlaps(proposal, prior):
     if not signature_now:
         return []
     values = [value for _, value in signature_now]
+    if any(isinstance(v, str) and v.casefold() in MISSING for v in values):
+        return []
     seen = []
     for key, item in prior.items():
         if isinstance(item, dict):
             if signature(item) == signature_now:
                 seen.append(key)
         elif len(values) >= 3:
-            numbers = NUM.findall(item)
-            if any(numbers[i:i+len(values)] == values for i in range(len(numbers) - len(values) + 1)):
+            tokens = numbers(item)
+            if any(tokens[i:i+len(values)] == values for i in range(len(tokens) - len(values) + 1)):
                 seen.append(key)
     return seen
 
@@ -112,12 +128,13 @@ def classify(r, key):
         if not isinstance(other, dict):
             continue
         previous = normalize(other["mechanism"])
-        if mechanism == previous:
+        numeric_match = NUM.search(mechanism) and NUM.split(mechanism) == NUM.split(previous)
+        if mechanism == previous or (numeric_match and numbers(mechanism) == numbers(previous)):
             if all(normalize(candidate[k]) == normalize(other[k]) for k in ("prediction", "test")) and (
                     signature(candidate) == signature(other)):
                 return conclusion("wording", name, "机制、预测与检验未变")
             return conclusion("elaboration", name, "沿用机制，补充预测或检验")
-        if NUM.sub("#", mechanism) == NUM.sub("#", previous) and NUM.search(mechanism):
+        if numeric_match:
             return conclusion("parameter", name, "机制描述仅数值发生变化，需复核其含义")
     if item.get("job") is None or item.get("route") == "scientist":
         return conclusion("supplied", "scientist", "研究者提供的构想")
