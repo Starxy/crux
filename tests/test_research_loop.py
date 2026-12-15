@@ -68,6 +68,32 @@ class ResearchLoopExamples(unittest.TestCase):
         self.assertEqual(data["eligible"], [])
 
 
+class InstalledRequestTests(unittest.TestCase):
+    def test_preferred_pulse_maximizes_distance_between_allowable_intervals(self):
+        from fractions import Fraction
+        import subprocess
+        import sys
+        folder = ROOT / "pulse"
+        result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["attempts"], {"done": 10, "unknown": 1})
+        self.assertEqual(result["scored_pairs"], 0)
+        self.assertEqual(result["host"]["completed"], 10)
+        gaps = {}
+        for k in range(4):
+            x = ["12" if i == k else "0" for i in range(4)]
+            output = subprocess.check_output([sys.executable, "-I", "-S", "-B", "meter.py", *x],
+                                             cwd=folder, timeout=10)
+            row = json.loads(output)["rows"][-1]
+            window, lag = 6 * int(k >= 2), Fraction(12, 2 ** (4 - k))
+            self.assertEqual((row["window"], row["lag"]), (window, lag))
+            gaps[tuple(x)] = max(0, abs(window - lag) - 2 * Fraction(3, 5))
+        self.assertEqual(list(map(float, gaps.values())), [0, 0.3, 1.8, 0])
+        self.assertEqual(max(gaps, key=gaps.get), ("0", "0", "12", "0"))
+        self.assertIn("0 → 0 → 12 → 0", result["conclusion"])
+        for interval in ("[2.4,3.6]", "[5.4,6.6]"):
+            self.assertIn(interval, result["change_if"])
+
+
 class TranscriptTests(unittest.TestCase):
     def test_live_intervention_is_not_retroactive_and_keeps_the_rejected_result(self):
         import gzip
