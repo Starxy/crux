@@ -4,7 +4,7 @@
 
 <p align="center">
   <strong>数据支持什么结论？下一步该验证什么？</strong><br>
-  Crux 为 AI 助手提供科研技能与工作流，帮你设计课题、核查证据、写论文和回复审稿人。
+  Crux 让通用智能体持续探索假设、核查证据，并和你一起修订研究方案与论文。
 </p>
 
 <p align="center">
@@ -67,11 +67,13 @@ $co-scientist
 
 这 7 项技能（Agent Skills）都能独立安装。完整的 [Co-Scientist 研究循环](workflows/co-scientist/README.md#主入口如何调用各模块)让多个任务并行提出、审查和比较假设。修订版重新参赛，评审意见传入后续任务。可加入新证据、暂停或从已有记录续研。
 
-[运行指南](skills/co-scientist/references/runtime.md) · [真实模型的调用量对照](examples/sensor/README.md) · [调度与验收条件](docs/05-Co-Scientist调度与验收.md)
+研究时可以指定本地资料库、外部文献和已接入的计算工具。主持者根据证据缺口、不同方向的进展和剩余资源选择下一步。补交材料后可以回查原判断，重审受影响的假设。
+
+[运行与续研](skills/co-scientist/references/runtime.md) · [检索与查新](skills/co-scientist/references/sources.md) · [补交观测的案例](examples/research-loop/README.md) · [四组算力对照](examples/scaling/README.md) · [调度与验收](docs/05-Co-Scientist调度与验收.md)
 
 | 技能 | 用途 |
 | --- | --- |
-| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、复核结果，主持异步研究并保存进度 |
+| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、分派任务、记录判断和证据，接收研究者纠正并续研 |
 | [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 提出不同解释，列出各自的预测和推翻条件 |
 | [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核对引文、寻找反例、审读稿件和回复审稿人 |
 | [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 找出重复假设，辨别相似解释的预测差异 |

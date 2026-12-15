@@ -29,7 +29,28 @@ python -I -S .agents/skills/co-scientist/scripts/runtime.py start study-01 --goa
 python -I -S .agents/skills/co-scientist/scripts/runtime.py report study-01 --out study-01.md
 ```
 
-默认最多派发 24 次，允许 2 项同时进行。每个工作任务单独占用调用名额。中断后先查 `status`，保留已完成的工作。投票不全、资源用尽或没有合格版本时报告实际状态。指定模型、加入材料、继续研究与其他宿主的接入方法见[运行指南](../../skills/co-scientist/references/runtime.md)。
+默认最多派发 24 次，允许 2 项同时进行。较长的核查可加 `--timeout 600`，单位为秒。完整模式沿用宿主的用户配置、项目规则与实际权限，可按任务使用文件、shell、Web Search、应用、MCP 和嵌套智能体。不同工具、模型与非交互环境的能力可能不同。一次派发占一个名额，子调用、工具、token、耗时和费用另计。中断后先查 `status`，保留已完成的工作。详见[运行指南](../../skills/co-scientist/references/runtime.md)。
+
+### 有材料，想继续追问
+
+把获准选用的材料放在研究项目内。可以指定文件，或在[研究输入](../../skills/co-scientist/references/sources.md)中写明可查询的公开索引、内网文献库和已获准的计算工具。不将需要保密的内容发给外部检索服务。
+
+```text
+$co-scientist
+请只用汇总表解释为什么两组命中率都提高了，总体却下降了。
+先核对分母，保留至少两种可能，再判断是否值得上线。
+请保存这次判断和能让你改判的观测，我会补交同题复测。
+```
+
+续研可以直接说“接着上次做。现在补交同题配对表。哪条假设需要修改？保留当时不同意的理由。”主持者会查找原记录，将新增材料作为新版本，复审旧候选并选择后续工作。已有正式意见时保留专长、利益冲突、依据与改判条件。研究者可明确要求撤回某个版本。参见[含新旧两份合成观测的示例](../../examples/research-loop/README.md)。
+
+需要手动操作时，在原研究目录上按需执行。单纯增加已授权额度用 `extend`，补证或纠正用 `change`。暂停期间先确认在途任务已经结清。
+
+```bash
+python -I -S .agents/skills/co-scientist/scripts/runtime.py status study-01
+python -I -S .agents/skills/co-scientist/scripts/runtime.py recall study-01 --query "未决问题"
+python -I -S .agents/skills/co-scientist/scripts/runtime.py audit study-01 --out audit-01.json
+```
 
 ## 一个入口，六个专长
 
@@ -70,8 +91,15 @@ flowchart TD
   L -->|新版本触发审查与近邻更新| Q
   L -->|可比的候选触发配对和换序裁决| Q
   L -->|评审、争议和共性反馈| S
-  S -->|可以交付或需要新观测| O[研究综述和下一项检验]
+  S -->|确定需要查证的材料| C[检索与独立复读]
+  C --> L
+  M -->|共性反馈| R
+  M -->|综合已有边界| O[研究综述和下一项检验]
+  O -->|阶段探索或续研| G
+  O -->|人类评审或补交观测| U
 ```
+
+调用之前，主持者会看到不同策略有多少版本通过审查、多少只是重复、哪些家族还缺关键比较、修订版表现和反复出现的错误。它可以解释为何更改建议，也可在新检验无从区分假设时停止。看 `audit` 记录的选择、实际派发与子代结果，判断这次投入做成了什么。
 
 每次收到结果，调度器一起保存产物和依赖它的新任务。即使另一条路线还未结束，先完成的版本也能马上进入审查。运行中的修正先等已派发的工作结清，目标或证据变动后保存旧赛表，按新条件复审。研究记录位于工作目录的 `research.sqlite3`，可导出 JSON 与 Markdown。
 
@@ -113,4 +141,4 @@ flowchart TD
 
 ## 实例与验证
 
-[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [真实运行与历史试用](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)
+[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [检索和补证](../../examples/research-loop/README.md) · [多档算力、强单助手和消融](../../examples/scaling/README.md) · [真实运行与历史试用](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)
