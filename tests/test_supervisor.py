@@ -115,13 +115,26 @@ class StudyTests(unittest.TestCase):
         first = self.run_until()
         self.assertEqual(first["status"]["status"], "limit")
         with transaction(self.folder) as tx:
-            tx.extend(10)
+            with self.assertRaisesRegex(ValueError, "future"):
+                tx.extend(10, [8])
+            tx.extend(10, [13, 20])
         more = self.run_until()
         self.assertEqual(first["samples"], more["samples"][:2])
-        self.assertEqual([p["usage"]["calls"] for p in more["samples"]], [6, 10, 20])
+        self.assertEqual([p["usage"]["calls"] for p in more["samples"]], [6, 10, 13, 20])
         self.assertEqual(first["calls"], more["calls"][:10])
-        self.assertEqual([len(p["ideas"]) for p in more["samples"]], [2, 2, 3])
+        self.assertEqual([len(p["ideas"]) for p in more["samples"]], [2, 2, 3, 3])
         self.assertEqual(more["samples"][-1]["standings"]["coverage"]["scored_pairs"], 2)
+
+    def test_do_not_start_an_optional_debate_that_cannot_collect_both_ballots(self):
+        self.make(24, [6, 10, 24])
+        self.worker = Scripted(["leader", "finish"])
+        snap = self.run_until()
+        last = [c for c in snap["calls"] if c["packet"]["action"] == "decide"][-1]
+        self.assertTrue(last["packet"]["inputs"]["next_pair"]["debate"])
+        self.assertEqual(last["packet"]["inputs"]["remaining_after_this_call"], 3)
+        self.assertNotIn("compare", last["packet"]["inputs"]["choices"])
+        self.assertEqual(snap["status"]["status"], "complete")
+        self.assertEqual(snap["status"]["pending"], [])
 
     def test_restart_from_overview_allows_a_further_decision(self):
         self.make()

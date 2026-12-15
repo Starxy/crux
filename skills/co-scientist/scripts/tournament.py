@@ -117,9 +117,13 @@ def anonymous(value):
     if isinstance(value, list):
         return [anonymous(v) for v in value]
     if isinstance(value, dict):
-        return {k: anonymous(v) for k, v in value.items()}
+        # Never rewrite verbatim evidence, source identifiers or requested forecast IDs.
+        return {k: v if k in {"source", "quote", "case_id", "value"} else anonymous(v)
+                for k, v in value.items()}
     if isinstance(value, str):
-        return re.sub(r"(?<![a-zA-Z0-9])H[0-9]{4,}(?![0-9])", "该版本", value)
+        return re.sub(r"(?<![a-zA-Z0-9])H[0-9]{6}(?![0-9])|"
+                      r"候选(?:方案|假设)?\s*#?\s*[0-9]+(?![0-9.])|"
+                      r"(?:(?:研究者|科学家|用户)(?:提交的)?)?原案", "该版本", value)
     return value
 
 
@@ -128,7 +132,7 @@ def ballot(r, match, reverse):
     exhibits = []
     for pos, key in zip("AB", match["pair"]):
         proposal = r["ideas"][key]["proposal"]
-        data = dict(proposal={k: v for k, v in proposal.items() if k != "change"},
+        data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change"}},
                     review=r["reviews"][key][-1]["result"])
         for step in ("opening", "reply"):
             if step in match:

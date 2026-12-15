@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/co-scientis
 from dispatcher import drive
 from ledger import create, transaction, encode, decode
 from research import Research, evolve, new_research
-from tournament import admitted, book, contenders, calculator
+from tournament import admitted, ballot, book, contenders, calculator
 
 
 STUDY = dict(goal="解释观测", criterion="留出预测", cases={"q": "阶跃"}, sources={"s": "读数为 6"})
@@ -54,10 +54,10 @@ class Fixture:
             return dict(edges=[dict(other=k, reason="check", score=5, relation=self.relation)
                                for k in data["others"]])
         if action in ("opening", "reply"):
-            return {p: action + " " + item["proposal"]["title"] for p, item in data["exhibits"].items()}
+            return {p: action + " " + item["proposal"]["claim"] for p, item in data["exhibits"].items()}
         if action == "vote":
-            titles = [item["proposal"]["title"] for item in data["exhibits"].values()]
-            vote = "A" if titles[0] < titles[1] else "B"
+            claims = [item["proposal"]["claim"] for item in data["exhibits"].values()]
+            vote = "A" if claims[0] < claims[1] else "B"
             return dict(vote=next(self.votes, vote), reason="better test", weakness="falsify lag",
                         change_if="test fails")
         raise AssertionError(action)
@@ -117,6 +117,9 @@ class Matches(unittest.TestCase):
         evolution = next(p for p in worker.packets if p["action"] == "evolve")
         self.assertIn("falsify lag", encode(evolution["inputs"]["critiques"]))
         votes = [p["inputs"] for p in worker.packets if p["action"] == "vote"]
+        for p in worker.packets:
+            if p["action"] == "generate":
+                self.assertNotIn("routes", p["inputs"]["plan"])
         self.assertEqual(len(votes), 4)
         for ab, ba in (votes[:2], votes[2:]):
             self.assertEqual(list(ba["exhibits"]), ["A", "B"])
@@ -126,6 +129,19 @@ class Matches(unittest.TestCase):
             self.assertNotIn("H0000", encode(ab))
             self.assertEqual(set(ab), {"study", "exhibits"})
         self.assertEqual(snap["status"]["usage"]["calls"], 17)
+
+    def test_remove_free_text_provenance_without_changing_source_quotes(self):
+        r, _ = self.run_fixture(Fixture())
+        a = r["ideas"]["H000001"]["proposal"]
+        a["title"] = "比例响应（候选 1，研究者原案）"
+        a["evidence"][0]["quote"] = "H000003"
+        r["reviews"]["H000001"][0]["result"]["premise"] = "候选 1 主张，原案的 H000002 路线"
+        exhibits = ballot(r, r["matches"][0], False)
+        self.assertNotIn("候选 1", encode(exhibits))
+        self.assertNotIn("原案", encode(exhibits))
+        self.assertNotIn("H000002", encode(exhibits))
+        self.assertEqual(exhibits["A"]["proposal"]["evidence"][0]["quote"], "H000003")
+        self.assertIn("研究者原案", a["title"])
 
     def test_dispute_never_triggers_a_false_winner(self):
         r, _ = self.run_fixture(Fixture(votes=["A", "A"]))

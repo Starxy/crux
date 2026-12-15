@@ -237,15 +237,17 @@ class Ledger:
         self.s["paused"] = value
         self.event("pause" if value else "resume")
 
-    def extend(self, amount):
+    def extend(self, amount, points=()):
         require(type(amount) is int and amount > 0, "positive extension required")
         s = self.s
+        require(all(type(p) is int and s["issued"] < p <= s["limit"] + amount for p in points),
+                "new checkpoints must be in the future, within the extended limit")
         s["limit"] += amount
-        s["points"].append(s["limit"])
+        s["points"] = sorted({*s["points"], *points, s["limit"]})
         if s["phase"] in {"complete", "insufficient"}:
             s["phase"] = "running"
             s["continued"] = True
-        self.event("extension", amount=amount, new_limit=s["limit"])
+        self.event("extension", amount=amount, new_limit=s["limit"], checkpoints=s["points"])
 
     def snapshot(self):
         calls = []

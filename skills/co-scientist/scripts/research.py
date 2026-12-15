@@ -83,7 +83,8 @@ class Research:
         if action == "plan" and r["ideas"]:
             inputs["prior"] = synopsis(r)
         elif action == "generate":
-            inputs.update(route=data["route"], plan=r["plan"], prior=synopsis(r))
+            plan = {k: v for k, v in (r["plan"] or {}).items() if k != "routes"}
+            inputs.update(route=data["route"], plan=plan, prior=synopsis(r))
             if r["edges"]:
                 inputs["families"] = self.graph(pool(r))["families"]
         elif action in ("review", "recheck", "neighbors"):

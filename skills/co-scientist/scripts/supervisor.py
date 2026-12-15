@@ -67,34 +67,41 @@ class Supervisor(Research):
         r = s["research"]
         stats = progress(r, self.table(r))
         last = current_feedback(s)
-        if (stats["reviews"] >= 2 and
+        if s["limit"] - s["issued"] == 1:
+            queue(tx, "overview", s["issued"], reason="last call")
+        elif (stats["reviews"] >= 2 and
                 (not last or last["games"] < stats["games"] or last["reviews"] + 2 <= stats["reviews"])):
             queue(tx, "feedback", s["issued"])
-        elif 0 < s["limit"] - s["issued"] <= 2:
+        elif s["limit"] - s["issued"] == 2:
             queue(tx, "overview", s["issued"], reason="remaining calls")
         else:
             queue(tx, "decide", s["issued"])
 
-    def choices(self, tx):
+    def choices(self, tx, remaining):
         r = tx.s["research"]
         table = self.table(r)
-        options = {"expand": "探查遗漏的机制或边界"}
+        # Reserve one call for synthesis. Only offer optional work that can reach a
+        # review (and in the case of a match, both votes) before that reservation.
+        options = {}
+        if remaining >= 4:
+            options["expand"] = "探查遗漏的机制或边界"
         ids, duplicates = admitted(r)
         leaders = contenders(table)
         last = current_feedback(tx.s)
         for key, rows in r["reviews"].items():
             row = rows[-1]
-            if key not in duplicates and row["result"]["verdict"] != "reject":
+            if remaining >= 4 and key not in duplicates and row["result"]["verdict"] != "reject":
                 reason = "依据竞争者的异议改进组内领先版本" if key in leaders else "修订关键缺陷"
                 options[f"evolve/{key}"] = reason
-                if last and key in leaders and tx.s["workers"] > 1:
+                if remaining >= 7 and last and key in leaders and tx.s["workers"] > 1:
                     options[f"branch/{key}"] = "并行修订领先版本和探索反馈指出的不同方向"
-            if last and row["feedback"] < last["version"]:
+            if remaining >= 2 and last and row["feedback"] < last["version"]:
                 options[f"recheck/{key}"] = "以新共性检查复审既有版本"
         for m in r["matches"][-4:]:
-            if set(m["pair"]) <= set(ids):
+            if remaining >= 4 and set(m["pair"]) <= set(ids):
                 options["combine/" + "/".join(m["pair"])] = "结合双方各自解释的现象并加入拆分对照"
-        if self.frontier(r):
+        pair = self.frontier(r)
+        if pair and remaining >= (5 if pair["debate"] else 3):
             options["compare"] = "补充尚未覆盖的比较"
         options["finish"] = "依据充分或后续必须补充观测时，综合交付并说明限制"
         return options
@@ -107,7 +114,8 @@ class Supervisor(Research):
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
                     matches=r["matches"][-4:], previous_decisions=r["decisions"][-3:])
         if action == "decide":
-            info.update(choices=self.choices(tx), remaining_after_this_call=s["limit"] - s["issued"] - 1,
+            remaining = s["limit"] - s["issued"] - 1
+            info.update(choices=self.choices(tx, remaining), remaining_after_this_call=remaining,
                         continued=bool(s.get("continued")), next_pair=self.frontier(r),
                         families=self.graph(pool(r))["families"] if r["ideas"] else [])
         elif action == "overview":
@@ -126,7 +134,8 @@ class Supervisor(Research):
             tx.event("feedback", version=item["version"], revision=s["revision"],
                      job=job["id"], content_hash=digest(answer))
         elif action == "decide":
-            require(answer["choice"] in self.choices(tx), "decision no longer applicable")
+            remaining = packet["inputs"]["remaining_after_this_call"]
+            require(answer["choice"] in self.choices(tx, remaining), "decision no longer applicable")
             r["decisions"].append(dict(answer, job=job["id"], feedback=packet["feedback_version"]))
             tx.event("decision", job=job["id"], **answer)
             s["continued"] = False

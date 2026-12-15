@@ -69,6 +69,7 @@ def parse():
             c.add_argument("--reason", required=True)
         if name == "extend":
             c.add_argument("amount", type=int)
+            c.add_argument("--at", type=int, nargs="+", default=[], help="future cumulative call counts")
         if name == "claim":
             c.add_argument("--worker", required=True)
         if name in {"submit", "change"}:
@@ -118,7 +119,7 @@ def control(tx, args):
     elif op == "retry":
         tx.retry(args.job, args.reason)
     elif op == "extend":
-        tx.extend(args.amount)
+        tx.extend(args.amount, args.at)
     elif op == "change":
         require(tx.s["config"]["mode"] == "team", "intervention is only available in team mode")
         load_flow(tx).change(tx, args.payload)
