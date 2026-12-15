@@ -1,6 +1,6 @@
 # 资料与证据
 
-Co-Scientist Skills 借鉴了 Co-Scientist 围绕同一科学问题生成、质疑、比较和修订假设的思路。Crux 自行编写各项操作说明、研究实例与本地计算规则。使用时只需[技能目录](../.agents/skills/)，研究者不需要准备特定出版物。
+Co-Scientist Skills 借鉴了 Co-Scientist 围绕同一科学问题生成、质疑、比较和修订假设的思路。Crux 自行编写各项操作说明、研究实例与本地计算规则。使用时只需[技能目录](../skills/)，研究者不需要准备特定出版物。
 
 ## 研究资料从哪里来
 
@@ -8,7 +8,7 @@ Co-Scientist Skills 借鉴了 Co-Scientist 围绕同一科学问题生成、质�
 - **检索所得的证据**。引用实际读到的部分，标明作者、年份、版本和支持该论断的图表或章节。摘要、转述和原始数据分别标注。查不到的主张留作待核。
 - **计算与模拟**。标明数据范围、输入、复算方法和限制，区分合成数据、真实观测和拟议实验。相同数据的多次分析应能追溯到共同来源。
 
-[核查一条论断](../.agents/skills/co-scientist-reflection/references/evidence.md)给出核引方法。[长文档问答报告](../examples/long-context/report.md)展示如何在文中定位读到的原表，并将复算指标与作者报告的指标分开。
+[核查一条论断](../skills/co-scientist-reflection/references/evidence.md)给出核引方法。[长文档问答报告](../examples/long-context/report.md)展示如何在文中定位读到的原表，并将复算指标与作者报告的指标分开。
 
 ## 开发与历史
 

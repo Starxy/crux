@@ -1,6 +1,6 @@
 # Crux 开发约定
 
-Crux 维护独立的 [Co-Scientist Skills 包](.agents/skills/)。本文件只指导仓库开发，技能运行不依赖本仓库。
+Crux 维护独立的 [Co-Scientist Skills 包](skills/)。本文件只指导仓库开发，技能运行不依赖本仓库。
 
 ## 维护技能包
 

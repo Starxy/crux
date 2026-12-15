@@ -33,7 +33,7 @@ S1 在第 7、8 拍的输入都是 0，读数却先是 5 再是 0，排除了无
 P3 的序列为 `4,3,2,0,5,1,5,2,1,3,5,3`。复核时枚举 36 种相邻输入，恰有 8 种会使上述模型分歧。P3 覆盖了这 8 种和一个有分歧的复位首点。票来自同一上下文的换序自审。复算时从仓库根执行以下命令，也可用随包的脚本路径替换第一项。
 
 ```powershell
-python .agents/skills/co-scientist-ranking/scripts/elo.py examples/instrument/tournament.json
+python skills/co-scientist-ranking/scripts/elo.py examples/instrument/tournament.json
 ```
 
 ## 公布答案后，原赛表保留

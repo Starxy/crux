@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 
-SCRIPT = (Path(__file__).resolve().parents[1] / ".agents" / "skills"
+SCRIPT = (Path(__file__).resolve().parents[1] / "skills"
           / "co-scientist-proximity" / "scripts" / "proximity.py")
 
 

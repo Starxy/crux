@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 
-SCRIPT = (Path(__file__).resolve().parents[1] / ".agents" / "skills"
+SCRIPT = (Path(__file__).resolve().parents[1] / "skills"
           / "co-scientist-ranking" / "scripts" / "elo.py")
 
 

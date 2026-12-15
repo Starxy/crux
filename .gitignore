@@ -4,6 +4,8 @@ __pycache__/
 *.sqlite3*
 workspace/
 /co-scientist-skills.zip
+/.agents/skills/
+/skills-lock.json
 references/upstream/*
 references/acquisition-log.jsonl
 references/papers/*.pdf

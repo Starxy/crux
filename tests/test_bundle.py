@@ -10,10 +10,10 @@ import unittest
 from pathlib import Path
 
 
-SOURCE = Path(__file__).resolve().parents[1] / ".agents" / "skills"
+SOURCE = Path(__file__).resolve().parents[1] / "skills"
 ENTRY = "co-scientist"
 ROLES = ("generation", "reflection", "proximity", "ranking", "evolution", "meta-review")
-SKILLS = [ENTRY] + [f"{ENTRY}-{role}" for role in ROLES]
+SKILLS = sorted(p.name for p in SOURCE.glob("*") if p.is_dir())
 
 
 class PortableBundleTest(unittest.TestCase):
@@ -22,6 +22,7 @@ class PortableBundleTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name).resolve()
         self.root = self.work / "技能 目录"
+        self.assertIn(ENTRY, SKILLS, "Public skills belong under skills/<name>/")
         for name in SKILLS:
             shutil.copytree(SOURCE / name, self.root / name, symlinks=True)
 
@@ -48,7 +49,8 @@ class PortableBundleTest(unittest.TestCase):
 
     def test_workflow_offers_the_six_modules_by_name(self):
         entry = (self.root / ENTRY / "SKILL.md").read_text(encoding="utf-8")
-        for name in SKILLS[1:]:
+        for role in ROLES:
+            name = f"{ENTRY}-{role}"
             self.assertIn(name, entry)
             self.assertTrue((self.root / name / "SKILL.md").is_file())
 
@@ -64,6 +66,8 @@ class PortableBundleTest(unittest.TestCase):
         for name in SKILLS:
             with self.subTest(skill=name):
                 text = (self.root / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertRegex(name, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+                self.assertLessEqual(len(name), 64)
                 self.assertTrue(text.startswith("---\n"))
                 header, body = text[4:].split("\n---\n", 1)
                 self.assertIn(f"name: {name}", header.splitlines())

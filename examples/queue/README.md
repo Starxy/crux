@@ -47,9 +47,9 @@
 
 ```powershell
 python examples/queue/replay.py
-python .agents/skills/co-scientist-proximity/scripts/proximity.py examples/queue/pool.json
-python .agents/skills/co-scientist-proximity/scripts/proximity.py examples/queue/plans.json
-python .agents/skills/co-scientist-ranking/scripts/elo.py examples/queue/tournament.json
+python skills/co-scientist-proximity/scripts/proximity.py examples/queue/pool.json
+python skills/co-scientist-proximity/scripts/proximity.py examples/queue/plans.json
+python skills/co-scientist-ranking/scripts/elo.py examples/queue/tournament.json
 ```
 
 两组获得相同材料和计算工具，但未控制实际推理用量。单助手在区分对数相同时优先增大读数差距，最初选的是 6、3、3、3、3、0、7、0、0，同样能区分 6 对。赛程、评分偏好不同，不能横比积分。这次验证能复核预测、审查与改判，不能证明技能提升准确率或科研能力。
