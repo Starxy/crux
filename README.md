@@ -22,7 +22,7 @@
 npx skills add Starxy/crux
 ```
 
-**首次使用，建议选 `co-scientist`。** 按提示选择 Codex、Claude Code 或 Cursor。默认装到当前项目。[安装指南](docs/install.md)
+**单项分析可选 `co-scientist`。** 需要多轮假设研究时，安装[主入口和六个模块](workflows/co-scientist/README.md#开始使用)。按提示选择 Codex、Claude Code 或 Cursor。默认装到当前项目。[安装指南](docs/install.md)
 
 ### AI 只看抽血时间能预测病情吗？
 
@@ -65,11 +65,13 @@ $co-scientist
 
 ## 技能目录
 
-这 7 项技能（Agent Skills）都能独立安装。主入口 `co-scientist` 也能[调用你选装的专项技能](workflows/co-scientist/README.md#主入口如何调用各模块)。
+这 7 项技能（Agent Skills）都能独立安装。完整的 [Co-Scientist 研究循环](workflows/co-scientist/README.md#主入口如何调用各模块)让多个任务并行提出、审查和比较假设。修订版重新参赛，评审意见传入后续任务。可加入新证据、暂停或从已有记录续研。
+
+[运行指南](skills/co-scientist/references/runtime.md) · [真实模型的调用量对照](examples/sensor/README.md) · [调度与验收条件](docs/05-Co-Scientist调度与验收.md)
 
 | 技能 | 用途 |
 | --- | --- |
-| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、复核结果，或根据研究笔记继续分析 |
+| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、复核结果，主持异步研究并保存进度 |
 | [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 提出不同解释，列出各自的预测和推翻条件 |
 | [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核对引文、寻找反例、审读稿件和回复审稿人 |
 | [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 找出重复假设，辨别相似解释的预测差异 |

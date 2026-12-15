@@ -24,7 +24,7 @@ npx skills add Starxy/crux
 
 - **选择宿主**。把 `codex` 换为 `claude-code` 或 `cursor` 等[受支持的宿主标识](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)。不同宿主的调用语法与目录可能不同。
 - **安装位置**。默认作用于当前项目。需要跨项目共用时才加 `-g`。无法使用符号链接的环境可加 `--copy`。在自动化环境中可用 `-y` 跳过确认，先检查安装范围与同名技能。参见[命令参数](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-add)。
-- **安装与运行**。日常研究使用宿主已有的工具。可选的近邻和 Elo 计算脚本只用 Python 标准库，不要求安装 npm 项目依赖或启动服务。
+- **安装与运行**。日常研究使用宿主已有的工具。近邻和 Elo 脚本可分别独立运行。完整的[持续研究](../skills/co-scientist/references/runtime.md)需要七项技能和带 SQLite 的 Python 3.10+，无需第三方 Python 包或数据库服务。自动执行器使用已登录的 Codex CLI，Windows 上需要原生 `codex.exe`。其他宿主可通过领取与提交接口接入，实际并发与上下文隔离需另行验证。
 
 ## 从本地安装
 
@@ -53,6 +53,14 @@ $co-scientist 我只有两期汇总数据。请判断哪些变化可以复算，
 ```
 
 只安装了某个模块时，用对应名称调用，如 `$co-scientist-reflection`。若找不到技能，先核对运行命令的目录与所选宿主，再检查安装后的文件和宿主列出的技能名称。
+
+安装整套后，可以在研究项目中做一次不调用模型的检查。应列出七项指引的校验值、`calculators` 为 `verified`、`model_calls` 为 0。
+
+```bash
+python -I -S .agents/skills/co-scientist/scripts/runtime.py doctor
+```
+
+这项检查验证本地指引与计算脚本。实际发起研究还需要获准使用执行器和模型配额。终端的 `start` 与 `run` 只有显式加上 `--codex` 才能调用 Codex。研究材料、进度和结果放在技能目录之外。
 
 **列表显示 `Agents: not linked` 时**，先打开目标项目，查看 Codex 是否列出了对应技能。我们在没有 Codex 配置目录的环境中看到了这行提示，Codex 仍能从项目目录加载技能。CLI 的宿主检测和 Codex 的实际加载需要分别确认。
 

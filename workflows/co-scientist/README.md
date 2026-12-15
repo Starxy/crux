@@ -11,18 +11,29 @@ npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 ```
 
 ```text
-$co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
-上线前甲组 90/100、乙组 450/900，上线后甲组 720/900、乙组 40/100。
-帮我解释这个现象，区分可计算的事实和待验证的原因，建议明天先做哪项检查。
+$co-scientist 仪表原本稳定在 4，输入切换到 6 时第一次显示 5。
+从 10 切换到 8 时第一次显示 9。每次都先独立复位。
+请持续探索不同解释，比较它们，按反例修订后重新审查。
+如果只能再观测一次，建议怎么选输入？请保存过程，方便我补交读数。
 ```
 
-这道题中，查询构成变化足以解释总体与组内趋势相反，版本优劣仍需另行检验。可在同一案例中查看[分组复算](../../examples/retrieval/README.md)、[开题方案](../../examples/retrieval/proposal.md)、[论文示例](../../examples/retrieval/manuscript.md)和[模拟审稿回复](../../examples/retrieval/revision.md)。
+这是一个简化的模拟问题。完整的[仪表案例](../../examples/sensor/README.md)有九条已知读数、六个留出输入、真实运行记录和可复算的对照。持续研究用七项技能。单独使用主入口时，仍可直接完成课题设计、分析复核和研究笔记等工作。
 
-只装 `co-scientist` 也可以开始。它自带课题设计、分析复核与研究笔记指引。要深入某个环节，可加装下表相应模块。近邻计算和正式计分需要各自模块附带的脚本。
+### 启动完整研究
+
+用 Python 3.10+ 执行下列命令。第一条只检查安装。第二条会消耗已登录的 Codex CLI 配额，仅在确认权限和材料范围后执行。`study-01` 应为新目录。研究者也可以直接在宿主中提出上面的问题，由主入口整理输入并执行。
+
+```bash
+python -I -S .agents/skills/co-scientist/scripts/runtime.py doctor
+python -I -S .agents/skills/co-scientist/scripts/runtime.py start study-01 --goal "仪表从4切到6首读5，从10切到8首读9。每次独立复位。比较多种机制，修订后再审，选下一次输入。" --codex
+python -I -S .agents/skills/co-scientist/scripts/runtime.py report study-01 --out study-01.md
+```
+
+默认最多派发 24 次，允许 2 项同时进行。每个工作任务单独占用调用名额。中断后先查 `status`，保留已完成的工作。投票不全、资源用尽或没有合格版本时报告实际状态。指定模型、加入材料、继续研究与其他宿主的接入方法见[运行指南](../../skills/co-scientist/references/runtime.md)。
 
 ## 一个入口，六个专长
 
-主 Skill [`co-scientist`](../../skills/co-scientist/SKILL.md) 承担 Supervisor 的职责。它保留研究目标、材料边界和研究者意见，读需要的模块，决定下一步。一个宿主即可完成工作。宿主支持且允许分派时，可把容易被已有答案影响的判断交给独立上下文。
+主 Skill [`co-scientist`](../../skills/co-scientist/SKILL.md) 承担 Supervisor 的职责。它制定计划，根据评审积压、路线表现、争议和剩余调用量决定下一步。完整模式把工作分派给独立上下文。宿主只有一个上下文时，明确标为自审。
 
 | 当下的难点 | 可调用的 Skill | 它带回的东西 |
 |---|---|---|
@@ -44,13 +55,33 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 主入口如何调用各模块
 
+```mermaid
+flowchart TD
+  U[研究者的目标、材料和补充意见] --> S[Supervisor 制定计划和调整方向]
+  S --> Q[本地任务队列]
+  Q --> W[并发工作任务]
+  W --> G[生成]
+  W --> R[审查]
+  W --> P[近邻]
+  W --> K[比较和辩论]
+  W --> E[演化]
+  W --> M[元评审]
+  G & R & P & K & E & M --> L[(共享记录和检查点)]
+  L -->|新版本触发审查与近邻更新| Q
+  L -->|可比的候选触发配对和换序裁决| Q
+  L -->|评审、争议和共性反馈| S
+  S -->|可以交付或需要新观测| O[研究综述和下一项检验]
+```
+
+每次收到结果，调度器一起保存产物和依赖它的新任务。即使另一条路线还未结束，先完成的版本也能马上进入审查。运行中的修正先等已派发的工作结清，目标或证据变动后保存旧赛表，按新条件复审。研究记录位于工作目录的 `research.sqlite3`，可导出 JSON 与 Markdown。
+
+### 研究方法与单项使用
+
 ![研究材料交给主入口后可直接形成方案、报告和论文，也可经假设生成、审查、比较与修订后再交付](architecture/co-scientist-architecture.png)
 
 [可编辑的 Draw.io 源文件](architecture/co-scientist-architecture.drawio) · [矢量图](architecture/co-scientist-architecture.svg)
 
-最上方的箭头表示可以直接交付。下方展开假设研究中常见的路径，虚线表示新证据或评审意见如何改变下一步。
-
-主入口在对话或[研究笔记](../../skills/co-scientist/references/notebook.md)中维护当前目标、版本和关键反馈。进入比较前先审查，出现关键反例时回查同一前提关联的其他项。已有充分证据可直接交付，无须启动锦标赛。
+这张图说明方法的组合。上方箭头表示可直接交付的短任务，下方虚线表示评审如何改变下一步。单项委托可以在对话或[研究笔记](../../skills/co-scientist/references/notebook.md)中记录前提和反例。完整运行以任务账本保存历史。
 
 ## 两条可能的路径
 
@@ -59,7 +90,7 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 哪些地方需要程序
 
-两个可选的 Python 脚本只读输入，只用标准库。智能体决定检索范围、如何复核近邻、与谁比较及如何回应分歧。无需计算时直接给出定性分析。
+完整运行时，主入口的[调度程序](../../skills/co-scientist/scripts/runtime.py)负责执行、检查前置条件、防止重复计分和记录用量。两项可独立使用的计算工具也由完整模式调用。所有本地脚本只用 Python 标准库。
 
 - [近邻图](../../skills/co-scientist-proximity/references/graph.md)分别比较机制、预测与检验的字符 TF-IDF 余弦相似度。有现成向量时可用向量召回。在共同目标下逐对审查后才建议分组，保留能被新观测区分的不同版本。
 - [锦标赛](../../skills/co-scientist-ranking/references/tournament.md)验证记录、还原换序票、按顺序计算 Elo，展示有效覆盖与无法互比的组。分数不决定真伪、研究终点或下一轮动作。
@@ -82,4 +113,4 @@ $co-scientist 新检索器上线后总体命中率升了，两个组却各自下
 
 ## 实例与验证
 
-[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [早期试用记录](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)
+[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [真实运行与历史试用](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)
