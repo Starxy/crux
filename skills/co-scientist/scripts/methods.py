@@ -76,6 +76,29 @@ def extend_verification(tx, batch, capacity):
         tx.enqueue("reflection", "verify", f"verify/{batch}/{index}", batch=batch, index=index)
 
 
+def verification_contexts(tx, record):
+    """Separate this batch from the proposal, the decomposer and prior work on this target."""
+    research = tx.s["research"]
+    target = record["target"]
+    checkers = [tx.completed_receipt(item["job"]) for item in record["checks"].values()]
+    owners = [research["ideas"][target].get("job"), record["job"]]
+    receipts = checkers + [tx.completed_receipt(job) for job in owners if job]
+    contexts = {item.get("context") for item in receipts}
+    if not all(contexts):
+        return "unknown"
+    if len(contexts) != len(receipts):
+        return "shared"
+    previous = {item["job"] for item in research["reviews"].get(target, [])}
+    for other in research["investigations"].values():
+        if other["target"] == target and other["job"] != record["job"]:
+            previous.add(other["job"])
+            previous.update(item["job"] for item in other["checks"].values())
+    seen = {tx.completed_receipt(n).get("context") for n in previous}
+    if any(item["context"] in seen for item in checkers):
+        return "shared"
+    return "separate_codex" if all(item.get("provider") == "codex" for item in receipts) else "reported_separate"
+
+
 def receive_verification(tx, job, answer):
     data = job["data"]
     batch = data["batch"]
@@ -86,19 +109,7 @@ def receive_verification(tx, job, answer):
     record["checks"][index] = dict(job=job["id"], result=answer)
     if len(record["checks"]) == record["capacity"]:
         target = record["target"]
-        jobs = [research["ideas"][target].get("job"), record["job"]]
-        jobs += [row["job"] for row in record["checks"].values()]
-        receipts = [tx.completed_receipt(n) for n in jobs if n]
-        contexts = {item.get("context") for item in receipts}
-        if None in contexts or not all(contexts):
-            origin = "unknown"
-        elif len(contexts) != len(receipts):
-            origin = "shared"
-        elif all(item.get("provider") == "codex" for item in receipts):
-            origin = "separate_codex"
-        else:
-            origin = "reported_separate"
-        record["contexts"] = origin
+        record["contexts"] = verification_contexts(tx, record)
         tx.enqueue("reflection", "integrate", f"integrate/{batch}/{len(record['checks'])}",
                    batch=batch, target=target,
                    focus="复核各必要前提，区分未知、支持和反证")

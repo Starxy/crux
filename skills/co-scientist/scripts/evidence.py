@@ -105,34 +105,56 @@ def premise_effect(question, status):
     return "supported" if status == question.get("expected", "supports") else "refuted"
 
 
-def premise_results(batch):
-    for i, question in enumerate(batch.get("questions", [])):
-        answer = batch["checks"].get(str(i), {}).get("result", {})
-        yield question.get("subject", "necessary"), premise_effect(question, answer.get("status"))
+def premise_review(research, key):
+    """Track the same version's outstanding dependencies across separate decompositions."""
+    integrated = {row["batch"]: row["job"] for row in research["reviews"].get(key, [])
+                  if row.get("method") == "integrate"}
+    batches = ((name, batch) for name, batch in research.get("investigations", {}).items()
+               if batch["target"] == key)
+    required, unclear = {}, {}
+    refuted = False
+    # Stored JSON object keys sort lexically. Use the original dispatch order (2 before 10).
+    for name, batch in sorted(batches, key=lambda pair: pair[1]["job"]):
+        # Extensions add checks to the original batch. Only a synthesis queued after them can cover them.
+        latest = max((item["job"] for item in batch["checks"].values()), default=batch["job"])
+        done = integrated.get(name, 0) > latest
+        separate = done and batch.get("contexts") in {"separate_codex", "reported_separate"}
+        for index, question in enumerate(batch["questions"]):
+            identity = (question["premise"].strip(), question["question"].strip(),
+                        question.get("expected", "supports"))
+            check = batch["checks"].get(str(index), {}).get("result", {})
+            effect = premise_effect(question, check.get("status"))
+            subject = question.get("subject", "necessary")
+            if subject == "unclear":
+                unclear[identity] = (question, effect)
+                continue
+            if done:
+                unclear.pop(identity, None)
+            if subject == "necessary":
+                refuted |= effect == "refuted"
+                required[identity] = (question, separate and effect == "supported")
+    pending = [q for q, supported in required.values() if not supported]
+    pending.extend(q for q, _ in unclear.values() if q not in pending)
+    return dict(pending=pending, registered=len(required), refuted=refuted,
+                unclear_conflict=any(effect == "refuted" for _, effect in unclear.values()))
 
 
 def verification_blockers(research, key, rows, needs):
     reasons = []
     by_method = {row.get("method"): row for row in rows}
     observation = by_method.get("observation", {}).get("result", {})
-    if "observation" in needs and not any(ref.get("subject") not in {"unclear", "alternative"}
+    if "observation" in needs and not any(ref.get("subject", "necessary") == "necessary"
                                           for ref in observation.get("evidence", [])):
-        reasons.append("未核查具体观测")
+        reasons.append("未核查具体观测与必要预测的关系")
     simulation = by_method.get("simulation", {})
     if "computed" in needs and not simulation.get("run_observed"):
         reasons.append("需要实算结果和工具记录")
-    batch = research.get("investigations", {}).get(by_method.get("integrate", {}).get("batch"), {})
-    checks = list(premise_results(batch))
-    necessary_results = [effect for subject, effect in checks if subject == "necessary"]
-    contrary = any(item["target"] == key and ("necessary", "refuted") in premise_results(item)
-                   for item in research.get("investigations", {}).values())
-    if ("unclear", "refuted") in checks:
+    checks = premise_review(research, key)
+    if checks["unclear_conflict"]:
         reasons.append("前提反证对象待核，暂不比较")
-    if contrary:
+    if checks["refuted"]:
         reasons.append("独立核查发现必要前提不成立，保留反证并撤回原版")
-    if "independent" in needs and (
-            batch.get("contexts") not in {"separate_codex", "reported_separate"}
-            or any(subject == "unclear" for subject, _ in checks) or set(necessary_results) != {"supported"}):
+    if "independent" in needs and (not checks["registered"] or checks["pending"]):
         reasons.append("必要前提未全部通过分开核查")
     return reasons
 

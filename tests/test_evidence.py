@@ -584,3 +584,112 @@ class MissingSourceChoiceTests(Scenario):
         self.assertEqual(failed["calls"], final["calls"][:len(failed["calls"])])
         self.assertEqual(len(final["samples"][-1]["eligible"]), 2)
         self.assertEqual(final["status"]["status"], "complete")
+
+
+class RepeatedPremises(Scenario):
+    class FollowUp(Scripted):
+        def __init__(self, replacement, *, first="unresolved"):
+            super().__init__(["decompose/H000001", "finish"])
+            self.replacement = replacement
+            self.first = first
+            self.followup = False
+
+        def reply(self, packet):
+            row = super().reply(packet)
+            action = packet["action"]
+            if action == "decompose" and "assessment" in packet["inputs"]["previous"]:
+                self.followup = True
+                known, open_item = row["questions"]
+                row["questions"] = [known]
+                if self.replacement:
+                    row["questions"].append(dict(open_item, **self.replacement))
+            if action == "verify" and packet["inputs"]["question"] != "calibrated?":
+                row["status"] = "supports" if self.followup else self.first
+            return row
+
+    def test_omitting_or_reclassifying_an_unresolved_dependency_cannot_make_a_proposal_eligible(self):
+        for replacement in [None, {"subject": "background"}, {"question": "different question?"}]:
+            with self.subTest(replacement=replacement):
+                self.start(dict(STUDY, requirements=["independent"]), workers=1)
+                run = self.play(self.FollowUp(replacement))
+                self.assertEqual(run["samples"][-1]["eligible"], [])
+                self.assertIn("必要前提", report(run))
+                current = self.inputs(run, "overview")[-1]
+                self.assertIn("reset?", encode(current["pending_premises"]["H000001"]))
+
+    def test_a_new_check_of_the_same_dependency_can_resolve_uncertainty_but_not_erase_a_refutation(self):
+        for first, eligible in [("unresolved", ["H000001"]), ("contradicts", [])]:
+            with self.subTest(first=first):
+                self.start(dict(STUDY, requirements=["independent"]), workers=1)
+                run = self.play(self.FollowUp(dict(question="reset?"), first=first))
+                self.assertEqual(run["samples"][-1]["eligible"], eligible)
+                if eligible:
+                    again = self.inputs(run, "decompose")[-1]["pending_premises"]
+                    self.assertEqual([q["question"] for q in again], ["reset?"])
+                    self.assertNotIn("H000001", self.inputs(run, "overview")[-1]["pending_premises"])
+                for check in self.inputs(run, "verify"):
+                    self.assertNotIn("pending_premises", check)
+                    self.assertNotIn("expected", encode(check))
+                    self.assertNotIn("H000001", encode(check))
+
+    def test_background_or_extrapolation_alone_does_not_check_the_required_prediction(self):
+        class Background(Scripted):
+            def draft(self, packet):
+                result = super().draft(packet)
+                if packet["action"] == "observation":
+                    result["evidence"][0]["subject"] = scope
+                return result
+
+        for scope in ("background", "boundary", "alternative", "unclear", "necessary"):
+            with self.subTest(scope=scope):
+                self.start(dict(STUDY, requirements=["observation"]))
+                run = self.play(Background())
+                self.assertEqual(len(run["samples"][-1]["eligible"]), 2 if scope == "necessary" else 0)
+
+    def test_reusing_the_same_checker_across_rounds_is_not_independent_followup(self):
+        class Reused(self.FollowUp):
+            async def complete(self, packet):
+                result, receipt = await super().complete(packet)
+                if packet["action"] == "verify":
+                    receipt["context"] = "same checker of " + packet["inputs"]["question"]
+                return result, receipt
+
+        self.start(dict(STUDY, requirements=["independent"]), workers=1)
+        run = self.play(Reused(dict(question="reset?")))
+        latest = self.inputs(run, "integrate")[-1]
+        self.assertEqual(latest["contexts"], "shared")
+        self.assertEqual(run["samples"][-1]["eligible"], [])
+        self.assertIn("shared", report(run))
+
+    def test_predecision_can_target_an_unverified_required_dependency(self):
+        self.start(dict(STUDY, requirements=["independent"]), workers=1)
+        run = self.play(Scripted(["finish"]))
+        decision = self.inputs(run, "decide")[0]
+        self.assertEqual(decision["predecision"]["suggested"], "decompose/H000001")
+        self.assertIn("reset?", encode(decision["pending_premises"]["H000001"]))
+        self.assertEqual(run["state"]["research"]["decisions"][0]["choice"], "finish")
+        self.assertEqual(len(self.inputs(run, "decompose")), 2)
+
+    def test_extension_waits_for_a_fresh_synthesis_of_the_added_premise(self):
+        class Supported(Scripted):
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "verify":
+                    answer["status"] = "supports"
+                return answer
+
+        self.start(dict(STUDY, requirements=["independent"]), budget=7, workers=1)
+        worker = Supported()
+        first = self.play(worker)
+        self.assertEqual(len(self.inputs(first, "verify")), 1)
+        self.assertFalse(admitted(first["state"]["research"])[0])
+        with transaction(self.folder) as tx:
+            tx.extend(3, [8])
+        pending = self.play(worker, until=8)
+        self.assertEqual(len(self.inputs(pending, "verify")), 2)
+        self.assertEqual(len(self.inputs(pending, "integrate")), 1)
+        self.assertFalse(pending["samples"][-1]["eligible"])
+        done = self.play(worker)
+        self.assertEqual(len(self.inputs(done, "integrate")), 2)
+        self.assertEqual(done["samples"][-1]["eligible"], ["H000001"])
+        self.assertEqual(done["samples"][:2], pending["samples"])

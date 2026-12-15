@@ -2,7 +2,7 @@
 from collections import Counter
 
 from budget import match_cost, proposal_cost, reservations, review_cost
-from evidence import blocked, validate_requirements
+from evidence import blocked, premise_review, validate_requirements
 from ledger import digest, require
 from protocol import EVIDENCE, check_answer, make_packet, schema
 from outcomes import research_stats
@@ -202,6 +202,9 @@ class Supervisor(Research):
         info = dict(plan=r["plan"], deferred=r["deferred"], blocked=blocked(r), proposals=synopsis(r), progress=progress(r, table),
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
                     previous_decisions=r["decisions"][-3:])
+        if r.get("investigations"):
+            info["pending_premises"] = {key: items for key in r["ideas"] if key not in r["withdrawn"]
+                                        and (items := premise_review(r, key)["pending"])}
         if predictions := contrasts(r):
             info["predictions"] = predictions
         if r.get("source_gap"):

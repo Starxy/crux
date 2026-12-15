@@ -244,6 +244,9 @@ def make_packet(action, inputs, feedback_version=0):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
     instruction = PROMPTS[action]
+    if "pending_premises" in inputs:
+        instruction += ("pending_premises 标出同版尚未通过核查的前提。补核同一前提时沿用原 premise、"
+                        "question 和 expected，不能靠省略、更换命题或改标背景解除。必要前提受反证时应修订候选。")
     if "predictions" in inputs:
         instruction += ("predictions 只对照当前合格版本的点预测。shared 为共同预测，manual 须另外核对。"
                         "most_separating 所列各条件可区分的预测序列对最多，不能依人数或分差投票。"

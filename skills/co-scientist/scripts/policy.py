@@ -65,6 +65,12 @@ def propose_action(r, info, spendable):
         propose("discover", "尚无可核对的外部依据，先找先例或反证")
     for key in targets:
         result = r["reviews"][key][-1]["result"]
+        pending = info.get("pending_premises", {}).get(key, [])
+        verify = f"decompose/{key}"
+        if (pending and "independent" in r.get("requirements", []) and verify not in recent
+                and result["verdict"] != "reject"
+                and not any("撤回" in reason for reason in info["blocked"].get(key, []))):
+            propose(verify, f"{key} 有 {len(pending)} 个前提仍需独立核查。先判断新材料或分开核查能否解决")
         issue = result.get("issue")
         if result.get("severity") in {"major", "critical"}:
             action = {"identification": "decompose", "logic": "decompose", "measurement": "observation",

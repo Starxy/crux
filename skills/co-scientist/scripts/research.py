@@ -1,7 +1,8 @@
 """Durable handoffs between proposal, review, proximity, debate and revision."""
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, premise_capacity, proposal_cost, reservations, review_cost
-from evidence import blocked, necessary, observed_calculation, requested, source_coverage, source_gap
+from evidence import (blocked, necessary, observed_calculation, premise_review, requested,
+                      source_coverage, source_gap)
 from memory import context, for_worker, prior_overview
 from outcomes import track
 from library import attach_search, confirm_leads
@@ -254,6 +255,8 @@ class Research:
                 inputs.update(previous=r["reviews"][key][-1]["result"], focus=data["focus"])
             if action == "decompose":
                 inputs["capacity"] = premise_capacity(tx)
+                if pending := premise_review(r, key)["pending"]:
+                    inputs["pending_premises"] = pending
             if action == "integrate":
                 inputs.update(verification_input(r["investigations"][data["batch"]]))
         elif action in ("opening", "reply", "vote"):
