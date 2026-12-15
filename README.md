@@ -1,12 +1,23 @@
 # Co-Scientist Skills
 
-输入一个现象、一条假设或一组相互矛盾的证据。主 Skill 选择合适的科研方法，提出竞争解释，寻找能推翻它们的观察，给出下一步检验。你可以中途补充证据、否定前提或只调用某一项能力。
+用 `$co-scientist` 从一个研究问题、一组数据或一份已有方案开始。可以只核对一句引文，也可以从文献梳理、课题设计一路做到结果复核和组会汇报。
 
 ```text
 $co-scientist 新检索器上线后总体命中率升了，两个组却各自下降。
 上线前甲组 90/100、乙组 450/900，上线后甲组 720/900、乙组 40/100。
 帮我解释这个现象，区分可计算的事实和待验证的原因，建议明天先做哪项检查。
 ```
+
+[查看复算](examples/retrieval/README.md)和[配对评测开题方案](examples/retrieval/proposal.md)。这个教学案例说明，解释两期汇总指标的变化和判断版本优劣需要不同的证据。
+
+## 从正在做的工作开始
+
+| 需要的产物 | 可以直接提出的请求 | 随包方法 |
+|---|---|---|
+| 选题或开题报告 | 只有两期汇总表和两周时间。哪些问题能回答？要比较版本还缺什么？给出首选方案和备选路径。 | [课题设计](.agents/skills/co-scientist/references/study-design.md) |
+| 文献综述或引文核查 | 只用提供的文章，对照研究对象和指标，指出哪些结论共用同一批数据。 | [证据核查](.agents/skills/co-scientist-reflection/references/evidence.md) |
+| 分析计划或结果核查 | 按固定权重重算两期差异。分开列出已算出的结果和必须有逐条记录才能估计的量。 | [分析与复核](.agents/skills/co-scientist/references/analysis.md) |
+| 科研汇报 | 写一份中文组会报告，先说发现和局限，再给相互竞争的解释和优先验证建议。 | [报告模板](.agents/skills/co-scientist-meta-review/references/report.md) |
 
 ## 看一次实际研究
 

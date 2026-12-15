@@ -21,7 +21,7 @@ Tulu 的中间正确率增加 7.76 个百分点，末位却增加 14.91 个百�
 
 | 待审主张 | 对照的观察 | 判定与保留范围 |
 |---|---|---|
-| H3 只要让模型在读文档前看到问题，就足以消除位置差 | [Liu 等 `4.2](https://aclanthology.org/anthology-files/pdf/tacl/2024.tacl-1.9.pdf#page=8)发现把问题同时置于材料前后改善了键值检索，多文档问答的位置趋势仍在 | `disproved`，撤回充分性主张，保留部分贡献的可能 |
+| H3 只要让模型在读文档前看到问题，就足以消除位置差 | [Liu 等第 4.2 节](https://aclanthology.org/anthology-files/pdf/tacl/2024.tacl-1.9.pdf#page=8)发现把问题同时置于材料前后改善了键值检索，多文档问答的位置趋势仍在 | `disproved`，撤回充分性主张，保留部分贡献的可能 |
 | H2 中间劣势必须依赖检索得到的高相似干扰项 | [Liu 等附录 B–C](https://aclanthology.org/anthology-files/pdf/tacl/2024.tacl-1.9.pdf#page=15)换成随机段落后答题更准，位置困难仍在 | `disproved`，否定必须经过检索这点，不能排除随机段落也相似 |
 | H1 证据位置给正确答案相对特定错答的对数概率比加上固定偏移 | [Hsieh 等表 3](https://aclanthology.org/2024.findings-acl.890.pdf#page=6)与表 5 呈现排序和回答变化，未在固定题目下只改变指定错答的相似度 | `neutral`，无法判断偏移是否固定 |
 | H4 相似干扰会额外加重中间位置的劣势 | Liu 等附录 B 同时换掉一批干扰段 | `neutral`，无法分开具体错答的影响和整体难度 |

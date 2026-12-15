@@ -1,0 +1,5 @@
+period,group,hits,queries
+before,A,90,100
+before,B,450,900
+after,A,720,900
+after,B,40,100
