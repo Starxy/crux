@@ -85,7 +85,29 @@ def terms(text):
             ([word] if word.isascii() or len(word) < 3 else [word[i:i+2] for i in range(len(word)-1)])}
 
 
-def recall(state, query="", targets=(), *, record=None, revision=None, kinds=None, budget=24000):
+def cue(row):
+    """One short pointer into an omitted record. Never present the cue as a conclusion."""
+    body = row["body"]
+    if row["kind"] == "verification":
+        from evidence import premise_effect
+        for i, item in enumerate(body["questions"]):
+            status = body["checks"].get(str(i), {}).get("result", {}).get("status")
+            if premise_effect(item, status) != "supported":
+                return item["question"][:120]
+    if row["kind"] == "match":
+        for vote in body["votes"].values():
+            if weakness := vote["result"].get("weakness"):
+                return weakness[:120]
+    text = body.get("result", body.get("proposal", body))
+    for field in ("objection", "comment", "change_if", "review_check", "next_test", "reason",
+                  "question", "limitations", "claim", "limits", "goal", "text", "method"):
+        if isinstance(text.get(field), str):
+            return text[field][:120]
+    return ""
+
+
+def recall(state, query="", targets=(), *, record=None, revision=None, kinds=None, budget=24000,
+           included_reviews=None):
     """Small histories are lossless. Rank larger ones by topic, dissent, time and coverage."""
     require(budget >= 600, "recall budget must allow a readable excerpt")
     focus, keywords = set(targets), terms(query)
@@ -109,9 +131,18 @@ def recall(state, query="", targets=(), *, record=None, revision=None, kinds=Non
         score = (4 * relevance + 3 * bool(focus.intersection(row["targets"]))
                  + 2 * row["important"] + (row["revision"] == state["revision"])
                  + (row["id"] in {series[0], series[-1]}))
+        if included_reviews and row["kind"] == "review" and row["revision"] == state["revision"]:
+            key = row["targets"][0]
+            latest = state["research"]["reviews"][key][-1]
+            if row["body"]["job"] == latest["job"] and included_reviews.get(key) == latest["result"]:
+                # Keep the job, method and provenance. The result already has its own field.
+                row = dict(row, body=dict(row["body"], result=dict(see="reviews", target=key)))
+                body = encode(row["body"])
         scored.append((score, i, row, body))
     chosen, used, shortened = [], 0, 0
+    pending = []
     for score, _, row, body in sorted(scored, reverse=True):
+        original = row
         cost = len(encode(row))
         if not record and cost > min(budget, 6500):
             # Keep the trace identifier and an excerpt near the match, never silently truncate.
@@ -121,15 +152,27 @@ def recall(state, query="", targets=(), *, record=None, revision=None, kinds=Non
                                       length=len(body), sha256=digest(row["body"])))
             cost = len(encode(row))
         if not record and used + cost > budget:
+            pending.append(original)
             continue
-        shortened += int("excerpt" in row["body"])
+        if row is not original:
+            pending.append(original)
+            shortened += 1
         used += cost
         chosen.append(row)
+    # The lookup index is a separate, bounded allowance. Preserve the original text budget.
+    index, remaining = [], min(budget // 6, 3600)
+    for row in pending:
+        hint = dict(id=row["id"], cue=cue(row), important=row["important"])
+        cost = len(encode(hint)) + 1
+        if cost <= remaining:
+            index.append(hint)
+            remaining -= cost
     return dict(records=chosen, counts=dict(counts), total=len(rows), omitted=len(rows)-len(chosen),
-                shortened=shortened, query=query, current_revision=state["revision"])
+                shortened=shortened, index=index, unindexed=len(pending)-len(index),
+                query=query, current_revision=state["revision"])
 
 
-def context(state, job):
+def context(state, job, reviews=None):
     """No ratings, jury history or answers enter neutral checks or initial parallel proposals."""
     action, data = job["action"], job["data"]
     if action in ("overview", "feedback", "decide"):
@@ -145,4 +188,4 @@ def context(state, job):
         return None
     query = data.get("focus") or data.get("route") or ""
     targets = data.get("parents", []) or ([data["target"]] if "target" in data else [])
-    return recall(state, query, targets, kinds=kinds | {"intervention", "hold"})
+    return recall(state, query, targets, kinds=kinds | {"intervention", "hold"}, included_reviews=reviews)

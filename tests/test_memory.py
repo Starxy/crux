@@ -328,3 +328,49 @@ class MemoryTests(Scenario):
         checks = [row for row in self.inputs(run, "review") if row["proposal"]["title"] == "delayed"]
         self.assertEqual(len(checks), 1)
         self.assertEqual(checks[0]["study"]["searches"][0]["status"], "empty")
+
+    def test_the_same_latest_review_does_not_crowd_out_earlier_records(self):
+        class Detailed(Scripted):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] in ("review", "recheck"):
+                    result["objection"] = packet["action"] + "-" + str(len(self.packets)) + "批次偏差" * 880
+                return result
+
+        self.start()
+        run = self.play(Detailed(["recheck/H000001", "recheck/H000002"] * 2))
+        inputs = self.inputs(run, "overview")[-1]
+        memory = inputs["memory"]
+        self.assertEqual(memory["counts"]["review"], 6)
+        self.assertEqual(memory["omitted"], 0)
+        self.assertEqual(memory["shortened"], 0)
+        for key, rows in run["state"]["research"]["reviews"].items():
+            refs = [row for row in memory["records"] if row["kind"] == "review" and key in row["targets"]]
+            self.assertEqual(len(refs), len(rows))
+            for item in rows:
+                self.assertEqual(encode(inputs).count(item["result"]["objection"]), 1)
+            ref = next(row["body"] for row in refs if row["body"]["job"] == rows[-1]["job"])
+            self.assertEqual(ref["result"], {"see": "reviews", "target": key})
+            self.assertEqual(inputs["reviews"][key], rows[-1]["result"])
+
+    def test_overflow_keeps_traceable_objection_cues_and_says_how_many_are_missing(self):
+        from memory import recall
+        self.start()
+        snap = self.play(Scripted(["recheck/H000001"] * 4))
+        state = snap["state"]
+        for i, row in enumerate(state["research"]["reviews"]["H000001"]):
+            row["result"].update(objection=f"premise {i} is sensitive to temperature. " + "测量" * 3500,
+                                 severity="major")
+        data = recall(state, kinds={"review"}, budget=3600)
+        self.assertGreater(data["omitted"], 0)
+        self.assertGreater(data["shortened"], 0)
+        index = data["index"]
+        self.assertTrue(index)
+        self.assertEqual(len(index) + data["unindexed"], data["omitted"] + data["shortened"])
+        self.assertTrue(any("sensitive to temperature" in row["cue"] for row in index))
+        for row in index:
+            original = recall(state, record=row["id"])["records"][0]
+            self.assertEqual(original["id"], row["id"])
+            self.assertIn(row["cue"], original["body"]["result"]["objection"])
+            self.assertLessEqual(len(row["cue"]), 120)
+        self.assertLess(len(encode(index)), 700)

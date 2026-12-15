@@ -269,7 +269,7 @@ class Research:
         if "overview" not in inputs and action in ("generate", "evolve", "decide", "recheck"):
             if previous := prior_overview(s):
                 inputs["prior_overview"] = previous
-        memory = context(s, job)
+        memory = context(s, job, inputs.get("reviews"))
         if memory:
             inputs["memory"] = memory
             if action in ("decide", "feedback", "overview", "evolve"):
