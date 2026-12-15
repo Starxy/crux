@@ -161,5 +161,5 @@ if __name__ == "__main__":
         with args.out.open("x", encoding="utf-8", newline="\n") as out:
             out.write(content)
     else:
-        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
         print(content, end="")
