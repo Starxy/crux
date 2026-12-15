@@ -157,3 +157,33 @@ class CliTest(unittest.TestCase):
         entry.write_text(entry.read_text(encoding="utf-8") + "\nchange\n", encoding="utf-8")
         self.assertIn("differ", self.cli_run("claim", "--worker", "w", success=False))
         self.assertEqual(self.cli_run("status")["usage"]["calls"], 0)
+
+
+    def test_changed_engine_code_blocks_a_new_task_but_not_inspection(self):
+        self.cli_run("init", "--goal", "verify")
+        source = self.cli.parent / "methods.py"
+        source.write_text(source.read_text(encoding="utf-8") + "\n# different code\n", encoding="utf-8")
+        self.assertIn("runtime", self.cli_run("claim", "--worker", "w", success=False))
+        self.assertEqual(self.cli_run("status")["usage"]["calls"], 0)
+        self.assertTrue(self.cli_run("export")["state"]["config"]["engine"])
+        self.assertEqual(self.cli_run("audit")["attempts"], {})
+
+
+    def test_reuse_compatible_windows_execution_without_global_changes(self):
+        from unittest.mock import patch
+        import runtime
+        self.cli_run("init", "--goal", "verify")
+        folder = self.work / self.folder
+        with patch("shutil.which", return_value="codex.exe"), patch.object(
+                runtime.Codex, "check_shell", return_value=dict(default=False, prefer_mxc=True)) as check:
+            first = runtime.local_worker(folder, platform="nt")
+            self.assertEqual(first.options(), ["-c", "features.prefer_mxc=true"])
+            self.assertEqual(runtime.local_worker(folder, platform="nt").options(), first.options())
+            check.assert_called_once()
+        self.assertEqual(self.cli_run("status")["usage"]["calls"], 0)
+        self.assertTrue(self.cli_run("audit")["shell_probe"]["prefer_mxc"])
+        self.folder = "另一题"
+        self.cli_run("init", "--goal", "verify")
+        with patch("shutil.which", return_value="codex.exe"), patch.object(
+                runtime.Codex, "check_shell", return_value=dict(default=True, prefer_mxc=None)):
+            self.assertEqual(runtime.local_worker(self.work / self.folder, platform="nt").options(), [])

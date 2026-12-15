@@ -53,6 +53,14 @@ CREATE TABLE samples (at_call INTEGER PRIMARY KEY, data TEXT NOT NULL);
 """
 
 
+JOB_STATES = ("ready", "running", "failed", "unknown", "done", "superseded")
+
+
+def state_hash(state, jobs):
+    """Check local consistency, not authenticity against someone rewriting the whole database."""
+    return digest(dict(state=state, jobs=jobs))
+
+
 def create(folder, config):
     root = Path(folder).resolve()
     limit, workers = config["limit"], config["workers"]
@@ -61,7 +69,7 @@ def create(folder, config):
     points = config.get("points", [])
     require(all(type(i) is int and 0 < i <= limit for i in points)
             and points == sorted(set(points)), "checkpoints must increase within the limit")
-    state = dict(config=config, revision=1, phase="running", paused=False, feedback=[],
+    state = dict(config=config, integrity_version=1, revision=1, phase="running", paused=False, feedback=[],
                  limit=limit, workers=workers, points=points, issued=0, captured=[])
     root.mkdir(parents=True, exist_ok=False)
     db = sqlite3.connect(root / "research.sqlite3")
@@ -70,6 +78,8 @@ def create(folder, config):
         db.execute("INSERT INTO state VALUES (1, ?)", (encode(state),))
         db.execute("INSERT INTO events(at,kind,data) VALUES (?,?,?)",
                    (time.time(), "created", encode(config)))
+        db.execute("INSERT INTO events(at,kind,data) VALUES (?,?,?)",
+                   (time.time(), "state_hash", encode(state_hash(state, []))))
         db.commit()
     finally:
         db.close()
@@ -87,6 +97,7 @@ def transaction(folder, *, write=True):
         tx = Ledger(db)
         yield tx
         if write:
+            tx.seal()
             db.execute("UPDATE state SET data=? WHERE id=1", (encode(tx.s),))
         db.commit()
     finally:
@@ -97,6 +108,18 @@ class Ledger:
     def __init__(self, db):
         self.db = db
         self.s = decode(db.execute("SELECT data FROM state WHERE id=1").fetchone()[0])
+        row = db.execute("SELECT data FROM events WHERE kind='state_hash' ORDER BY id DESC LIMIT 1").fetchone()
+        self.last_hash = decode(row[0]) if row else None
+        if self.last_hash or "integrity_version" in self.s:
+            require(self.last_hash == state_hash(self.s, self.jobs(*JOB_STATES)), "ledger state or queue changed")
+
+    def seal(self):
+        if "integrity_version" in self.s:
+            current = state_hash(self.s, self.jobs(*JOB_STATES))
+            if current != self.last_hash:
+                self.db.execute("INSERT INTO events(at,kind,data) VALUES (?,?,?)",
+                                (time.time(), "state_hash", encode(current)))
+                self.last_hash = current
 
     def event(self, kind, **data):
         self.db.execute("INSERT INTO events(at,kind,data) VALUES (?,?,?)",
@@ -274,7 +297,7 @@ class Ledger:
                 call[field] = decode(call[field]) if call[field] else None
             calls.append(call)
         return dict(state=self.s, status=self.status(), calls=calls,
-                    jobs=self.jobs("ready", "running", "failed", "unknown", "done", "superseded"),
+                    jobs=self.jobs(*JOB_STATES),
                     events=[dict(row, data=decode(row["data"])) for row in
                             self.db.execute("SELECT * FROM events ORDER BY id")],
                     samples=[decode(row[0]) for row in

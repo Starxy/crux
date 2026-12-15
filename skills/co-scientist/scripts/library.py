@@ -118,6 +118,16 @@ def intake(study, project, libraries, query, public=()):
             register(study, records, term, "crossref")
     return study
 
+
+def corroborates(lead, check):
+    missing = {"?", "-", "unknown", "n/a", "na", "none", "null", "未知", "不明", "无", "待核", "未提供"}
+    fields = ("locator", "origin", "version", "quote")
+    return (check["status"] == "matched" and lead["kind"] != "metadata"
+            and all(lead[field].strip().casefold() not in missing for field in fields)
+            and check["location"].strip().casefold() not in missing
+            and lead["quote"] in check["quote"])
+
+
 def confirm_leads(tx, batch, job, checks):
     """Corroboration is an observation about two sessions, not a proof of entailment."""
     from evidence import successful_tool
@@ -130,8 +140,7 @@ def confirm_leads(tx, batch, job, checks):
     records = []
     for item in checks:
         lead = batch["leads"][item["id"]]
-        if (not corroborated or item["status"] != "matched" or lead["kind"] == "metadata"
-                or item["quote"] != lead["quote"] or item["quote"].strip().lower() == "unknown"):
+        if not corroborated or not corroborates(lead, item):
             continue
         text = lead["quote"]
         external = lead["kind"] in {"article", "abstract", "database"}

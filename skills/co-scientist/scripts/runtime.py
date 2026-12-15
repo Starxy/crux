@@ -1,6 +1,7 @@
 """Run a research study in its own directory. No model calls without explicit --codex."""
 import argparse
 import asyncio
+import os
 import re
 import sqlite3
 import sys
@@ -15,7 +16,7 @@ from dispatcher import drive
 from ledger import create, decode, digest, encode, require, transaction
 from library import intake
 from memory import recall
-from protocol import prompt
+from protocol import engine_hash, prompt
 from report import report, audit
 from supervisor import check_study, Single, Supervisor
 
@@ -124,7 +125,7 @@ def initialize(args):
     require(not args.single or workers == 1, "single author requires one worker")
     config = dict(mode="single" if args.single else "team", study=study, study_hash=digest(study),
                   project=str(project), profile=args.profile, model=args.model, skills=flow.skills,
-                  ablate=args.ablate, prefer_mxc=args.prefer_mxc,
+                  ablate=args.ablate, prefer_mxc=args.prefer_mxc, engine=engine_hash(),
                   limit=args.calls, workers=workers,
                   points=sorted(set([*args.at, args.calls])))
     create(args.folder, config)
@@ -134,9 +135,36 @@ def initialize(args):
 
 def load_flow(tx):
     config = tx.s["config"]
+    if "engine" in config:
+        require(config["engine"] == engine_hash(), "runtime changed since initialization")
     flow = Single() if config["mode"] == "single" else Supervisor()
     require(flow.skills == config["skills"], "installed methods differ from the original study")
     return flow
+
+
+def local_worker(folder, platform=os.name):
+    """Test command startup once before using paid Windows tasks. Never hold a database lock during I/O."""
+    with transaction(folder, write=False) as tx:
+        config, probe = tx.s["config"], tx.s.get("shell_probe")
+    worker = Codex(config["model"], project=config.get("project"), profile=config.get("profile"),
+                   prefer_mxc=config.get("prefer_mxc", False))
+    if platform != "nt" or worker.prefer_mxc:
+        return worker
+    if not probe:
+        result = worker.check_shell()
+        with transaction(folder) as tx:
+            if "shell_probe" not in tx.s:
+                tx.s["shell_probe"] = result
+                tx.event("shell_probe", **result)
+            probe = tx.s["shell_probe"]
+    if not probe["default"]:
+        if probe["prefer_mxc"]:
+            worker.prefer_mxc = True
+            print("Default command probe failed. Using the working MXC preference for this study.",
+                  file=sys.stderr)
+        else:
+            print("Windows command startup not confirmed. Check tool receipts.", file=sys.stderr)
+    return worker
 
 
 def control(tx, args):
@@ -184,7 +212,7 @@ def control(tx, args):
 def main():
     args = parse()
     if args.command == "doctor":
-        info = dict(installed=Supervisor().skills, calculators="verified", model_calls=0)
+        info = dict(installed=Supervisor().skills, calculators="verified", engine=engine_hash(), model_calls=0)
         if args.check_shell:
             info["shell"] = Codex(project=args.project, profile=args.profile).check_shell()
         output(info)
@@ -193,10 +221,8 @@ def main():
         initialize(args)
     if args.command in {"run", "start"}:
         with transaction(args.folder, write=False) as tx:
-            config = tx.s["config"]
             flow = load_flow(tx)
-            worker = Codex(config["model"], project=config.get("project"), profile=config.get("profile"),
-                           prefer_mxc=config.get("prefer_mxc", False))
+        worker = local_worker(args.folder)
 
         def show(item):
             packet = item["packet"]

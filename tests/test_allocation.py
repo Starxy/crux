@@ -193,3 +193,29 @@ class AllocationTests(Scenario):
         self.assertEqual(data["overrides"] + data["accepted"], data["decisions"])
         self.assertEqual(data["parallel_decisions"], 0)
         self.assertIn("资源分配", report(snap))
+
+
+    def test_same_choices_and_budget_learn_from_method_output_when_all_have_been_tried(self):
+        for productive in ("debate", "premises"):
+            class Outcomes(Scripted):
+                expansions = 0
+
+                def reply(self, packet):
+                    answer = super().reply(packet)
+                    if packet["action"] == "review":
+                        work = packet["inputs"]["proposal"]["work"]
+                        if productive not in work:
+                            answer["contribution"].update(kind="uncertain")
+                    if answer.get("choice") == "expand":
+                        self.expansions += 1
+                        answer.update(focus=f"angle {self.expansions}",
+                                      methods=[["expansion"], ["literature"], []][self.expansions - 1])
+                    return answer
+            self.start(budget=48)
+            run = self.play(Outcomes(["expand"] * 3 + ["finish"]))
+            choice = self.inputs(run, "decide")[2]
+            self.assertEqual(choice["progress"]["untried"]["generate"], [])
+            self.assertEqual(choice["predecision"]["methods"]["generate"], productive)
+            self.assertEqual(self.inputs(run, "generate")[-1]["methods"], [productive])
+            self.assertEqual(choice["progress"]["methods"][productive]["reviewed"], 1)
+            self.assertIn("method_basis", choice["predecision"])

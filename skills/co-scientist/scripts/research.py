@@ -193,9 +193,10 @@ class Research:
             rules = {k: r["plan"][k] for k in ("constraints", "comparison", "risks")}
             if job["role"] == "ranking":
                 # Preserve the original source text. Strip attribution from instructions.
-                study = {k: v if k in {"sources", "cases"} else anonymous(v)
-                         for k, v in r["study"].items()}
-                inputs["study"] = dict(study, plan=anonymous(rules))
+                names = [row["reviewer"] for row in r["scientists"]]
+                study = {k: v if k in {"sources", "cases"} else anonymous(v, names)
+                         for k, v in r["study"].items() if k not in {"searches", "scientist"}}
+                inputs["study"] = dict(study, plan=anonymous(rules, names), requirements=r["requirements"])
             else:
                 inputs["plan"] = rules
         if action == "plan" and r["ideas"]:
@@ -204,7 +205,7 @@ class Research:
             inputs.update(queries=data["queries"], prior=synopsis(r))
         elif action == "confirm":
             batch = r["searches"][data["batch"]]
-            leads = {k: {f: v for f, v in row.items() if f != "use"} for k, row in batch["leads"].items()}
+            leads = {k: {f: v for f, v in row.items() if f not in {"use", "quote"}} for k, row in batch["leads"].items()}
             inputs = dict(study={"resources": r["study"].get("resources", {})}, leads=leads)
         elif action == "generate":
             prior = synopsis(r)

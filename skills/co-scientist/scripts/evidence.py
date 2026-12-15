@@ -11,17 +11,23 @@ def requested(study, plan=None):
     needs = set(study.get("requirements", ()))
     needs.update((plan or {}).get("requirements", ()))
     for field in ("goal", "criterion"):
-        for sentence in re.split(r"[。.!！?？\n；;]", study[field].lower()):
+        for sentence in re.split(r"[。.!！?？\n；;，,]|但(?:是)?|(?:\bbut\b)", study[field].lower()):
             if re.search(r"不(?:需要?|要求|必|用)|无须|无需|not required|no need", sentence):
                 continue
             if not re.search(r"必须|务必|须先|才(?:能|可)|要求|强制|方可|must|required|before (?:entry|comparison)", sentence):
                 continue
-            if re.search(r"已核实来源|核实[的过]?来源|验证[的过]?来源|引用来源|可核验来源|verified sources?", sentence):
+            if re.search(r"已核实来源|核实(?:的|过|本地|外部)?来源|验证[的过]?来源|引用来源|可核验来源|verified sources?", sentence):
                 needs.add("sources")
             if re.search(r"查新|新颖性|novelty|prior art", sentence):
                 needs.add("novelty")
             if re.search(r"外部|联网|外文文献|在线检索|external|web search", sentence):
                 needs.add("external")
+            if re.search(r"独立(?:核查|检查|验证)(?:关键|必要)?前提|independently verify (?:the )?premises", sentence):
+                needs.add("independent")
+            if re.search(r"实际(?:计算|复算|运行仿真)|实算结果|actual computation", sentence):
+                needs.add("computed")
+            if re.search(r"观测评审|观测审查|observation review", sentence):
+                needs.add("observation")
     if "original" in needs:
         needs.add("novelty")
     if needs.intersection({"novelty", "external"}):
@@ -63,8 +69,12 @@ def verification_blockers(research, key, rows, needs):
         reasons.append("需要实算结果和工具记录")
     batch = research.get("investigations", {}).get(by_method.get("integrate", {}).get("batch"), {})
     statuses = [item["result"]["status"] for item in batch.get("checks", {}).values()]
-    if "contradicts" in statuses:
-        reasons.append("独立核查发现必要前提不成立")
+    contrary = any(
+        batch_row["target"] == key and any(item["result"]["status"] == "contradicts"
+                                           for item in batch_row["checks"].values())
+        for batch_row in research.get("investigations", {}).values())
+    if contrary:
+        reasons.append("独立核查发现必要前提不成立，保留反证并撤回原版")
     if "independent" in needs and (
             batch.get("contexts") not in {"separate_codex", "reported_separate"}
             or len(statuses) != len(batch.get("questions", ())) or set(statuses) != {"supports"}):
@@ -111,8 +121,10 @@ def blocked_by(research, key):
 def blocked(research):
     return {k: reasons for k in research["ideas"] if (reasons := blocked_by(research, k))}
 
+
 def audit_evidence(research, successes, jobs):
     from ledger import digest
+    from library import corroborates
     study = research["study"]
     for key, meta in study.get("catalog", {}).items():
         text = study.get("sources", {}).get(key, "")
@@ -123,9 +135,10 @@ def audit_evidence(research, successes, jobs):
         if meta.get("verification") == "corroborated":
             find, check = [successes[j] for j in meta["jobs"]]
             require(find["packet"]["action"] == "discover" and check["packet"]["action"] == "confirm"
-                    and any(lead["quote"] == text and lead["locator"] == meta["locator"]
-                            for lead in find["result"]["leads"])
-                    and any(row["status"] == "matched" and row["quote"] == text
+                    and any(row["id"] == f"L{i}" and lead["quote"] == text
+                            and all(lead[field] == meta[field] for field in ("kind", "locator", "version", "origin"))
+                            and corroborates(lead, row)
+                            for i, lead in enumerate(find["result"]["leads"], 1)
                             for row in check["result"]["checks"]), "source confirmation changed")
     for key, rows in research["reviews"].items():
         for row in rows:

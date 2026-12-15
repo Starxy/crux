@@ -143,14 +143,17 @@ def select_pair(r, graph, table):
     return None
 
 
-def anonymous(value):
+def anonymous(value, names=()):
     if isinstance(value, list):
-        return [anonymous(v) for v in value]
+        return [anonymous(v, names) for v in value]
     if isinstance(value, dict):
         # Never rewrite verbatim evidence, source identifiers or requested forecast IDs.
-        return {k: v if k in {"source", "quote", "case_id", "value"} else anonymous(v)
+        return {k: v if k in {"source", "quote", "case_id", "value"} else anonymous(v, names)
                 for k, v in value.items()}
     if isinstance(value, str):
+        for name in names:
+            if len(name.strip()) > 1:
+                value = re.sub(re.escape(name.strip()), "评审者", value, flags=re.IGNORECASE)
         return re.sub(r"(?<![a-zA-Z0-9])H[0-9]{6}(?![0-9])|"
                       r"候选(?:方案|假设)?\s*#?\s*[0-9]+(?![0-9.])|"
                       r"(?:(?:研究者|科学家|用户)(?:提交的)?)?原案", "该版本", value)
@@ -162,13 +165,17 @@ def ballot(r, match, reverse):
     exhibits = []
     for pos, key in zip("AB", match["pair"]):
         proposal = r["ideas"][key]["proposal"]
+        # Archived v1 exhibits retained the initial verdict. Current packets expose the arguments only.
+        omit = {"uptake", "contribution"}
+        if "requirements" in r:
+            omit.update({"verdict", "safety", "issue", "severity", "disposition", "novelty"})
         data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change", "work", "uptake"}},
                     review={k: v for k, v in r["reviews"][key][-1]["result"].items()
-                            if k not in {"uptake", "contribution"}})
+                            if k not in omit})
         for step in ("opening", "reply"):
             if step in match:
                 data[step] = match[step][pos]
-        exhibits.append(anonymous(data))
+        exhibits.append(anonymous(data, [item["reviewer"] for item in r.get("scientists", [])]))
     return dict(zip("AB", reversed(exhibits) if reverse else exhibits))
 
 

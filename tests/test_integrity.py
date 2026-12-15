@@ -1,0 +1,78 @@
+"""Regression tests for contradictory evidence, durable provenance and blind ballots."""
+from copy import deepcopy
+
+from test_methods import Scenario
+from test_supervisor import Scripted, STUDY
+from ledger import transaction, encode
+from report import audit
+from tournament import admitted
+
+
+class IntegrityTests(Scenario):
+    def test_a_more_favorable_check_cannot_silently_erase_a_counterexample(self):
+        class Changed(Scripted):
+            checks = 0
+
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "verify":
+                    self.checks += 1
+                    answer["status"] = "contradicts" if self.checks <= 4 else "supports"
+                return answer
+
+        self.start(dict(STUDY, requirements=["independent"]))
+        run = self.play(Changed(["decompose/H000001", "finish"]))
+        self.assertEqual(len(run["state"]["research"]["investigations"]), 3)
+        self.assertFalse(admitted(run["state"]["research"])[0])
+        self.assertIn("反证", encode(run["samples"][-1]["blocked"]["H000001"]))
+
+    def test_posthoc_edits_to_the_provenance_or_debate_are_detected(self):
+        self.start()
+        run = self.play(Scripted(["leader", "finish"]))
+        for mutate in (
+            lambda r: r["plan"].update(question="forged question"),
+            lambda r: r["decisions"][0].update(focus="replaced"),
+            lambda r: r["matches"][0]["opening"].update(A="replaced"),
+            lambda r: r["edges"][0].update(score=1),
+            lambda r: r["origins"]["H000003"].update(first="child1 mechanism"),
+            lambda r: r["ideas"]["H000003"].update(parents=[]),
+        ):
+            copy = deepcopy(run)
+            mutate(copy["state"]["research"])
+            with self.subTest(mutate=mutate), self.assertRaises(ValueError):
+                audit(copy)
+
+    def test_an_edited_on_disk_queue_is_detected_before_a_new_claim(self):
+        import sqlite3
+        from contextlib import closing
+        self.start()
+        self.play(Scripted(), until=2)
+        with closing(sqlite3.connect(self.folder / "research.sqlite3")) as db, db:
+            db.execute("UPDATE jobs SET name='tampered' WHERE id=(SELECT MAX(id) FROM jobs)")
+        with self.assertRaisesRegex(ValueError, "ledger"):
+            with transaction(self.folder) as tx:
+                tx.claim(self.flow, "next")
+
+
+    def test_judges_read_objections_and_quotes_but_not_review_labels_or_reviewer_names(self):
+        class Named(Scripted):
+            def reply(self, packet):
+                answer = super().reply(packet)
+                if packet["action"] == "review" and packet["inputs"]["scientist_reviews"]:
+                    answer.update(check="reviewer-seven verified the phase shift", objection="sampling lag")
+                return answer
+        self.start(budget=42)
+        self.play(Scripted())
+        row = dict(target="H000001", reviewer="reviewer-seven", expertise="timing",
+                   conflict="none", recommendation="revise", comment="check lag",
+                   change_if="matched", evidence=[])
+        with transaction(self.folder) as tx:
+            self.flow.change(tx, {"review": row})
+        snap = self.play(Named())
+        judge = self.inputs(snap, "vote")[-1]
+        self.assertIn("sampling lag", encode(judge))
+        self.assertIn("phase shift", encode(judge))
+        self.assertNotIn("reviewer-seven", encode(judge))
+        for exhibit in judge["exhibits"].values():
+            for field in ("verdict", "severity", "contribution", "disposition", "safety", "issue"):
+                self.assertNotIn(field, exhibit["review"])

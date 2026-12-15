@@ -4,7 +4,7 @@ from html import escape
 
 from attribution import contributions
 from evidence import audit_evidence, blocked_by
-from ledger import digest, require
+from ledger import digest, require, state_hash
 from outcomes import research_stats
 from protocol import check_answer
 from tournament import admitted, calculator, rankings
@@ -112,6 +112,9 @@ def audit(snap):
                                 child_matches=sum("record" in m and bool(set(m["pair"]) & set(children))
                                                   for m in r["matches"]),
                                 decisions=[d["choice"] for d in r["decisions"]], standings=table))
+    last_hash = next((e["data"] for e in reversed(events) if e["kind"] == "state_hash"), None)
+    if "integrity_version" in s or last_hash:
+        require(last_hash == state_hash(s, snap["jobs"]), "ledger state or queue changed")
     policies = [row["policy"] for row in dispatch.values() if "competition" in row["policy"]]
     decisions = [c for c in successes.values() if c["packet"]["action"] == "decide"
                  and "predecision" in c["packet"]["inputs"]]
@@ -124,6 +127,7 @@ def audit(snap):
                                              for c in decisions),
                       deferred=sum(e["kind"] == "deferred" for e in events))
     return dict(status=snap["status"], revisions=history, allocation=allocation,
+                shell_probe=s.get("shell_probe"),
                 feedback_versions=len(s["feedback"]),
                 overview_dispatches=overviews, reported_use=uptake,
                 feedback_dispatches=uses, distinct_weights=len(weights), peak_inflight=peak,

@@ -145,3 +145,33 @@ class WorkerTests(unittest.TestCase):
         with patch("shutil.which", return_value="codex.exe"):
             args = Codex(prefer_mxc=True).options()
         self.assertEqual(args, ["-c", "features.prefer_mxc=true"])
+
+
+    def test_cli_search_events_with_two_transport_ids_do_not_drop_the_answer(self):
+        start = b'{"type":"thread.started","thread_id":"one"}\n{"type":"turn.started"}\n'
+        body = (b'{"type":"item.started","item":{"id":"item_1","type":"web_search","id":"ws_1"}}\n'
+                b'{"type":"item.completed","item":{"id":"item_1","type":"web_search","id":"ws_1",'
+                b'"action":{"type":"search","query":"private"}}}\n')
+        end = (b'{"type":"item.completed","item":{"type":"agent_message","text":"{\\"ok\\":true}"}}\n'
+               b'{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5}}\n')
+        result, receipt = parse_events(start + body + end)
+        self.assertTrue(result["ok"])
+        self.assertEqual(receipt["tools"], {"web_search": 1})
+        self.assertEqual(receipt["tokens"], 15)
+        self.assertNotIn("private", encode(receipt))
+        for bad in [body.replace(b"web_search", b"agent_message"),
+                    body.replace(b'"id":"ws_1"', b'"type":"web_search"'),
+                    b'{"type":"item.completed","item":{"type":"web_search","action":'
+                    b'{"id":"one","type":"web_search","id":"two"}}}\n']:
+            with self.assertRaises(WorkerError):
+                parse_events(start + bad + end)
+        with self.assertRaises(WorkerError):
+            parse_events(start + body + end.replace(b'{\\"ok\\":true}', b'{\\"id\\":1,\\"id\\":2}'))
+
+    def test_only_successful_commands_count_as_observed_calculations(self):
+        events = [dict(type="thread.started", thread_id="private"), dict(type="turn.started"),
+                  dict(type="item.completed", item=dict(type="command_execution", exit_code=1)),
+                  dict(type="item.completed", item=dict(type="agent_message", text='{"ok":true}')),
+                  dict(type="turn.completed", usage={})]
+        _, receipt = parse_events("\n".join(map(encode, events)).encode())
+        self.assertEqual(receipt["tool_failures"], {"command_execution": 1})

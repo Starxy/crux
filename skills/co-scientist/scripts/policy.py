@@ -2,7 +2,7 @@
 from collections import Counter
 
 from budget import match_cost, proposal_cost, review_cost
-from methods import for_action
+from methods import GENERATION, for_action
 
 
 def signals(stats):
@@ -89,15 +89,27 @@ def propose_action(r, info, spendable):
     relevant = Counter({name: values["candidates"] for name, values in stats["issues"].items()})
     common = relevant.most_common(1)[0][0] if relevant else None
     generation = "literature" if common in {"novelty", "evidence"} else "expansion"
-    if generation not in stats["untried"]["generate"] and stats["untried"]["generate"]:
-        generation = stats["untried"]["generate"][0]
+    untried = stats["untried"]["generate"]
+    if untried:
+        if generation not in untried:
+            generation = untried[0]
+        method_basis = "优先给尚未使用的生成方法一次机会，主持者可依适用性改选"
+    else:
+        # Smooth sparse observations with one success and one miss. These are local signals only.
+        def yield_estimate(method):
+            data = stats["methods"][method]
+            return ((1 + data["new_mechanisms"]) / (2 + data["reviewed"]),
+                    (1 + data["admitted"]) / (2 + data["reviewed"]), method == generation)
+        generation = max(GENERATION, key=yield_estimate)
+        method_basis = "按已审版本带来的合格新机制比例、再按入赛比例建议。各加一次成功和失败，合用时分别记录"
+
     evolution = {"feasibility": "feasibility", "measurement": "feasibility",
                  "logic": "simplify", "novelty": "diverge"}.get(common, "strengthen")
     if flags["failed_children"]:
         evolution = "diverge"
     return dict(suggested=ordered[0], alternatives=ordered[1:5], reasons=reasons[:5],
                 spendable=spendable, costs=prices(r, choices, info.get("next_pair")),
-                methods=dict(generate=generation, evolve=evolution), signals=flags)
+                methods=dict(generate=generation, evolve=evolution), method_basis=method_basis, signals=flags)
 
 
 def selection(answer, inputs, kind):

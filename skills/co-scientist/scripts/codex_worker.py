@@ -1,5 +1,6 @@
 """One Codex CLI conversation per job in the researcher's project."""
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,38 @@ from ledger import decode, digest, encode, require
 from protocol import prompt
 
 
+def decode_event(line):
+    # Some CLI versions flatten both a transport id and a search id onto the same item.
+    # Neither is consumed. Keep answers, evidence, status and all other JSON fields strict.
+    repaired = []
+
+    def pairs(entries):
+        record = dict(entries)
+        if len(record) != len(entries):
+            ids = [value for key, value in entries if key == "id"]
+            require(record.get("type") == "web_search" and len(ids) == 2
+                    and len(entries) == len(record) + 1
+                    and all(value is None or isinstance(value, str) for value in ids),
+                    "ambiguous event")
+            del record["id"]
+            repaired.append(record)
+        return record
+
+    def invalid(_):
+        raise ValueError("nonfinite value")
+
+    try:
+        event = json.loads(line, object_pairs_hook=pairs, parse_constant=invalid)
+        require(isinstance(event, dict) and isinstance(event.get("type"), str), "invalid event")
+        if repaired:
+            require(len(repaired) == 1 and event.get("item") is repaired[0]
+                    and event["type"] in {"item.started", "item.updated", "item.completed"},
+                    "ambiguous event")
+        return event
+    except (ValueError, TypeError) as exc:
+        raise WorkerError("invalid Codex event envelope", unknown=True) from exc
+
+
 def parse_events(raw):
     final, thread, usage = None, None, None
     started, warnings = False, 0
@@ -19,7 +52,7 @@ def parse_events(raw):
     for line in raw.splitlines():
         if not line.strip():
             continue
-        item = decode(line)
+        item = decode_event(line)
         event = item.get("type")
         if event == "thread.started":
             thread = item.get("thread_id")
@@ -37,7 +70,8 @@ def parse_events(raw):
             elif kind not in {"reasoning", "todo_list", "plan_update"}:
                 # JSONL item types evolve. Keep counts only, never commands or tool payloads.
                 tools[kind] += 1
-                if data.get("status") in ("failed", "declined", "cancelled") or data.get("error"):
+                if (data.get("status") in ("failed", "declined", "cancelled", "canceled")
+                        or data.get("error") or data.get("exit_code") not in (None, 0)):
                     failures[kind] += 1
         if event == "turn.completed":
             usage = item.get("usage", {})
@@ -82,7 +116,8 @@ class Codex:
         """Opt-in, read-only Windows startup check. Never change the saved sandbox or approval mode."""
         require(platform == "nt", "this shell diagnostic is specific to Windows")
         shell = shutil.which("powershell.exe")
-        require(shell, "Windows PowerShell not found")
+        if not shell:
+            return dict(default=None, prefer_mxc=None)
 
         def probe(settings):
             command = [self.command, *settings, "sandbox", "--include-managed-config",

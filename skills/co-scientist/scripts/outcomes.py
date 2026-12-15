@@ -47,16 +47,18 @@ def research_stats(r, table):
     affected = defaultdict(set)
     for key, item in r["ideas"].items():
         for method in item["proposal"].get("work", {}):
-            data = methods.setdefault(method, dict(attempts=0, admitted=0, distinct=0,
+            data = methods.setdefault(method, dict(attempts=0, reviewed=0, admitted=0, distinct=0,
                                                    new_mechanisms=0, repeated=0))
             data["attempts"] += 1
+            data["reviewed"] += int(bool(r["reviews"].get(key)))
             data["admitted"] += int(key in ids)
             kind = credits[key]["kind"]
             data["distinct"] += int(key in ids and kind not in {"wording", "uncertain"})
             data["new_mechanisms"] += int(key in ids and kind == "new_mechanism")
             data["repeated"] += int(key in aliases or kind in {"wording", "elaboration", "parameter"})
     for data in methods.values():
-        data["new_fraction"] = round(data["new_mechanisms"] / data["attempts"], 3)
+        data["new_fraction"] = (round(data["new_mechanisms"] / data["reviewed"], 3)
+                                if data["reviewed"] else None)
     for key, rows in r["reviews"].items():
         for row in rows:
             result = row["result"]

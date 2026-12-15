@@ -228,3 +228,39 @@ class HostLookup(Scripted):
         context = "one" if self.condition == "same_context" else str(self.serial)
         activity = {} if self.condition == "missing_tool" else {"mcp_tool_call": 1}
         return self.reply(packet), dict(tokens=7, context=context, tools=activity)
+
+
+class IndependentSourceTests(Scenario):
+    def test_independent_retrieval_locates_the_passage_without_receiving_the_answer(self):
+        class Independent(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "confirm":
+                    result["checks"][0].update(quote="The shared data are described.")
+                return result
+        self.start(dict(STUDY, requirements=["external", "novelty"]))
+        snap = self.play(Independent("working"))
+        confirm = self.inputs(snap, "confirm")[0]
+        self.assertNotIn("shared data", encode(confirm))
+        self.assertIn("https://example.org/x", encode(confirm))
+        self.assertEqual(len(snap["samples"][-1]["eligible"]), 2)
+
+    def test_a_placeholder_locator_or_version_is_not_a_verified_source(self):
+        class Missing(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "discover":
+                    result["leads"][0].update(locator="unknown", origin="unknown")
+                return result
+        self.start(dict(STUDY, requirements=["external"]))
+        run = self.play(Missing("working"))
+        self.assertFalse(run["samples"][-1]["eligible"])
+        self.assertEqual(run["state"]["research"]["study"]["searches"][-1]["status"], "unverified")
+
+    def test_explicit_conditions_survive_a_negation_in_another_clause(self):
+        from evidence import requested
+        needs = requested(dict(STUDY, goal="不用联网，但必须核实本地来源、独立核查前提并实际计算。"))
+        self.assertEqual(set(needs), {"sources", "independent", "computed"})
+        needs = requested(dict(STUDY, goal="必须核查外部文献，不需要独立核查前提。"))
+        self.assertEqual(set(needs), {"external", "sources"})
+        self.assertFalse(requested(dict(STUDY, goal="不需要核实来源，但必须提出独立的新实验。")))
