@@ -2,13 +2,34 @@
 from collections import Counter
 from html import escape
 
-from attribution import contributions
 from evidence import SUBJECTS, audit_evidence, blocked_by, premise_effect, source_coverage
 from ledger import digest, require, state_hash
 from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
 from protocol import check_answer
 from tournament import admitted, calculator, rankings
+
+
+def decision_outcomes(revision, research, jobs, successes, credits):
+    """Only immediate follow-ups are attributable to this decision, not the entire downstream study."""
+    ids = set(admitted(research)[0])
+    proposals = {item["job"]: key for key, item in research["ideas"].items() if item.get("job")}
+    for decision in research["decisions"]:
+        if "scheduled" not in decision:
+            continue
+        tasks = []
+        for number in decision["scheduled"]:
+            job = jobs[number]
+            require(job["revision"] == revision and number > decision["job"], "invalid decision handoff")
+            task = dict(job=number, action=job["action"], status=job["status"])
+            if number in proposals:
+                key = proposals[number]
+                task.update(proposal=key, eligible=key in ids, contribution=credits[key]["kind"])
+            elif number in successes and "verdict" in successes[number]["result"]:
+                task.update(target=job["data"]["target"], verdict=successes[number]["result"]["verdict"])
+            tasks.append(task)
+        yield dict(revision=revision, job=decision["job"], choice=decision["choice"],
+                   suggested=decision["suggested"], superseded=decision["superseded"], tasks=tasks)
 
 
 def audit(snap):
@@ -91,6 +112,7 @@ def audit(snap):
         active += change
         peak = max(peak, active)
     require(peak <= s["workers"], "overlapping worker count exceeds limit")
+    outcomes = []
     if s.get("research"):
         replay = calculator("ranking")
         for record in [*s.get("history", []), dict(revision=s["revision"], research=s["research"])]:
@@ -118,8 +140,10 @@ def audit(snap):
                 require(exhibits[0] == {"A": exhibits[1]["B"], "B": exhibits[1]["A"]},
                         "exhibits not swapped")
             children = [k for k, idea in r["ideas"].items() if idea["parents"]]
+            stats = research_stats(r, table)
+            outcomes.extend(decision_outcomes(record["revision"], r, jobs, successes, stats["contributions"]))
             history.append(dict(revision=record["revision"], candidates=len(r["ideas"]),
-                                contributions=contributions(r), strategy=research_stats(r, table),
+                                contributions=stats["contributions"], strategy=stats,
                                 reviews=sum(map(len, r["reviews"].values())), edges=len(r["edges"]),
                                 children=children, matches=sum("record" in m for m in r["matches"]),
                                 child_matches=sum("record" in m and bool(set(m["pair"]) & set(children))
@@ -133,7 +157,7 @@ def audit(snap):
                  and "predecision" in c["packet"]["inputs"]]
     agreed = sum(c["result"]["choice"] == c["packet"]["inputs"]["predecision"]["suggested"]
                  for c in decisions)
-    allocation = dict(assessed_dispatches=len(policies),
+    allocation = dict(assessed_dispatches=len(policies), outcomes=outcomes,
                       contested_dispatches=sum(row["competition"] for row in policies),
                       decisions=len(decisions), accepted=agreed, overrides=len(decisions)-agreed,
                       parallel_decisions=sum(c["packet"]["inputs"]["allocation"]["concurrent"]
@@ -205,6 +229,11 @@ def report(snapshot):
         for key, meta in study["catalog"].items():
             lines.append(f"- {prose(key)}　{prose(meta['kind'])}　{prose(meta.get('title', ''))}"
                          f"　{prose(meta['locator'])}　{prose(meta['accessed'])}")
+            if meta.get("quote_match") == "passage":
+                lines.append("  - 复读原段包含首次摘录。已保留较长原段，需核对否定、限定和上下文。")
+            if meta.get("quote_match") == "inline_math":
+                lines.append("  - 仅去掉行内公式分隔符和紧邻分隔符的内侧空白后，两次摘录一致。"
+                             "两版摘录均保留在检索记录中。")
     if not r:
         lines.extend(["", "## 单助手对照", ""])
         if s.get("baseline"):
@@ -336,10 +365,19 @@ def report(snapshot):
             for item in s["feedback"]:
                 if item["revision"] == s["revision"]:
                     lines.append(f"- 反馈 {item['version']}　" + prose(item["result"]["review_check"]))
+            links = {item["job"]: item["tasks"] for item in info["allocation"]["outcomes"]}
             for d in r["decisions"]:
                 suggestion = (f"（建议 {prose(d['suggested'])}）" if "suggested" in d else "")
                 status = "，条件已变，未执行" if d.get("superseded") else ""
                 lines.append(f"- `{d['choice']}`{suggestion}　" + prose(d["reason"]) + status)
+                for task in links.get(d["job"], []):
+                    detail = ""
+                    if task.get("proposal"):
+                        eligible = "具备资格" if task["eligible"] else "当前未入赛"
+                        detail = f"　{task['proposal']}（{eligible}，{prose(task['contribution'])}）"
+                    elif task.get("verdict"):
+                        detail = f"　{task['target']}（{task['verdict']}）"
+                    lines.append(f"  - 直接安排任务 {task['job']}　{task['action']}　{task['status']}{detail}")
     if info["reported_use"]:
         lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。"]
         for call in snapshot["calls"]:

@@ -172,7 +172,7 @@ def blocked(research):
 
 def audit_evidence(research, successes, jobs):
     from ledger import digest
-    from library import corroborates
+    from library import corroborates, quote_match, registered_passage
     study = research["study"]
     for key, meta in study.get("catalog", {}).items():
         text = study.get("sources", {}).get(key, "")
@@ -183,9 +183,11 @@ def audit_evidence(research, successes, jobs):
         if meta.get("verification") == "corroborated":
             find, check = [successes[j] for j in meta["jobs"]]
             require(find["packet"]["action"] == "discover" and check["packet"]["action"] == "confirm"
-                    and any(row["id"] == f"L{i}" and lead["quote"] == text
+                    and any(row["id"] == f"L{i}"
+                            and (registered_passage(lead, row) if "quote_match" in meta else lead["quote"]) == text
                             and all(lead[field] == meta[field] for field in ("kind", "locator", "version", "origin"))
                             and corroborates(lead, row)
+                            and ("quote_match" not in meta or meta["quote_match"] == quote_match(lead, row))
                             for i, lead in enumerate(find["result"]["leads"], 1)
                             for row in check["result"]["checks"]), "source confirmation changed")
     for key, rows in research["reviews"].items():

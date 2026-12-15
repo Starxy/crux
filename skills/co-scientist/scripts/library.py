@@ -119,13 +119,42 @@ def intake(study, project, libraries, query, public=()):
     return study
 
 
+def quote_match(lead, check):
+    """Compare literal passages. A rendered formula may have lost its paired inline delimiters."""
+    first, second = lead["quote"], check["quote"]
+    if first == second:
+        return "exact"
+    if first and first in second:
+        # Do not promote a substring of a different variable or number to a verified excerpt.
+        left = r"(?<![A-Za-z0-9_])" if re.match(r"[A-Za-z0-9_]", first) else ""
+        right = r"(?![A-Za-z0-9_])" if re.search(r"[A-Za-z0-9_]$", first) else ""
+        if first[0].isdigit():
+            left += r"(?<![-+−])(?<!\d[.,])"
+        if first[-1].isdigit():
+            right += r"(?![.,]\d)"
+        if re.search(left + re.escape(first) + right, second):
+            return "passage"
+    if lead["kind"] in {"article", "abstract"}:
+        def render(text):
+            # Keep signs, variables, units, punctuation and every space inside the expression.
+            return re.sub(r"\\\([ \t]*([^\\()\r\n]+?)[ \t]*\\\)", r"\1", text)
+        if render(first) == render(second):
+            return "inline_math"
+    return None
+
+
+def registered_passage(lead, check):
+    # Preserve the longer reading, including negation and scope outside the original selection.
+    return check["quote"] if quote_match(lead, check) == "passage" else lead["quote"]
+
+
 def corroborates(lead, check):
     missing = {"?", "-", "unknown", "n/a", "na", "none", "null", "未知", "不明", "无", "待核", "未提供"}
     fields = ("locator", "origin", "version", "quote")
     return (check["status"] == "matched" and lead["kind"] != "metadata"
             and all(lead[field].strip().casefold() not in missing for field in fields)
             and check["location"].strip().casefold() not in missing
-            and lead["quote"] in check["quote"])
+            and quote_match(lead, check) is not None)
 
 
 def confirm_leads(tx, batch, job, checks):
@@ -142,12 +171,13 @@ def confirm_leads(tx, batch, job, checks):
         lead = batch["leads"][item["id"]]
         if not corroborated or not corroborates(lead, item):
             continue
-        text = lead["quote"]
+        text = registered_passage(lead, item)
         external = lead["kind"] in {"article", "abstract", "database"}
         records.append(dict(kind=lead["kind"], locator=lead["locator"], title=lead["title"],
                             version=lead["version"], origin=lead["origin"], location=item["location"],
                             sha256=digest(text), text=text, external=external,
-                            verification="corroborated", jobs=[batch["job"], job]))
+                            verification="corroborated", quote_match=quote_match(lead, item),
+                            jobs=[batch["job"], job]))
     return records
 
 

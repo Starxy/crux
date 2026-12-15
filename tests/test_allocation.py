@@ -239,3 +239,19 @@ class AllocationTests(Scenario):
             self.assertEqual(proposal["methods"], chosen or ["debate"])
             self.assertNotIn("focus", self.inputs(snap, "generate")[0])
             self.assertNotIn("nonlinearity", str(self.inputs(snap, "generate")[1]))
+
+    def test_decision_trace_distinguishes_a_recommendation_from_jobs_and_later_admission(self):
+        self.start(budget=30)
+        worker = Scripted(["branch/H000001", "finish"])
+        partial = self.play(worker, 13)
+        row = audit(partial)["allocation"]["outcomes"][0]
+        self.assertEqual(row["choice"], "branch/H000001")
+        self.assertEqual({task["action"] for task in row["tasks"]}, {"generate", "evolve"})
+        self.assertEqual(sorted(task["status"] for task in row["tasks"]), ["done", "ready"])
+        self.assertEqual(sum(t.get("eligible") is True for t in row["tasks"]), 0)
+        complete = self.play(worker)
+        outcome = audit(complete)["allocation"]["outcomes"][0]
+        self.assertEqual({q["proposal"] for q in outcome["tasks"]}, {"H000003", "H000004"})
+        self.assertTrue(all(q["eligible"] for q in outcome["tasks"]))
+        self.assertEqual([q["job"] for q in outcome["tasks"]], [q["job"] for q in row["tasks"]])
+        self.assertIn("直接安排", report(complete))

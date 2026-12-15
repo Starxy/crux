@@ -479,3 +479,56 @@ class IndependentSourceTests(Scenario):
             if scope == "necessary" and verdict == "contradicts":
                 self.assertIn("符合前提", report(snap))
                 self.assertIn("外推边界", report(snap))
+
+    def test_web_math_markup_is_distinct_from_a_changed_or_local_quote(self):
+        from library import corroborates
+        plain = "Test H0: a=0 and b=1."
+        markup = r"Test H0: \( a=0 \) and \(b=1\)."
+        lead = dict(kind="article", origin="handbook", version="2026", locator="§2 p.3", quote=plain)
+        check = dict(status="matched", quote=markup, location="§2 p.3")
+        self.assertTrue(corroborates(lead, check))
+        self.assertTrue(corroborates(dict(lead, quote=markup), dict(check, quote=plain)))
+        self.assertFalse(corroborates(dict(lead, kind="file"), check))
+        for changed in (markup.replace("b=1", "b=-1"), markup.replace("a=0", "a≠0"),
+                        markup.replace("H0", "not H0"), markup.replace("a=0", "a=2"),
+                        markup.replace("and", "or"), markup.replace(r"\)", "")):
+            self.assertFalse(corroborates(lead, dict(check, quote=changed)))
+        self.assertFalse(corroborates(lead, dict(check, status="different")))
+
+        class Markup(HostLookup):
+            def reply(self, packet):
+                data = super().reply(packet)
+                if packet["action"] == "discover":
+                    data["leads"][0].update(lead)
+                if packet["action"] == "confirm":
+                    data["checks"][0].update(check)
+                return data
+
+        self.start(dict(STUDY, requirements=["external"]))
+        snap = self.play(Markup("working"))
+        r = snap["state"]["research"]
+        catalog = r["study"]["catalog"]
+        key = next(iter(catalog))
+        self.assertEqual(catalog[key]["quote_match"], "inline_math")
+        self.assertEqual(r["study"]["sources"][key], plain)
+        self.assertEqual(next(iter(r["searches"].values()))["checks"][0]["quote"], markup)
+        self.assertIn("公式分隔符", report(snap))
+
+    def test_keep_the_independently_read_context_and_reject_partial_numbers(self):
+        from library import corroborates
+        lead = dict(kind="article", origin="handbook", version="2026", locator="§2 p.3", quote="a=1")
+        check = dict(status="matched", quote="a=10", location="§2 p.3")
+        for value in ("a=10", "a=1.01", "a=1e6", "beta=1", "a=1,500"):
+            self.assertFalse(corroborates(lead, dict(check, quote=value)), value)
+
+        class Context(HostLookup):
+            def reply(self, packet):
+                result = super().reply(packet)
+                if packet["action"] == "confirm":
+                    result["checks"][0]["quote"] = "No shared data were validated."
+                return result
+
+        self.start(dict(STUDY, requirements=["external"]))
+        snap = self.play(Context("working"))
+        for full in self.inputs(snap, "full"):
+            self.assertIn("No shared data were validated.", full["study"]["sources"].values())

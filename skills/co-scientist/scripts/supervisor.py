@@ -245,13 +245,14 @@ class Supervisor(Research):
                           suggested=suggested, followed=suggested == answer["choice"],
                           concurrent=concurrent, superseded=stale)
             r["decisions"].append(record)
-            tx.event("decision", **record)
-            if stale:
-                return
-            s["continued"] = False
+            if not stale:
+                s["continued"] = False
             act, *keys = answer["choice"].split("/")
-            if act == "wait":
+            if stale or act == "wait":
+                record["scheduled"] = []
+                tx.event("decision", **record)
                 return
+            earlier = {j["id"] for j in tx.jobs("ready")}
             if act == "batch":
                 for i, task in enumerate(answer["batch"]):
                     name = f"batch/{job['id']}/{i}"
@@ -283,6 +284,8 @@ class Supervisor(Research):
                 arrange(tx, self.frontier(r))
             else:
                 queue(tx, "overview", job["id"], reason=answer["reason"])
+            record["scheduled"] = [j["id"] for j in tx.jobs("ready") if j["id"] not in earlier]
+            tx.event("decision", **record)
         elif action == "overview":
             stage = job["data"].get("stage", "final")
             r["overviews"].append(dict(result=answer, job=job["id"], reason=job["data"]["reason"],
