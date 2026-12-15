@@ -1,17 +1,15 @@
-# 论文依据
+# 资料与证据
 
-| 来源 | 查阅位置 | 用途 |
-|---|---|---|
-| Gottweis 等，[Accelerating scientific discovery with Co-Scientist](https://www.nature.com/articles/s41586-026-10644-y)，Nature (2026) | Fig. 1、Methods | 核对角色分工、研究者参与和假设演化 |
-| [Supplementary Information](https://static-content.springer.com/esm/art%3A10.1038%2Fs41586-026-10644-y/MediaObjects/41586_2026_10644_MOESM1_ESM.pdf) | Note 3 消融、Note 8 伪代码、Note 9 示例提示 | 分辨公开的设计思路和本项目自行选择的规则 |
+Co-Scientist Skills 借鉴了 Co-Scientist 围绕同一科学问题生成、质疑、比较和修订假设的思路。Crux 自行编写各项操作说明、研究实例与本地计算规则。使用时只需[技能目录](../.agents/skills/)，研究者不需要准备特定出版物。
 
-本机曾核对以下 PDF 的 SHA-256。使用 Skill 无须下载论文。原件和第三方项目源码不纳入技能包。
+## 研究资料从哪里来
 
-- `papers/Co-Scientist-Nature-2026.pdf`  —  `351f49d89d2f4f4ed84eed4225c09cc95470c41aa3becd0aa3e06b3bd8ba54c3`
-- `papers/Co-Scientist-Supplementary.pdf`  —  `e5595509a10da6e4d24c7df399d0f60e922d628cf1647df3880f8b0ba1c93fbc`
+- **研究者提供的材料**。保留版本、文件与位置，注明哪些内容是观测、解释或计划。未公开的题目、稿件和数据按授权范围使用。
+- **检索所得的证据**。引用实际读到的部分，标明作者、年份、版本和支持该论断的图表或章节。摘要、转述和原始数据分别标注。查不到的主张留作待核。
+- **计算与模拟**。标明数据范围、输入、复算方法和限制，区分合成数据、真实观测和拟议实验。相同数据的多次分析应能追溯到共同来源。
 
-## 随包的英文片段
+[核查一条论断](../.agents/skills/co-scientist-reflection/references/evidence.md)给出核引方法。[长文档问答报告](../examples/long-context/report.md)展示如何在文中定位读到的原表，并将复算指标与作者报告的指标分开。
 
-2026-12-15 核对 Note 8 伪代码中的 10 条短提示（PDF 第 58–61 页）与 Note 9 的 8 段长示例（第 62–69 页）。按[角色和方法](../docs/02-论文机制与复现要点.md)索引。原文来自 Gottweis 等上述论文的补充材料，遵循 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。各角色的索引保留出处、许可与排版处理说明。资料只作方法参考，工具、检索和研究权限由宿主及用户决定。
+## 开发与历史
 
-[校验清单](../tests/paper_prompts.json)按文件记录角色、Note、PDF 页码与 SHA-256。仓库单元测试会检查片段原始字节。本机有上述补充材料和 `pdftotext` 时，再从对应页提取 UTF-8 文本，仅略过空白后匹配整段，覆盖跨页续文。2026-12-15 的本机核查中，18 段都能在所列页内匹配。
+这里保存维护说明，技能运行不读取此目录。第三方项目、下载的资料和私有研究记录留在各自获准的位置，不放入分发包。旧版的文献摘录、署名、许可和校验记录可在历史提交 `b3fde15` 查阅。旧版试用只说明当时发生的事情，当前能力以[验收记录](../docs/04-本地启动与验收.md)为准。

@@ -1,2 +1,0 @@
-Refine [Hypothesis3] to make it simpler and
-more testable.
