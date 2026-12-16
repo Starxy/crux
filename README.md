@@ -3,87 +3,94 @@
 </h1>
 
 <p align="center">
-  <strong>数据支持什么结论？下一步该验证什么？</strong><br>
-  Crux 让通用智能体持续探索假设、核查证据，并和你一起修订研究方案与论文。
+  <strong>同一个现象有几种解释，下一次实验该怎么做？</strong><br>
+  Crux 把 Co-Scientist 带到你的研究项目中，帮助你提出竞争假设、核查证据，并用新观测修订判断。
 </p>
 
 <p align="center">
   <a href="#快速开始">快速开始</a> ·
-  <a href="#科研工作流">3 套工作流</a> ·
-  <a href="#技能目录">7 项技能</a> ·
-  <a href="examples/README.md">案例库</a>
+  <a href="#科研工作流">科研工作流</a> ·
+  <a href="#如何持续研究">如何持续研究</a> ·
+  <a href="examples/README.md">案例库</a> ·
+  <a href="docs/install.md">安装指南</a>
 </p>
 
 ## 快速开始
 
-准备好 Git 和 [Node.js 22.20+](https://nodejs.org/)，确认能读取本仓库后，在研究项目目录里运行以下命令。
+在研究项目目录中运行以下命令，为 Codex 安装整套 Co-Scientist。需要 Git 和 [Node.js 22.20+](https://nodejs.org/)。
 
 ```bash
 npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 ```
 
-[主入口和六个模块](workflows/co-scientist/README.md#开始使用)一起安装到当前项目。其他宿主和本地安装见[安装指南](docs/install.md)。
+安装后，向 **`$co-scientist`** 提出研究问题。主入口负责选择和调度六个模块。使用 Claude Code、Cursor 或本地源码时，见[其他安装方式](docs/install.md)。
 
-### AI 只看抽血时间能预测病情吗？
+### AI 只看抽血时间就能预测病情吗？
 
 ```text
 $co-scientist
-我们用模型预测脓毒症患者的病情
-是否会在未来 24 小时内恶化。
+我们训练了一个模型，预测脓毒症患者的病情是否会在未来 24 小时内恶化。
+即使隐藏全部化验结果，只保留抽血时间，模型仍然有不错的预测能力。
 
-即使只保留抽血时间，隐藏化验结果，
-模型仍然有不错的预测能力。
-
-模型究竟学到了什么？
-如何设计实验来验证你的解释？
+模型可能学到了什么？怎样设计实验来区分这些解释？
 ```
 
 ### 衰老会在细胞之间传播吗？
 
 ```text
 $co-scientist
-我们观察血管组织切片时发现，
-衰老细胞往往成片聚集，很少单独出现。
+我们观察血管组织切片时发现，衰老细胞往往成片聚集，很少单独出现。
 
-是衰老细胞加速了周围细胞的衰老，
-还是同一处损伤让这些细胞一起衰老？
-
-如何区分这两种解释？
+是衰老细胞加速了周围细胞的衰老，还是同一处损伤让这些细胞一起衰老？
+如果只能再做一次观测，什么结果最能区分这两种解释？
 ```
-
-[查看 Co-Scientist 的课题设计指南](skills/co-scientist/references/study-design.md)
 
 ## 科研工作流
 
-每套工作流都说明要准备哪些材料、如何组合技能，以及怎样检查结果。
+| 你手上有什么 | 可以请 Co-Scientist 做什么 | 工作流 |
+| --- | --- | --- |
+| 研究方向、文献或初步数据 | 把问题收窄到一个可验证的主张，确定对照、关键测量和判据 | [课题设计](workflows/study-design/README.md) |
+| 一个反常现象，或几种都说得通的解释 | 并列各自的预测，寻找反例，选出最能区分机制的下一项检验 | [假设研究](workflows/co-scientist/README.md) |
+| 原稿、数据和审稿意见 | 核对每项结论的依据，修改正文，逐条回复审稿人 | [论文写作与返修](workflows/manuscript-revision/README.md) |
 
-| 任务 | 可以这样问 |
+三种工作流共用同一个入口。只需要核对一条引用或改写一段摘要时，注明材料范围和交付格式即可。
+
+## 如何持续研究
+
+让 Co-Scientist 保留研究记录，就能在拿到新数据后接着上一次的判断往下做。
+
+```text
+$co-scientist
+接着上次的研究。这次补测的数据在 follow-up.csv，测量误差为 ±0.5。
+请逐项对照上次保存的预测。哪些解释需要撤回，哪些还无法区分？
+保留原版，写清每处修改的证据和下一次最值得做的检验。
+```
+
+主持者把问题、证据和评价标准传给需要的模块。修订后的假设保留与原版的关系，重新接受审查。多种解释仍与数据相容时，研究记录会保留分歧和各自的改判条件。
+
+<details>
+<summary><strong>查看主入口与六个模块的分工</strong></summary>
+
+| 角色 | 负责的判断 |
 | --- | --- |
-| [课题设计](workflows/study-design/README.md) | 我只有两期汇总数据。请设计一次有对照的评测，写成[开题方案](examples/retrieval/proposal.md)。 |
-| [假设研究](workflows/co-scientist/README.md) | 两种模型都准确预测了 30 个读数。只再测一次，[怎样区分它们](examples/instrument/report.md)？ |
-| [论文返修](workflows/manuscript-revision/README.md) | 13 条记录就代表 13 个人吗？请核对原始数据，[修改摘要并回复审稿人](examples/poster/README.md)。 |
+| [主持 · Supervisor](skills/co-scientist/SKILL.md) | 当前最值得查什么？何时并行探索、等待新证据或结束？ |
+| [生成 · Generation](skills/co-scientist-generation/SKILL.md) | 哪些不同机制都能解释当前现象？ |
+| [审查 · Reflection](skills/co-scientist-reflection/SKILL.md) | 关键前提有证据吗？哪些反例会推翻它？ |
+| [近邻 · Proximity](skills/co-scientist-proximity/SKILL.md) | 两种说法只是换了措辞，还是能给出不同预测？ |
+| [比较 · Ranking](skills/co-scientist-ranking/SKILL.md) | 在共同标准下能否分出优先级？证据不足时应保留哪些分歧？ |
+| [演化 · Evolution](skills/co-scientist-evolution/SKILL.md) | 如何回应反例？修订后哪些预测发生了变化？ |
+| [元评审 · Meta-review](skills/co-scientist-meta-review/SKILL.md) | 不同评审反复指出了什么问题？下一轮应该怎样检查？ |
 
-## 技能目录
+[架构与模块交接](workflows/co-scientist/README.md#主入口如何调用各模块) · [研究方法与证据边界](docs/02-研究方法与边界.md)
 
-这 7 项技能（Agent Skills）共同组成一套系统。完整的 [Co-Scientist 研究循环](workflows/co-scientist/README.md#主入口如何调用各模块)让多个任务并行提出、审查和比较假设。修订版重新参赛，评审意见传入后续任务。可加入新证据、暂停或从已有记录续研。
+</details>
 
-研究时可以指定本地资料库、外部文献和已接入的计算工具。主持者根据证据缺口、不同方向的进展和剩余资源选择下一步。补交材料后可以回查原判断，重审受影响的假设。证据还不足以选出一种解释时，可以[对照各自的预测，选择一次最有用的补测](examples/research-loop/decision/README.md)。
+**运行条件**　持续调度需要 Python 3.10+ 和 SQLite。自动执行使用已登录的 Codex CLI，会消耗模型额度。启动前明确可访问的材料、工具和调用预算。进度、证据与旧版本保存在研究目录中。
 
-[运行与续研](skills/co-scientist/references/runtime.md) · [检索与查新](skills/co-scientist/references/sources.md) · [补交观测的案例](examples/research-loop/README.md) · [调度与验收](docs/05-Co-Scientist调度与验收.md)
+[启动、暂停与续研](skills/co-scientist/references/runtime.md) · [接入文献与本地资料](skills/co-scientist/references/sources.md) · [检查安装](docs/install.md#确认安装结果)
 
-| 技能 | 用途 |
-| --- | --- |
-| [co-scientist](skills/co-scientist/SKILL.md) | 设计课题、分派任务、记录判断和证据，接收研究者纠正并续研 |
-| [co-scientist-generation](skills/co-scientist-generation/SKILL.md) | 提出不同解释，列出各自的预测和推翻条件 |
-| [co-scientist-reflection](skills/co-scientist-reflection/SKILL.md) | 核对引文、寻找反例、审读稿件和回复审稿人 |
-| [co-scientist-proximity](skills/co-scientist-proximity/SKILL.md) | 找出重复假设，辨别相似解释的预测差异 |
-| [co-scientist-ranking](skills/co-scientist-ranking/SKILL.md) | 比较备选方案，判断哪项检验值得优先做 |
-| [co-scientist-evolution](skills/co-scientist-evolution/SKILL.md) | 根据反例修订假设，保留旧版本和修订理由 |
-| [co-scientist-meta-review](skills/co-scientist-meta-review/SKILL.md) | 梳理评审意见与分歧，撰写综述、研究报告和论文 |
+## 项目与贡献
 
-## 参与贡献
+Crux 以 Agent Skills 实现 [Co-Scientist](workflows/co-scientist/README.md) 的研究方法。欢迎贡献可复核的研究案例、工作流和方法改进。请附上可公开的输入材料、预期判断和验证方式。
 
-Crux 目前收录了 [Co-Scientist](workflows/co-scientist/README.md) 的独立实现。欢迎用现有技能组合新的工作流，也欢迎引入 Scientist-Two 等其他科研智能体的方法。请附上示例输入、预期结果和复核方法。
-
-- [添加技能与工作流](docs/03-工程设计.md) · [本地检查与验收](docs/04-本地启动与验收.md)
-- [工作流设计](docs/01-建设方案.md) · [研究方法与边界](docs/02-研究方法与边界.md) · [资料来源](references/README.md)
+[工作流设计](docs/01-建设方案.md) · [开发约定](docs/03-工程设计.md) · [本地验收](docs/04-本地启动与验收.md) · [参考资料](references/README.md)
