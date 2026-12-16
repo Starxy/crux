@@ -41,7 +41,8 @@ def revision_score(truth, answer):
                 errors[key] = abs(math.log10(value) - observed[key])
         means = {layer: fmean(fmean(errors[k] for k in keys) for keys in rows) if rows else None
                  for layer, rows in groups.items()}
-        return dict(loss=fmean(means.values()) if available else None, layers=means, invalid_points=invalid)
+        return dict(loss=fmean(means.values()) if available else None, layers=means, invalid_points=invalid,
+                    invalid_rate=invalid / len(predictions) if predictions else None)
 
     if set(answer) not in ({"Tpre"}, {"Tpre", "T1"}, {"Tpre", "T1", "T2"}):
         raise ValueError("expected consecutive frozen versions")
@@ -134,14 +135,42 @@ def loss(problem, truth, answer):
     raise ValueError("unknown question")
 
 
+def materials_changed(a, b):
+    return a["materials"] != b["materials"] or a.get("releases") != b.get("releases")
+
+
+def changed_between(versions, a, b):
+    return any(materials_changed(a, v) for v in versions.values() if a["calls"] < v["calls"] <= b["calls"])
+
+
+def compute_changes(first, second=None):
+    """Within one arm, or paired change in G1 minus G2 loss across the same observations."""
+    arms = [first] if second is None else [first, second]
+    checkpoints = [{v["calls"]: v for v in versions.values()} for versions in arms]
+    changes = []
+    for start, end in ((12, 24), (24, 48)):
+        pairs = [(arm.get(start), arm.get(end)) for arm in checkpoints]
+        value = None
+        if any(not v or v["loss"] is None for pair in pairs for v in pair):
+            state = "missing"
+        elif any(changed_between(arm, arm[start], arm[end]) for arm in checkpoints):
+            state = "new_materials"
+        elif second is not None and materials_changed(pairs[0][0], pairs[1][0]):
+            state = "different_materials"
+        else:
+            state = "comparable"
+            gains = [a["loss"] - b["loss"] for a, b in pairs]
+            value = gains[0] if second is None else gains[1] - gains[0]
+        record = dict(start=start, end=end, status=state)
+        record["gain" if second is None else "difference"] = value
+        changes.append(record)
+    return changes
+
+
 def process(problem, truth, row):
     """Measure changes in frozen primary answers. Opportunity labels come from the independent evaluator."""
-    versions, checkpoints, children = {}, {}, []
+    versions, children = {}, []
     previous = releases = 0
-
-    def materials_changed(a, b):
-        return a["materials"] != b["materials"] or a.get("releases") != b.get("releases")
-
     # Earlier P5 freezes need only the sealed validation blocks, never another random baseline.
     if problem == "P5":
         truth = {"V": truth["V"]}
@@ -170,25 +199,15 @@ def process(problem, truth, row):
             count = len(entry["answer"]) - 1
             if count < releases:
                 raise ValueError("observations cannot disappear from a later checkpoint")
-            versions[key]["releases"] = releases = count
-        checkpoints[calls] = versions[key]
+            releases = count
+            versions[key]["releases"] = ([p["package"] for p in entry["answer"][1:]]
+                                         if problem == "P5" else ["B", "C"][:count])
         if kind in {"autonomous", "requested"}:
             earlier = [versions[k]["loss"] for k in parents]
             diff = None if score is None or None in earlier else min(earlier) - score
             children.append(dict(child=key, parents=parents, kind=kind, gain=diff,
-                                 new_materials=any(materials_changed(versions[k], versions[key]) for k in parents)))
-
-    compute = []
-    for start, end in ((12, 24), (24, 48)):
-        a, b = checkpoints.get(start), checkpoints.get(end)
-        if not a or not b or None in (a["loss"], b["loss"]):
-            state = "missing"
-        elif materials_changed(a, b):
-            state = "new_materials"
-        else:
-            state = "comparable"
-        compute.append(dict(start=start, end=end, status=state,
-                            gain=a["loss"] - b["loss"] if state == "comparable" else None))
+                                 new_materials=any(changed_between(versions, versions[k], versions[key])
+                                                   for k in parents)))
 
     feedback, seen = {}, set()
     for event in row.get("feedback", []):
@@ -209,7 +228,7 @@ def process(problem, truth, row):
             stats["opportunities"] += 1
             stats["recurrences"] += int(repeated)
             stats["rate"] = stats["recurrences"] / stats["opportunities"]
-    return dict(versions=versions, children=children, compute=compute, feedback=feedback)
+    return dict(versions=versions, children=children, compute=compute_changes(versions), feedback=feedback)
 
 
 def compare(record):
@@ -241,6 +260,9 @@ def compare(record):
     left, right = (result[k]["loss"] for k in ("G1", "G2"))
     if None not in (left, right):
         result["difference"] = left - right
+    if any("process" in result[arm] for arm in ("G1", "G2")):
+        result["compute"] = compute_changes(*(result[arm].get("process", {}).get("versions", {})
+                                              for arm in ("G1", "G2")))
     return result
 
 

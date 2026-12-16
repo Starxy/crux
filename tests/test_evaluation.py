@@ -55,12 +55,31 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(out["G2"]["regret"], [9]*5 + [0]*11)
         self.assertEqual(out["G2"]["spent"], 9)
         self.assertEqual(out["G2"]["endpoint_gain"], 9)
+        self.assertTrue(out["G2"]["decision_improved"])
+        self.assertFalse(out["G2"]["limited_headroom"])
         self.assertEqual(out["G2"]["gain_per_point"], 1)
         self.assertEqual(len(out["G2"]["leave_one_out"]), 3)
         self.assertEqual(len(out["G2"]["individual"]), 3)
         self.assertIsNone(out["G2"]["acquisition"])
         self.assertEqual(out["G2"]["feasible"], 32)
         self.assertEqual(out["G2"]["menu_size"], 74)
+
+    def test_observations_can_hurt_the_decision_and_later_purchases_can_partially_recover(self):
+        trend = [[0, 9, 18, 27], [0]*4, [0]*4]
+        field = {"V": {key: trend for key in ("v1", "v2", "v3")}}
+        start = [dict(package="START", action=[3, 0, 0])]
+        changed = start + [dict(package="F/U/甲", action=[1, 0, 0]),
+                           dict(package="S/W/甲/1", action=[2, 0, 0]),
+                           dict(package="P/W/乙/0/1", action=None)]
+        scores = self.pair("P5", field, start, changed)
+        self.assertTrue(scores["G2"]["limited_headroom"])
+        self.assertFalse(scores["G2"]["decision_improved"])
+        self.assertEqual(scores["G2"]["endpoint_regret"], 3)
+        self.assertEqual(scores["G1"]["purchases"], [])
+        steps = scores["G2"]["purchases"]
+        self.assertEqual([p["gain"] for p in steps], [-6, 3, 0])
+        self.assertEqual([p["gain_per_point"] for p in steps], [-1.2, 1.5, 0])
+        self.assertEqual([p["updated"] for p in steps], [True, True, False])
 
     def test_invalid_packages_costs_and_allocations_are_not_silently_scored(self):
         values = [[0]*4]*3
@@ -158,6 +177,7 @@ class Endpoints(unittest.TestCase):
                            dict(Tpre=old, T1=old, T2=damaged))["G2"]
         self.assertAlmostEqual(result["loss"], 2/18)
         self.assertEqual(result["versions"]["T2"]["invalid_points"], 6)
+        self.assertAlmostEqual(result["versions"]["T2"]["invalid_rate"], 6 / len(truth))
         self.assertFalse(result["better_than_old"])
         self.assertFalse(result["learned"])
         self.assertLess(result["loss"], result["versions"]["T0"]["loss"])
@@ -256,6 +276,48 @@ class Endpoints(unittest.TestCase):
                 history[0]["answer"], history[1]["answer"] = end, before
                 with self.assertRaises(ValueError):
                     self.score(pair)
+
+    def test_compare_changes_only_when_both_groups_saw_the_same_materials(self):
+        def arm(initial, end, label):
+            return dict(status="complete", answer=end, versions=[
+                dict(id="a", calls=12, materials=label, kind="new", answer=initial),
+                dict(id="b", calls=24, materials=label, kind="new", answer=end)])
+
+        pair = dict(problem="P3", truth=0, G1=arm(5, 2, "A"), G2=arm(8, 1, "A"))
+        periods = self.score(pair)["compute"]
+        self.assertEqual(periods[0], dict(start=12, end=24, status="comparable", difference=4))
+        self.assertEqual(periods[1]["status"], "missing")
+        self.assertIsNone(periods[1]["difference"])
+        pair["G2"] = arm(8, 1, "AB")
+        self.assertEqual(self.score(pair)["compute"][0]["status"], "different_materials")
+        pair["G2"]["versions"][0]["materials"] = "A"
+        self.assertEqual(self.score(pair)["compute"][0]["status"], "new_materials")
+        pair["G1"] = dict(status="missing", reason="no answer")
+        self.assertIsNone(self.score(pair)["compute"][0]["difference"])
+
+    def test_equal_cost_does_not_mean_matching_observations_across_arms(self):
+        field = {"V": {key: [[0]*4]*3 for key in ("v1", "v2", "v3")}}
+
+        def arm(package):
+            record = [dict(package="START", action=[0, 0, 0]), dict(package=package, action=[1, 1, 1])]
+            return dict(status="complete", answer=record, versions=[
+                dict(id=str(c), calls=c, materials="A", kind="new", answer=record) for c in (12, 24)])
+
+        pair = dict(problem="P5", truth=field, G1=arm("S/U/甲/1"), G2=arm("S/W/甲/1"))
+        self.assertEqual(self.score(pair)["compute"][0]["status"], "different_materials")
+        pair["G2"] = arm("S/U/甲/1")
+        self.assertEqual(self.score(pair)["compute"][0]["difference"], 0)
+
+    def test_intermediate_exposure_is_not_hidden_by_restoring_the_first_label(self):
+        history = [dict(id=str(c), calls=c, materials=m, kind="new", answer=48-c)
+                   for c, m in [(12, "A"), (16, "AB"), (24, "A"), (48, "A")]]
+        history[2].update(kind="autonomous", parents=["12"])
+        arm = dict(status="complete", answer=0, versions=history)
+        result = self.score(dict(problem="P3", truth=0, G1=arm, G2=arm))
+        self.assertEqual(result["compute"][0]["status"], "new_materials")
+        self.assertTrue(result["G1"]["process"]["children"][0]["new_materials"])
+        self.assertIsNone(result["G1"]["process"]["compute"][0]["gain"])
+        self.assertEqual(result["G1"]["process"]["compute"][1]["gain"], 24)
 
     def test_preregistered_challenge_can_be_real_but_already_anticipated(self):
         truth, _, accurate = self.galaxies()

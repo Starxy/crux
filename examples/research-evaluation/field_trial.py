@@ -209,9 +209,16 @@ def field_score(truth, answer):
     losses = regret(held.values())
     curve = trajectory(losses, actions)
     gain = curve[0] - curve[-1]
+    steps = []
+    for row, (before, a), (after, b) in zip(answer[1:], actions, actions[1:]):
+        delta = losses[a] - losses[b]
+        steps.append(dict(package=row["package"], price=after - before, spent=after,
+                          updated=row["action"] is not None, changed=a != b,
+                          gain=delta, gain_per_point=delta / (after - before)))
     individual = {key: fmean(trajectory(regret([b]), actions)) for key, b in held.items()}
     dropped = {key: fmean(trajectory(regret([b for name, b in held.items() if name != key]), actions))
                for key in held}
-    return dict(loss=fmean(curve), regret=curve, endpoint_gain=gain, spent=cost,
+    return dict(loss=fmean(curve), regret=curve, endpoint_gain=gain, endpoint_regret=curve[-1], spent=cost,
+                purchases=steps, limited_headroom=curve[0] < 1, decision_improved=gain >= 1,
                 gain_per_point=gain / cost if cost else None, individual=individual, leave_one_out=dropped,
                 feasible=len(ACTIONS), menu_size=len(OFFERS), acquisition=acquisition(truth, losses, packages))

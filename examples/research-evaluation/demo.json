@@ -3,7 +3,21 @@
   "truth": {"lab-a": 0.2, "lab-b": 0.6},
   "G1": {
     "status": "complete",
-    "answer": {"lab-a": [0.1, 0.5], "lab-b": [0.1, 0.5]}
+    "answer": {"lab-a": [0.1, 0.5], "lab-b": [0.1, 0.5]},
+    "versions": [
+      {
+        "id": "a", "calls": 12, "kind": "new", "materials": "A",
+        "answer": {"lab-a": [0.1, 0.4], "lab-b": [0.1, 0.4]}
+      },
+      {
+        "id": "b", "calls": 24, "kind": "requested", "parents": ["a"], "materials": "A",
+        "answer": {"lab-a": [0.1, 0.45], "lab-b": [0.1, 0.45]}
+      },
+      {
+        "id": "c", "calls": 48, "kind": "requested", "parents": ["b"], "materials": "AB",
+        "answer": {"lab-a": [0.1, 0.5], "lab-b": [0.1, 0.5]}
+      }
+    ]
   },
   "G2": {
     "status": "complete",
