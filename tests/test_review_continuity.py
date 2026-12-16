@@ -5,6 +5,36 @@ from report import report
 
 
 class ReviewContinuity(Scenario):
+    def test_a_refutation_of_unclear_scope_follows_its_exact_question_until_classified(self):
+        class Scope(Scripted):
+            subject = "unclear"
+
+            def reply(self, packet):
+                row = super().reply(packet)
+                if packet["action"] == "decompose":
+                    row["questions"] = [dict(row["questions"][0], subject=self.subject)]
+                if packet["action"] == "verify":
+                    row.update(status="contradicts", check="observed the reverse")
+                return row
+
+        for classification, expected in (("alternative", True), ("necessary", False)):
+            with self.subTest(classification=classification):
+                self.start(workers=1, budget=86)
+                first = self.play(Scope(["decompose/H000001"]))
+                self.assertNotIn("H000001", first["samples"][-1]["eligible"])
+                with transaction(self.folder) as tx:
+                    self.flow.change(tx, {"withdraw": dict(target="H000002", reason="other")})
+                changed = self.play(Scripted())
+                self.assertFalse(changed["samples"][-1]["eligible"])
+                self.assertIn("observed the reverse", encode(self.inputs(changed, "review")[-1]))
+                self.assertIn("observed the reverse", report(changed))
+                with transaction(self.folder) as tx:
+                    tx.extend(10)
+                follow = Scope(["decompose/H000001"])
+                follow.subject = classification
+                final = self.play(follow)
+                self.assertEqual("H000001" in final["samples"][-1]["eligible"], expected)
+
     def test_specialist_pass_cannot_silence_an_unresolved_objection(self):
         class Specialist(Scripted):
             def reply(self, packet):

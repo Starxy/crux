@@ -133,6 +133,10 @@ def premise_effect(question, status):
     return "supported" if status == question.get("expected", "supports") else "refuted"
 
 
+def premise_key(q):
+    return q["premise"].strip(), q["question"].strip(), q.get("expected", "supports")
+
+
 def premise_review(research, key):
     """Track the same version's outstanding dependencies across separate decompositions."""
     integrated = {row["batch"]: row["job"] for row in research["reviews"].get(key, [])
@@ -140,13 +144,14 @@ def premise_review(research, key):
     batches = ((name, batch) for name, batch in research.get("investigations", {}).items()
                if batch["target"] == key)
     required, unclear = {}, {}
-    for q in research.get("prior_checks", {}).get(key, {}).get("pending", []):
-        identity = (q["premise"].strip(), q["question"].strip(), q.get("expected", "supports"))
+    prior = research.get("prior_checks", {}).get(key, {})
+    conflicts = [item for item in prior.get("counterevidence", []) if "question" in item]
+    for q in prior.get("pending", []):
+        identity = premise_key(q)
         if q.get("subject") == "unclear":
-            unclear[identity] = (q, "unresolved")
+            unclear[identity] = q
         else:
             required[identity] = (q, False)
-    refuted = False
     # Stored JSON object keys sort lexically. Use the original dispatch order (2 before 10).
     for name, batch in sorted(batches, key=lambda pair: pair[1]["job"]):
         # Extensions add checks to the original batch. Only a synthesis queued after them can cover them.
@@ -154,23 +159,31 @@ def premise_review(research, key):
         done = integrated.get(name, 0) > latest
         separate = done and batch.get("contexts") in {"separate_codex", "reported_separate"}
         for index, question in enumerate(batch["questions"]):
-            identity = (question["premise"].strip(), question["question"].strip(),
-                        question.get("expected", "supports"))
-            check = batch["checks"].get(str(index), {}).get("result", {})
+            identity = premise_key(question)
+            ticket = batch["checks"].get(str(index), {})
+            check = ticket.get("result", {})
             effect = premise_effect(question, check.get("status"))
             subject = question.get("subject", "necessary")
+            if subject in {"necessary", "unclear"} and effect == "refuted":
+                conflicts.append(dict(job=ticket["job"], question=question, finding=check, subject=subject))
             if subject == "unclear":
-                unclear[identity] = (question, effect)
+                unclear[identity] = question
                 continue
-            if done:
-                unclear.pop(identity, None)
+            if done and effect != "unresolved" and identity in unclear:
+                del unclear[identity]
+                # Only a completed check of that proposition can settle whom it contradicts.
+                for item in list(conflicts):
+                    if item["subject"] == "unclear" and premise_key(item["question"]) == identity:
+                        conflicts.remove(item)
+                        if subject == "necessary":
+                            conflicts.append(dict(item, subject="necessary"))
             if subject == "necessary":
-                refuted |= effect == "refuted"
                 required[identity] = (question, separate and effect == "supported")
     pending = [q for q, supported in required.values() if not supported]
-    pending.extend(q for q, _ in unclear.values() if q not in pending)
-    return dict(pending=pending, registered=len(required), refuted=refuted,
-                unclear_conflict=any(effect == "refuted" for _, effect in unclear.values()))
+    pending.extend(q for q in unclear.values() if q not in pending)
+    return dict(pending=pending, registered=len(required), conflicts=conflicts,
+                refuted=any(v["subject"] == "necessary" for v in conflicts),
+                unclear_conflict=any(v["subject"] == "unclear" for v in conflicts))
 
 
 def verification_blockers(research, key, rows, needs):
@@ -184,8 +197,6 @@ def verification_blockers(research, key, rows, needs):
     if "computed" in needs and not simulation.get("run_observed"):
         reasons.append("需要实算结果和工具记录")
     checks = premise_review(research, key)
-    if checks["unclear_conflict"]:
-        reasons.append("前提反证对象待核，暂不比较")
     if "independent" in needs and (not checks["registered"] or checks["pending"]):
         reasons.append("必要前提未全部通过分开核查")
     return reasons
@@ -208,20 +219,14 @@ def open_issues(research, key):
 
 def counterevidence(research, key):
     """Keep the actual adverse observation even when a later synthesis omits it."""
-    items = list(research.get("prior_checks", {}).get(key, {}).get("counterevidence", []))
+    prior = research.get("prior_checks", {}).get(key, {})
+    items = [item for item in prior.get("counterevidence", []) if "question" not in item]
     for row in research["reviews"].get(key, []):
         for ref in row["result"].get("evidence", []):
             if ((ref.get("stance") == "refutes" or ref.get("relation") == "disproved")
                     and ref.get("subject", "necessary") in {"necessary", "unclear"}):
                 items.append(dict(job=row["job"], finding=ref, subject=ref.get("subject", "necessary")))
-    for batch in research.get("investigations", {}).values():
-        if batch["target"] != key:
-            continue
-        for index, check in batch["checks"].items():
-            q = batch["questions"][int(index)]
-            if (q.get("subject", "necessary") == "necessary" and
-                    premise_effect(q, check["result"]["status"]) == "refuted"):
-                items.append(dict(job=check["job"], question=q, finding=check["result"], subject="necessary"))
+    items.extend(premise_review(research, key)["conflicts"])
     return items
 
 
