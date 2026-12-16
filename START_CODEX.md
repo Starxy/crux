@@ -2,7 +2,7 @@
 
 ## 用仓库里的技能做研究
 
-从[首页](README.md)按任务选择工作流。在本仓库可直接打开相应的 `skills/<name>/SKILL.md`，按需使用同级目录中的其他技能。在另一个项目中使用时，按[安装指南](docs/install.md)选择需要的技能。
+从[首页](README.md)按任务选择工作流。三种工作流都从 [`co-scientist`](skills/co-scientist/SKILL.md) 开始。在研究项目里，按[安装指南](docs/install.md)同时安装主入口和六个模块。
 
 - [课题设计](workflows/study-design/README.md)从方向或初步结果开始，给出关键比较和可行方案。
 - [论文写作与返修](workflows/manuscript-revision/README.md)从原稿、证据和审稿意见开始，按要求交付改稿或回信。

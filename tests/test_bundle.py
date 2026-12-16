@@ -1,4 +1,4 @@
-"""Each skill can be installed alone, including the Co-Scientist entry point."""
+"""Check the complete Co-Scientist suite in an isolated research project."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "skills"
-SKILLS = sorted(p.name for p in SOURCE.glob("*") if p.is_dir())
+SKILLS = ["co-scientist", *sorted(p.name for p in SOURCE.glob("co-scientist-*") if p.is_dir())]
 
 
 class PortableBundleTest(unittest.TestCase):
@@ -20,19 +20,19 @@ class PortableBundleTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.work = Path(temp.name).resolve()
         self.root = self.work / "技能 目录"
-        self.assertTrue(SKILLS, "No public skills under skills/<name>/")
+        self.assertEqual(len(SKILLS), 7)
         for name in SKILLS:
             shutil.copytree(SOURCE / name, self.root / name, symlinks=True)
 
-    def reachable(self, directory):
-        pending = [directory / "SKILL.md", *directory.glob("agents/openai.yaml")]
+    def reachable(self):
+        pending = [self.root / "co-scientist/SKILL.md", *self.root.glob("*/agents/openai.yaml")]
         visited = set()
         while pending:
             path = pending.pop()
             if path in visited:
                 continue
             visited.add(path)
-            self.assertTrue(path.is_relative_to(directory), path)
+            self.assertTrue(path.is_relative_to(self.root), path)
             self.assertTrue(path.is_file(), path)
             if path.suffix == ".md":
                 for link in re.findall(r"\]\(([^)]+)\)", path.read_text(encoding="utf-8")):
@@ -45,7 +45,7 @@ class PortableBundleTest(unittest.TestCase):
                     pending.append(target)
         return visited
 
-    def test_co_scientist_offers_the_six_modules_by_name(self):
+    def test_only_the_entry_point_allows_implicit_invocation(self):
         entry = (self.root / "co-scientist" / "SKILL.md").read_text(encoding="utf-8")
         for role in ("generation", "reflection", "proximity", "ranking", "evolution", "meta-review"):
             name = f"co-scientist-{role}"
@@ -58,13 +58,9 @@ class PortableBundleTest(unittest.TestCase):
         if entry_policy.exists():
             self.assertNotIn("allow_implicit_invocation: false", entry_policy.read_text(encoding="utf-8"))
 
-    def test_every_skill_can_reach_its_resources_when_installed_alone(self):
-        for name in SKILLS:
-            with self.subTest(skill=name):
-                directory = self.root / name
-                required = {p for p in directory.rglob("*") if p.is_file()
-                            and "__pycache__" not in p.parts}
-                self.assertEqual(self.reachable(directory), required)
+    def test_all_bundled_materials_are_reachable_from_the_coordinator(self):
+        required = {p for p in self.root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+        self.assertEqual(self.reachable(), required)
 
     def test_names_and_descriptions_survive_copy(self):
         for name in SKILLS:

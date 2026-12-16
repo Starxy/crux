@@ -144,7 +144,7 @@ class CliTest(unittest.TestCase):
         self.assertNotEqual(new["ticket"], job["ticket"])
         self.assertEqual(self.cli_run("audit")["attempts"], {"unknown": 1, "running": 1})
 
-    def test_optional_modules_may_be_absent_but_full_run_will_not_impersonate_them(self):
+    def test_incomplete_installation_is_reported_before_a_study_starts(self):
         entry = self.root / "co-scientist-reflection/SKILL.md"
         entry.rename(entry.with_suffix(".disabled"))
         self.assertIn("missing installed skill", self.cli_run("doctor", success=False))

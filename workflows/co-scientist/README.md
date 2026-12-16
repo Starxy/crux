@@ -4,7 +4,7 @@
 
 ## 开始使用
 
-在研究项目中为 Codex 安装整套技能。其他宿主、单项安装与离线复制见[安装指南](../../docs/install.md)。
+在研究项目中为 Codex 安装整套技能。其他宿主与离线复制见[安装指南](../../docs/install.md)。
 
 ```bash
 npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
@@ -17,7 +17,7 @@ $co-scientist 仪表原本稳定在 4，输入切换到 6 时第一次显示 5�
 如果只能再观测一次，建议怎么选输入？请保存过程，方便我补交读数。
 ```
 
-这是一个简化的模拟问题。完整的[仪表案例](../../examples/sensor/README.md)有九条已知读数、六个留出输入、真实运行记录和可复算的分阶段预测。持续研究用七项技能。单独使用主入口时，仍可直接完成课题设计、分析复核和研究笔记等工作。
+这是一个简化的模拟问题。完整的[仪表案例](../../examples/sensor/README.md)有九条已知读数、六个留出输入、真实运行记录和可复算的分阶段预测。研究者只需调用主入口。课题设计、分析复核和研究笔记也可从同一入口开始。
 
 ### 启动完整研究
 
@@ -59,7 +59,7 @@ python -I -S .agents/skills/co-scientist/scripts/runtime.py audit study-01 --out
 
 主 Skill [`co-scientist`](../../skills/co-scientist/SKILL.md) 承担 Supervisor 的职责。它制定计划，根据评审积压、路线表现、争议和剩余调用量决定下一步。完整模式把工作分派给独立上下文。宿主只有一个上下文时，明确标为自审。
 
-| 当下的难点 | 可调用的 Skill | 它带回的东西 |
+| 当下的难点 | 主持者调用的模块 | 它带回的东西 |
 |---|---|---|
 | 缺少相互竞争的解释 | [`co-scientist-generation`](../../skills/co-scientist-generation/SKILL.md) | 有机制、差异预测和推翻条件的假设 |
 | 需要核查前提、文献或稿件 | [`co-scientist-reflection`](../../skills/co-scientist-reflection/SKILL.md) | 证据的支持范围、反例、修改建议或逐条审稿回复 |
@@ -68,7 +68,7 @@ python -I -S .agents/skills/co-scientist/scripts/runtime.py audit study-01 --out
 | 反例暴露出可修复的问题 | [`co-scientist-evolution`](../../skills/co-scientist-evolution/SKILL.md) | 保留来历的新版本及新风险 |
 | 需要综合研究结果或撰写文稿 | [`co-scientist-meta-review`](../../skills/co-scientist-meta-review/SKILL.md) | 共性问题与分歧，或有证据支撑的综述、报告和论文 |
 
-模块可以独立使用。研究材料和成果留在研究者的工作位置。主入口根据新信息决定回访、跳过或组合哪些模块。无需事先确定轮数、角色配额、探索深度或赛程。
+六个模块随主入口一起安装。研究材料和成果留在研究者的工作位置。主入口根据新信息决定回访、跳过或组合哪些模块。无需事先确定轮数、角色配额、探索深度或赛程。
 
 ## 按交付物选择起点
 
@@ -106,7 +106,7 @@ flowchart TD
 
 每次收到结果，调度器一起保存产物和依赖它的新任务。即使另一条路线还未结束，先完成的版本也能马上进入审查。运行中的修正先等已派发的工作结清，目标或证据变动后保存旧赛表，按新条件复审。研究记录位于工作目录的 `research.sqlite3`，可导出 JSON 与 Markdown。
 
-### 研究方法与单项使用
+### 研究方法如何组合
 
 ![研究材料交给主入口后可直接形成方案、报告和论文，也可经假设生成、审查、比较与修订后再交付](architecture/co-scientist-architecture.png)
 
@@ -121,7 +121,7 @@ flowchart TD
 
 ## 哪些地方需要程序
 
-完整运行时，主入口的[调度程序](../../skills/co-scientist/scripts/runtime.py)负责执行、检查前置条件、防止重复计分和记录用量。两项可独立使用的计算工具也由完整模式调用。所有本地脚本只用 Python 标准库。
+完整运行时，主入口的[调度程序](../../skills/co-scientist/scripts/runtime.py)负责执行、检查前置条件、防止重复计分和记录用量。调度器也负责调用套件内的近邻与计分脚本。所有本地脚本只用 Python 标准库。
 
 - [近邻图](../../skills/co-scientist-proximity/references/graph.md)分别比较机制、预测与检验的字符 TF-IDF 余弦相似度。有现成向量时可用向量召回。在共同目标下逐对审查后才建议分组，保留能被新观测区分的不同版本。
 - [锦标赛](../../skills/co-scientist-ranking/references/tournament.md)验证记录、还原换序票、按顺序计算 Elo，展示有效覆盖与无法互比的组。分数不决定真伪、研究终点或下一轮动作。

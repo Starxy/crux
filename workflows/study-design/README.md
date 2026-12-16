@@ -2,12 +2,12 @@
 
 适合已经有现象、初步数据或研究方向，还需要确定核心问题和关键对照的研究者。目标是交付一份能说明**做什么、为什么做、拿到什么结果后会改变判断**的开题方案。
 
-## 选择技能
+## 使用 Co-Scientist
 
-[主入口](../../skills/co-scientist/SKILL.md)提供课题设计和分析复核。[生成假设](../../skills/co-scientist-generation/SKILL.md)用来提出竞争解释，[反思与审查](../../skills/co-scientist-reflection/SKILL.md)用来核对先例、前提和反证。已有明确研究问题时，可以直接设计关键比较。
+[整套安装](../../docs/install.md)后，通过 `$co-scientist` 提交材料。[主入口](../../skills/co-scientist/SKILL.md)提供课题设计和分析复核。[生成假设](../../skills/co-scientist-generation/SKILL.md)用来提出竞争解释，[反思与审查](../../skills/co-scientist-reflection/SKILL.md)用来核对先例、前提和反证。已有明确研究问题时，可以直接设计关键比较。
 
 ```bash
-npx skills add Starxy/crux --agent codex --skill co-scientist co-scientist-generation co-scientist-reflection
+npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 ```
 
 ## 从手头材料开始

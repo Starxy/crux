@@ -2,12 +2,12 @@
 
 适合核查一段相关工作、依据数据撰写结果或逐条处理审稿意见。只需要一段改稿时，直接从对应的任务开始。本文的来稿、摘录和数据均为教学模拟。
 
-## 选择技能
+## 使用 Co-Scientist
 
-[反思与审查](../../skills/co-scientist-reflection/SKILL.md)负责核实证据和审稿意见，[综合评审](../../skills/co-scientist-meta-review/SKILL.md)提供论文写作和科研报告方法。[主入口](../../skills/co-scientist/SKILL.md)负责串联任务，并可按原始数据复核数字。
+[整套安装](../../docs/install.md)后，通过 `$co-scientist` 提交材料。[反思与审查](../../skills/co-scientist-reflection/SKILL.md)负责核实证据和审稿意见，[综合评审](../../skills/co-scientist-meta-review/SKILL.md)提供论文写作和科研报告方法。[主入口](../../skills/co-scientist/SKILL.md)负责串联任务，并可按原始数据复核数字。
 
 ```bash
-npx skills add Starxy/crux --agent codex --skill co-scientist co-scientist-reflection co-scientist-meta-review
+npx skills add Starxy/crux --skill co-scientist "co-scientist-*" --agent codex
 ```
 
 ## 只改一段相关工作
