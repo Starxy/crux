@@ -83,7 +83,7 @@ def current_feedback(s):
 
 def check_study(study):
     require(isinstance(study, dict) and set(study) <= {
-        "goal", "criterion", "cases", "sources", "requirements", "resources"}, "unexpected study fields")
+        "goal", "criterion", "cases", "sources", "requirements", "resources", "task_type"}, "unexpected study fields")
     validate_requirements(study)
     for k in ("goal", "criterion"):
         require(isinstance(study.get(k), str) and study[k].strip(), f"missing {k}")
@@ -326,7 +326,7 @@ class Supervisor(Research):
         """Take interventions at the next transaction boundary with no live worker."""
         s = tx.s
         require(isinstance(update, dict) and update and set(update) <= {
-            "goal", "criterion", "sources", "note", "candidate", "idea", "resources", "requirements",
+            "goal", "criterion", "sources", "note", "candidate", "idea", "resources", "requirements", "task_type",
             *FORMAL}, "invalid update")
         require(not s.get("change"), "previous intervention still draining")
         require(not tx.jobs("unknown", "failed"), "resolve failed tasks before intervention")
@@ -346,9 +346,11 @@ class Supervisor(Research):
         if "resources" in update:
             check_mapping(update["resources"], "resources")
             study["resources"] = {**study.get("resources", {}), **update["resources"]}
-        if "requirements" in update:
+        if {"task_type", "requirements"} & update.keys():
             validate_requirements(update)
-            study["requirements"] = update["requirements"]
+            for field in ("task_type", "requirements"):
+                if field in update:
+                    study[field] = update[field]
         if FORMAL.keys() & update.keys():
             require("research" in s, "research has not started")
             check_scientist(s["research"], study, update)

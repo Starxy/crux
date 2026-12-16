@@ -6,12 +6,36 @@ from ledger import require
 SUBJECTS = {"necessary": "必要前提或预测", "alternative": "替代解释", "boundary": "外推边界",
             "background": "背景或先例", "unclear": "对象待核"}
 REQUIREMENTS = ("sources", "external", "novelty", "original", "independent", "observation", "computed")
+TASK_TYPES = {"discovery": "开放式科学发现", "bounded": "限定材料研究",
+              "formal": "形式推导", "analysis": "已有数据分析"}
+
+
+def task_type(study, plan=None):
+    """The researcher's scope wins. Preserve the original conditions of archived plans."""
+    if "task_type" in study:
+        return study["task_type"]
+    plan = plan or {}
+    kind = plan.get("task_type")
+    if (kind == "analysis" and not study.get("cases") and not plan.get("material_limits")
+            and any("literature" in r["methods"] for r in plan["routes"][:2])):
+        # A literature-led open search cannot rely on an unspecified dataset.
+        return "discovery"
+    return kind
+
+
+def prior_sources(study):
+    """A searchable text with a recorded origin. A pasted passage may still support a premise."""
+    found = {k for row in study.get("searches", []) if row["status"] == "found" for k in row["keys"]}
+    return {key for key, item in study.get("catalog", {}).items() if key in found
+            and study.get("sources", {}).get(key) and item["kind"] in {"article", "abstract", "database", "file"}}
 
 
 def requested(study, plan=None):
     """Explicit requirements are a floor. Catch direct mandatory wording even if planning misses it."""
     needs = set(study.get("requirements", ()))
     needs.update((plan or {}).get("requirements", ()))
+    if task_type(study, plan) == "discovery":
+        needs.add("novelty")
     for field in ("goal", "criterion"):
         for sentence in re.split(r"[。.!！?？\n；;，,]|但(?:是)?|(?:\bbut\b)", study[field].lower()):
             sentence = re.split(
@@ -42,6 +66,8 @@ def requested(study, plan=None):
 
 
 def validate_requirements(study):
+    if "task_type" in study:
+        require(isinstance(study["task_type"], str) and study["task_type"] in TASK_TYPES, "invalid task_type")
     needs = study.get("requirements", [])
     require(isinstance(needs, list) and all(k in REQUIREMENTS for k in needs)
             and len(set(needs)) == len(needs), "invalid study requirements")
@@ -51,6 +77,8 @@ def source_gap(research):
     """Detect missing material before spending the budget on proposals that cannot qualify."""
     needs, study = set(research["requirements"]), research["study"]
     missing = {}
+    if task_type(study, research.get("plan")) == "discovery" and not prior_sources(study):
+        missing["precedent"] = "缺少已检索、可定位的先例原文。仅在授权材料范围内查找"
     if "external" in needs and not any(row["external"] for row in study.get("catalog", {}).values()):
         missing["external"] = "未核实可用的外部原文"
     if not study.get("sources") and needs.intersection({"sources", "observation"}):
@@ -242,6 +270,14 @@ def blocked_by(research, key):
     closest = [ref for ref in refs if ref["source"] == full.get("closest")]
     if "external" in needs:
         closest = [ref for ref in closest if research["study"].get("catalog", {}).get(ref["source"], {}).get("external")]
+    if task_type(research["study"], research.get("plan")) == "discovery":
+        prior = prior_sources(research["study"])
+        closest = [ref for ref in closest if ref["source"] in prior and ref["stance"] == "precedent"]
+        missing = {"", "?", "-", "unknown", "n/a", "none", "unresolved", "待核", "未知", "无", "不详", "未提供"}
+        if any(full.get(k, "").strip().casefold().rstrip("。.") in missing for k in ("scope", "increment")):
+            reasons.append("查新范围或相对先例的增量未说明")
+        if not any(ref["stance"] == "supports" and ref["subject"] == "necessary" for ref in refs):
+            reasons.append("缺少支持必要前提或观测基础的原文")
     if "novelty" in needs and (not closest or full.get("novelty", "unresolved") == "unresolved"):
         reasons.append("最接近的先例或新颖性待核")
     if "original" in needs and full.get("novelty") != "distinct":
@@ -255,7 +291,7 @@ def blocked(research):
 
 def audit_evidence(research, successes, jobs):
     from ledger import digest
-    from library import corroborates, quote_match, registered_passage
+    from library import corroborates, quote_match, registered_passage, separate_lookups
     study = research["study"]
     for key, meta in study.get("catalog", {}).items():
         text = study.get("sources", {}).get(key, "")
@@ -265,6 +301,8 @@ def audit_evidence(research, successes, jobs):
                 "unsupported external source")
         if meta.get("verification") == "corroborated":
             find, check = [successes[j] for j in meta["jobs"]]
+            require(find["ended"] <= check["started"] and separate_lookups([find["receipt"], check["receipt"]]),
+                    "missing source corroboration")
             require(find["packet"]["action"] == "discover" and check["packet"]["action"] == "confirm"
                     and any(row["id"] == f"L{i}"
                             and (registered_passage(lead, row) if "quote_match" in meta else lead["quote"]) == text

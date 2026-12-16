@@ -2,7 +2,7 @@
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, premise_capacity, proposal_cost, reservations, review_cost
 from evidence import (blocked, carry_checks, counterevidence, necessary, observed_calculation, open_issues,
-                      premise_review, requested, source_coverage, source_gap)
+                      premise_review, requested, source_coverage, source_gap, task_type)
 from memory import context, for_worker, prior_overview
 from outcomes import track
 from library import attach_search, confirm_leads
@@ -227,6 +227,8 @@ class Research:
                 inputs["study"] = dict(study, plan=anonymous(rules, names), requirements=r["requirements"])
             else:
                 inputs["plan"] = rules
+            if kind := task_type(r["study"], r["plan"]):
+                inputs["study"]["task_type"] = kind
         if r["withdrawn"] and action in ("plan", "generate", "evolve", "discover", "feedback", "decide",
                                           "overview", "review", "recheck"):
             inputs["withdrawn"] = r["withdrawn"]

@@ -157,14 +157,17 @@ def corroborates(lead, check):
             and quote_match(lead, check) is not None)
 
 
-def confirm_leads(tx, batch, job, checks):
-    """Corroboration is an observation about two sessions, not a proof of entailment."""
+def separate_lookups(receipts):
     from evidence import successful_tool
-    receipts = [tx.completed_receipt(n) for n in (batch["job"], job)]
     contexts = [receipt.get("context") for receipt in receipts]
     kinds = ("web_search", "command_execution", "mcp_tool_call", "dynamic_tool_call", "retrieval")
-    corroborated = all(contexts) and contexts[0] != contexts[1] and all(
-        successful_tool(receipt, kinds) for receipt in receipts)
+    return (all(contexts) and contexts[0] != contexts[1]
+            and all(successful_tool(receipt, kinds) for receipt in receipts))
+
+
+def confirm_leads(tx, batch, job, checks):
+    """Corroboration is an observation about two sessions, not a proof of entailment."""
+    corroborated = separate_lookups([tx.completed_receipt(n) for n in (batch["job"], job)])
     batch.update(confirm=job, checks=checks, corroborated=corroborated)
     records = []
     for item in checks:

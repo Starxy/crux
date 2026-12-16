@@ -68,7 +68,7 @@ class TrainingFit:
         study = data["study"]
         answer = synthetic(packet["schema"])
         if action == "plan":
-            answer.update(risks=["预设模型空间有限"],
+            answer.update(task_type="analysis", risks=["预设模型空间有限"],
                           routes=[dict(focus=focus, methods=["expansion"]) for focus in ("linear", "pool")])
         elif action in {"generate", "evolve"}:
             kind = 2 if action == "evolve" else {"linear": 0, "pool": 1}.get(data["route"], 2)

@@ -1,7 +1,7 @@
 """Installed skill instructions + a task-specific question + a strict result contract."""
 from pathlib import Path
 
-from evidence import REQUIREMENTS
+from evidence import REQUIREMENTS, TASK_TYPES
 from ledger import digest, encode, require
 from methods import ASSESS, EVOLUTION, GENERATION, STRATEGIES, check_selection
 
@@ -51,7 +51,7 @@ SUBJECT = ("necessary", "alternative", "boundary", "background", "unclear")
 POSITIONS = dict(A=str, B=str)
 RESULTS = {
     "plan": dict(question=str, constraints=str, comparison=str, risks=[str], safety=("clear", "hold"),
-                 material_limits=[str],
+                 material_limits=[str], task_type=tuple(TASK_TYPES),
                  routes=[dict(focus=str, methods=[tuple(GENERATION)])], requirements=[REQUIREMENTS],
                  queries=[str]),
     "discover": dict(queries=[dict(provider=str, query=str, outcome=str)], limitations=str,
@@ -250,6 +250,16 @@ def make_packet(action, inputs, feedback_version=0):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
     instruction = PROMPTS[action]
+    if action == "plan":
+        if kind := inputs["study"].get("task_type"):
+            spec = dict(spec, task_type=(kind,))
+        instruction += ("task_type 按研究目标选择。提出新机制或探索未知科学问题用 discovery，"
+                        "仅凭给定材料的研究用 bounded，证明与形式反例用 formal，已有数据的有限分析用 analysis。"
+                        "研究者指定类型时沿用。开放式发现默认核查先例与证据，缺少授权或检索失败不改变任务类型。")
+    if action == "full" and inputs["study"].get("task_type") == "discovery":
+        instruction += ("说明实际查新范围 scope 和相对增量 increment。closest 须指向已检索的可定位先例，以 precedent 标注其原文。"
+                        "另用 supports 和 necessary 标注支撑必要前提或基础观测的原文。"
+                        "先例本身不能证明新假设。缺少依据时保留缺口。")
     if action == "decide" and inputs.get("allocation", {}).get("parents"):
         instruction += ("用 progress.leader_history 区分组内领先、几次决策未变和子代停滞。"
                         "若选演化，在 reason 说明为什么选这些父项，focus 写能判别改进的反例。"

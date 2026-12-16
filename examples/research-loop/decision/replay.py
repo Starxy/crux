@@ -55,8 +55,10 @@ def verify():
                     require(inputs["predictions"] == packet["inputs"]["predictions"], "comparison changed")
                     if packet["action"] == "decide":
                         require(inputs["predecision"] == packet["inputs"]["predecision"], "advice changed")
-                # Only the offline simulation fills in the later safety field.
+                # Only the offline simulation fills in later protocol fields.
                 adapted = {"safety": "clear", **result}
+                if packet["action"] == "plan":
+                    adapted.setdefault("task_type", "analysis")
                 tx.complete(flow, task["ticket"], adapted, dict(provider="replay"))
         with transaction(path, write=False) as tx:
             snap = tx.snapshot()

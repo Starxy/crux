@@ -2,7 +2,8 @@
 from collections import Counter
 from html import escape
 
-from evidence import SUBJECTS, audit_evidence, blocked_by, carry_checks, premise_effect, source_coverage
+from evidence import (SUBJECTS, TASK_TYPES, audit_evidence, blocked_by, carry_checks, premise_effect,
+                      source_coverage, task_type)
 from ledger import digest, require, state_hash
 from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
@@ -195,6 +196,7 @@ def audit(snap):
             stats = research_stats(r, table)
             outcomes.extend(decision_outcomes(record["revision"], r, jobs, successes, stats["contributions"]))
             history.append(dict(revision=record["revision"], candidates=len(r["ideas"]),
+                                task_type=task_type(r["study"], r.get("plan")), requirements=r.get("requirements", []),
                                 contributions=stats["contributions"], strategy=stats, predictions=contrasts(r),
                                 reviews=sum(map(len, r["reviews"].values())), edges=len(r["edges"]),
                                 children=children, matches=sum("record" in m for m in r["matches"]),
@@ -341,6 +343,9 @@ def changes(state):
 def execution_notes(info):
     """Do not mistake multiple tickets, roles or host labels for independent reviews."""
     lines = []
+    if info["revisions"] and (kind := info["revisions"][-1]["task_type"]):
+        conditions = "、".join(info["revisions"][-1]["requirements"]) or "遵从基本评审与研究范围"
+        lines += ["", f"研究类型　{TASK_TYPES[kind]}。比较前的必要条件　{conditions}。"]
     attempts, host = info["attempts"], info["host"]
     if attempts["failed"] or attempts["unknown"]:
         unresolved = info["status"]["status"] == "needs_resolution"
