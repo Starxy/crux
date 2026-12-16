@@ -1,8 +1,8 @@
 """Inspectable advice for an autonomous supervisor. No score decides a scientific claim."""
 from collections import Counter
 
-from budget import match_cost, proposal_cost, review_cost
-from methods import GENERATION, for_action
+from budget import assessment_cost, match_cost, proposal_cost, provisional_cost, review_cost
+from methods import ASSESS, GENERATION, for_action
 from predictions import for_pair
 
 
@@ -31,13 +31,16 @@ def weights(stats, backlog):
 def prices(r, choices, pair):
     proposal = proposal_cost(r)
     costs = dict(batch=proposal * 2, expand=proposal, route=proposal, evolve=proposal, combine=proposal, branch=2 * proposal,
-                 decompose=3, discover=2 + (review_cost(r) + 1) * len(r["ideas"]),
+                 discover=2 + (review_cost(r) + 1) * len(r["ideas"]),
                  compare=match_cost(pair) if pair else 0, finish=0, wait=0)
     if not r.get("routes_open", True):
         costs["discover"] = 2
-        old = sum(key not in r["withdrawn"] for key in r["ideas"])
-        costs["provisional"] = old * (1 + review_cost(r)) + (2 + len(r["pending_ideas"])) * proposal - 1
-    return {choice: costs.get(choice.split("/")[0], 1) for choice in choices}
+        costs["provisional"] = provisional_cost(r)
+    quoted = {}
+    for choice in choices:
+        action, _, target = choice.partition("/")
+        quoted[choice] = assessment_cost(r, target, action) if action in ASSESS else costs.get(action, 1)
+    return quoted
 
 
 def propose_action(r, info, spendable):
@@ -58,6 +61,9 @@ def propose_action(r, info, spendable):
                 propose(option, "已有初审完成，另一条路线尚在运行，可并行核查计划中的独立方向")
     if info.get("continued"):
         reasons.append(dict(choice="continue", reason="研究者追加了资源，复核上次综述尚未解决的问题"))
+    if paused := stats.get("paused_comparisons"):
+        reasons.append(dict(choice="pause", reason="、".join(paused) +
+                            " 连续未分出胜负，自动比较暂停。核查反例、取得新证据或交付分歧"))
     if info.get("source_gap"):
         propose("discover", "必要来源缺失，检查先前检索的失败和材料范围，优先考虑不同的核对办法")
         propose("provisional", "原始观测可能仍能支持有条件的判断，避免声称满足比较条件")

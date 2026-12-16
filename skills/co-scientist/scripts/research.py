@@ -10,8 +10,8 @@ from ledger import digest, require
 from methods import (REVIEWS, extend_verification, for_action, receive_verification, start_verification,
                      verification_input)
 from protocol import make_packet, check_answer, manifest, OWNERS
-from tournament import (admitted, anonymous, arrange, ballot, calculator, pool, rankings, record_round,
-                        select_pair)
+from tournament import (admitted, anonymous, arrange, ballot, calculator, paused_comparisons, pool,
+                        rankings, record_round, select_pair)
 
 
 def new_research(study, previous=None):
@@ -168,6 +168,8 @@ class Research:
 
     def automatic_match(self, tx):
         r = tx.s["research"]
+        if paused_comparisons(r):
+            return
         pair = self.frontier(r)
         if not pair or not pair["basis"]["unrated"]:
             return

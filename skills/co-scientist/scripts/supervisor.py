@@ -1,7 +1,7 @@
 """Research choices are model decisions. The coordinator checks prerequisites and accounts for work."""
 from collections import Counter
 
-from budget import match_cost, proposal_cost, reservations, review_cost
+from budget import assessment_cost, match_cost, proposal_cost, provisional_cost, reservations, review_cost
 from evidence import blocked, premise_review, validate_requirements
 from ledger import digest, require
 from protocol import EVIDENCE, IDEA, check_answer, schema
@@ -11,7 +11,7 @@ from methods import ASSESS
 from predictions import contrasts
 from policy import propose_action, selection, weights as role_weights
 from research import Research, evolve, launch_routes, new_research, propose, queue, schedule_proposal, synopsis
-from tournament import admitted, arrange, contenders, latest_games, pool
+from tournament import admitted, arrange, contenders, latest_games, paused_comparisons, pool
 
 
 def progress(r, table):
@@ -26,6 +26,7 @@ def progress(r, table):
     return dict(candidates=len(r["ideas"]), reviews=sum(len(rows) for rows in r["reviews"].values()),
                 verdicts=dict(Counter(reviews.values())), pairs=len(r["edges"]),
                 games=len(r["matches"]), coverage=table["coverage"], leaders=contenders(table),
+                paused_comparisons=paused_comparisons(r),
                 unsettled=sum(m.get("outcome", {}).get("status") in {"abstain", "disputed"}
                               for m in latest_games(r).values()), routes=routes,
                 **research_stats(r, table))
@@ -146,7 +147,7 @@ class Supervisor(Research):
         if not r["routes_open"] and r.get("source_gap"):
             if remaining >= 3:
                 options["discover"] = "根据失败原因在原授权范围内改查原文。用 focus 写新的定位或查询"
-            if remaining >= 1 + review_cost(r) + (0 if r["ideas"] else 1):
+            if remaining >= 1 + provisional_cost(r):
                 options["provisional"] = "现有资料仍可做条件分析。启动原计划，保留证据要求，未满足时不能入赛"
             options["finish"] = "说明缺少的材料、实查结果和可行的下一项核对"
             return options
@@ -182,10 +183,9 @@ class Supervisor(Research):
                 options[f"evolve/{key}"] = reason
                 if remaining >= 1 + 2 * cost and last and key in leaders and tx.s["workers"] > 1:
                     options[f"branch/{key}"] = "并行修订领先版本和探索反馈指出的不同方向"
-            if remaining >= 2:
-                for method, purpose in ASSESS.items():
-                    if method != "decompose" or remaining >= 4:
-                        options[f"{method}/{key}"] = purpose
+            for method, purpose in ASSESS.items():
+                if remaining >= 1 + assessment_cost(r, key, method):
+                    options[f"{method}/{key}"] = purpose
         for m in r["matches"][-4:]:
             if ablate != "evolution" and remaining >= 1 + cost and set(m["pair"]) <= set(ids):
                 options["combine/" + "/".join(m["pair"])] = "结合双方各自解释的现象并加入拆分对照"
@@ -268,6 +268,8 @@ class Supervisor(Research):
                 tx.event("decision", **record)
                 return
             earlier = {j["id"] for j in tx.jobs("ready")}
+            if not concurrent and act in {"expand", "route", "batch", "branch", "combine", "evolve"}:
+                r["comparison_start"] = len(r["matches"])
             if act == "batch":
                 for i, task in enumerate(answer["batch"]):
                     name = f"batch/{job['id']}/{i}"

@@ -3,6 +3,17 @@ from evidence import necessary
 from methods import REVIEWS
 
 
+def assessment_cost(r, key, action):
+    """Minimum calls through an affirmative assessment, including mandatory successors."""
+    done = {row["method"] for row in r["reviews"].get(key, [])}
+    done.add(action)
+    if "integrate" in done:
+        done.add("decompose")
+    # One question and a synthesis are the minimum after decomposition.
+    cost = 3 if action == "decompose" else 1
+    return cost + sum(3 if method == "decompose" else 1 for method in necessary(r) if method not in done)
+
+
 def review_cost(r):
     return 1 + sum(3 if action == "decompose" else 1 for action in necessary(r))
 
@@ -10,6 +21,14 @@ def review_cost(r):
 def proposal_cost(r):
     # Generation, assessment and a batched comparison against all earlier ideas.
     return 2 + review_cost(r)
+
+
+def provisional_cost(r):
+    """Start at least one review in launch order. Other routes may be deferred."""
+    for index, key in enumerate(sorted(r["ideas"])):
+        if key not in r["withdrawn"]:
+            return review_cost(r) + int(index > 0)
+    return proposal_cost(r) - int(not r["ideas"])
 
 
 def match_cost(pair):
@@ -22,7 +41,6 @@ def reservations(tx):
     work = tx.jobs("ready", "running")
     waiting = sum(job["status"] == "ready" for job in work)
     successors, proposals, batches = 0, 0, set()
-    required = necessary(r)
     for job in work:
         action, data = job["action"], job["data"]
         if action in ("generate", "evolve"):
@@ -33,16 +51,14 @@ def reservations(tx):
         elif action == "verify":
             batches.add(data["batch"])
         elif action in (*REVIEWS, "decompose"):
-            known = {v["method"] for v in r["reviews"].get(data["target"], [])} | {action}
-            if "integrate" in known:
-                known.add("decompose")
-            successors += sum(3 if method == "decompose" else 1
-                              for method in required if method not in known)
-            if action == "decompose":
-                successors += 1 + (tx.running_capacity(job["id"]) if job["status"] == "running" else 1)
+            successors += assessment_cost(r, data["target"], action) - 1
+            if action == "decompose" and job["status"] == "running":
+                successors += tx.running_capacity(job["id"]) - 1
     if proposals and not r["ideas"]:
         successors -= 1  # The first proposal has no earlier neighbor.
-    successors += len(batches)
+    for batch in batches:
+        target = r["investigations"][batch]["target"]
+        successors += assessment_cost(r, target, "integrate")
     synthesis = int(not any(j["action"] == "overview" and j["data"].get("stage") != "intermediate"
                             for j in work))
     return dict(ready=waiting, successors=successors, synthesis=synthesis,

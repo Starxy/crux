@@ -89,6 +89,17 @@ def latest_games(r):
     return {tuple(m["pair"]): m for m in r["matches"]}
 
 
+def paused_comparisons(r):
+    """A new exploration may try two inconclusive pairings before consulting again."""
+    games = r["matches"]
+    if len(games) - r.get("comparison_start", 0) < 2:
+        return []
+    last = games[-2:]
+    if all(m.get("outcome", {}).get("status") in {"abstain", "disputed", "draw"} for m in last):
+        return [m["id"] for m in last]
+    return []
+
+
 def review_basis(r, pair):
     keys = ("premise", "check", "evidence", "alternative", "assessment", "artifact")
     return [digest({k: v for k, v in r["reviews"][key][-1]["result"].items() if k in keys})

@@ -250,6 +250,9 @@ def make_packet(action, inputs, feedback_version=0):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
     instruction = PROMPTS[action]
+    if action == "decide" and inputs.get("progress", {}).get("paused_comparisons"):
+        instruction += ("连续比较尚未分出胜负，自动配对已暂停。检查是否共用同一证据缺口。"
+                        "只有另一对能提供新的判别信息时才继续比较，说明依据，也可以改道或交付。")
     if action == "recheck" and inputs.get("open_issues"):
         spec = dict(spec, resolutions=[dict(job=tuple(inputs["open_issues"]), basis=str)])
         instruction += ("仅在确认原异议有误、无需修改方案时，使用 resolved 和 admit，"
