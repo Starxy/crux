@@ -29,6 +29,8 @@ def revision_score(truth, answer):
     def grade(predictions):
         if set(predictions) != set(truth):
             raise ValueError("missing points must be explicitly marked null")
+        if predictions and all(v is None for v in predictions.values()):
+            raise ValueError("empty theory: report the last valid version or a missing submission")
         errors = {}
         invalid = 0
         for key, value in predictions.items():
@@ -135,7 +137,11 @@ def loss(problem, truth, answer):
 def process(problem, truth, row):
     """Measure changes in frozen primary answers. Opportunity labels come from the independent evaluator."""
     versions, checkpoints, children = {}, {}, []
-    previous = 0
+    previous = releases = 0
+
+    def materials_changed(a, b):
+        return a["materials"] != b["materials"] or a.get("releases") != b.get("releases")
+
     # Earlier P5 freezes need only the sealed validation blocks, never another random baseline.
     if problem == "P5":
         truth = {"V": truth["V"]}
@@ -151,25 +157,33 @@ def process(problem, truth, row):
                 or (kind in {"autonomous", "requested"} and not parents)):
             raise ValueError("missing or invalid parents")
         previous = calls
+        if calls == 48 and entry["answer"] != row["answer"]:
+            raise ValueError("final checkpoint differs from the primary answer")
         if problem == "P6" and any(row["answer"].get(k) != v for k, v in entry["answer"].items()):
             raise ValueError("frozen theory changed")
         if problem == "P5" and entry["answer"] != row["answer"][:len(entry["answer"])]:
             raise ValueError("purchase or decision rewritten")
         score = loss(problem, truth, entry["answer"])["loss"]
         versions[key] = dict(calls=calls, loss=score, materials=entry["materials"], kind=kind)
+        if problem in {"P5", "P6"}:
+            # After START or Tpre, each successive entry implies an actual release.
+            count = len(entry["answer"]) - 1
+            if count < releases:
+                raise ValueError("observations cannot disappear from a later checkpoint")
+            versions[key]["releases"] = releases = count
         checkpoints[calls] = versions[key]
         if kind in {"autonomous", "requested"}:
             earlier = [versions[k]["loss"] for k in parents]
             diff = None if score is None or None in earlier else min(earlier) - score
             children.append(dict(child=key, parents=parents, kind=kind, gain=diff,
-                                 new_materials=any(versions[k]["materials"] != entry["materials"] for k in parents)))
+                                 new_materials=any(materials_changed(versions[k], versions[key]) for k in parents)))
 
     compute = []
     for start, end in ((12, 24), (24, 48)):
         a, b = checkpoints.get(start), checkpoints.get(end)
         if not a or not b or None in (a["loss"], b["loss"]):
             state = "missing"
-        elif a["materials"] != b["materials"]:
+        elif materials_changed(a, b):
             state = "new_materials"
         else:
             state = "comparable"

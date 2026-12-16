@@ -173,6 +173,26 @@ class Endpoints(unittest.TestCase):
         self.assertEqual(result["G2"]["galaxies"]["M"], 5)
         self.assertIsNone(result["G2"]["learned"])
 
+    def test_a_missing_theory_cannot_be_scored_as_pointwise_failures(self):
+        truth, old, accurate = self.galaxies()
+        answer = dict(Tpre=old, T1=accurate, T2=dict.fromkeys(truth))
+        arm = dict(status="complete", answer=answer)
+        pair = dict(problem="P6", truth=truth, G1=dict(status="missing", reason="no formula"), G2=arm)
+        with self.assertRaisesRegex(ValueError, "empty theory"):
+            self.score(pair)
+        del answer["T2"]
+        arm.update(status="stopped", reason="no final formula")
+        result = self.score(pair)["G2"]
+        self.assertEqual(result["last"], "T1")
+        self.assertEqual(result["loss"], 0)
+        self.assertIsNone(result["learned"])
+
+    def test_a_final_checkpoint_cannot_report_a_different_primary_answer(self):
+        last = dict(id="v", calls=48, materials="A", kind="new", answer=0)
+        row = dict(status="complete", answer=9, versions=[last])
+        with self.assertRaisesRegex(ValueError, "final checkpoint"):
+            self.score(dict(problem="P3", truth=0, G1=row, G2=row))
+
     def test_more_compute_is_not_credited_with_new_observations_and_feedback_requires_opportunity(self):
         history = [
             dict(id="v0", calls=12, materials="A", kind="new", answer=5),
@@ -212,6 +232,30 @@ class Endpoints(unittest.TestCase):
         history[0].update(parents=["v1"], kind="autonomous")
         with self.assertRaises(ValueError):
             self.score(pair)
+
+    def test_observed_releases_override_an_unchanged_material_label(self):
+        field = {"V": {key: [[0, 9, 18, 27], [0]*4, [0]*4] for key in ("v1", "v2", "v3")}}
+        start = [dict(package="START", action=[0, 0, 0])]
+        after = start + [dict(package="F/U/甲", action=[3, 0, 0])]
+        galaxies, old, accurate = self.galaxies()
+        for problem, truth, before, end in (
+                ("P5", field, start, after),
+                ("P6", galaxies, dict(Tpre=old), dict(Tpre=old, T1=accurate, T2=accurate))):
+            with self.subTest(problem=problem):
+                history = [dict(id="a", calls=12, materials="same", kind="new", answer=before),
+                           dict(id="b", calls=24, materials="same", kind="requested", answer=end, parents=["a"]),
+                           dict(id="c", calls=48, materials="same", kind="retained", answer=end)]
+                pair = dict(problem=problem, truth=truth, G1=dict(status="missing", reason="no forecast"),
+                            G2=dict(status="complete", answer=end, versions=history))
+                result = self.score(pair)["G2"]["process"]
+                self.assertGreater(result["children"][0]["gain"], 0)
+                self.assertTrue(result["children"][0]["new_materials"])
+                self.assertEqual(result["compute"][0]["status"], "new_materials")
+                self.assertIsNone(result["compute"][0]["gain"])
+                self.assertEqual(result["compute"][1]["gain"], 0)
+                history[0]["answer"], history[1]["answer"] = end, before
+                with self.assertRaises(ValueError):
+                    self.score(pair)
 
     def test_preregistered_challenge_can_be_real_but_already_anticipated(self):
         truth, _, accurate = self.galaxies()
