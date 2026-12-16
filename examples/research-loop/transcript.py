@@ -147,4 +147,5 @@ if __name__ == "__main__":
                 out.write(encode(data).encode())
     with gzip.open(args.archive, "rb") as f:
         stats = check(decode(f.read()))
+    sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(stats, ensure_ascii=False, indent=2))

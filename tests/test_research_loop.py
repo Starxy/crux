@@ -10,6 +10,16 @@ CHECK = runpy.run_path(str(ROOT / "replay.py"))
 
 
 class ResearchLoopExamples(unittest.TestCase):
+    def test_transcript_json_keeps_mathematical_signs_on_non_utf8_terminals(self):
+        import os
+        import subprocess
+        import sys
+        result = subprocess.run([sys.executable, "-S", "-B", str(ROOT / "transcript.py")],
+                                env={**os.environ, "PYTHONIOENCODING": "gbk"}, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("−", result.stdout.decode("utf-8"))
+        self.assertTrue(json.loads(result.stdout))
+
     def test_pairing_fits_all_margins_but_equal_overall_hides_opposite_effects(self):
         answer = CHECK["evaluate"]()
         first, paired = answer["initial"], answer["paired"]
