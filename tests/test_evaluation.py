@@ -81,6 +81,22 @@ class Endpoints(unittest.TestCase):
         self.assertEqual([p["gain_per_point"] for p in steps], [-1.2, 1.5, 0])
         self.assertEqual([p["updated"] for p in steps], [True, True, False])
 
+    def test_exact_unit_improvement_and_initial_headroom_are_inclusive(self):
+        # The two mean increases are 7/9 and 16/9. Subtracting rounded means gives less than 1.
+        blocks = {str(k): [[12, 12+x, 15+x, 12], [12]*4, [12]*4] for k, x in enumerate((2, 2, 3))}
+        first = [dict(package="START", action=[1, 0, 0])]
+        second = first + [dict(package="S/U/甲/1", action=[2, 0, 0])]
+        result = self.pair("P5", {"V": blocks}, first, second)["G2"]
+        self.assertFalse(result["limited_headroom"])
+        self.assertTrue(result["decision_improved"])
+        self.assertEqual(result["endpoint_gain"], 1)
+        # Make the best unchosen allocation better as well, so both endpoint regrets are nonzero.
+        for k, table in blocks.items():
+            table[0][3] = 19 if k == "2" else 20
+        result = self.pair("P5", {"V": blocks}, first, second)["G2"]
+        self.assertTrue(result["decision_improved"])
+        self.assertEqual(result["endpoint_gain"], 1)
+
     def test_invalid_packages_costs_and_allocations_are_not_silently_scored(self):
         values = [[0]*4]*3
         truth = {"V": {key: values for key in ("v1", "v2", "v3")}}

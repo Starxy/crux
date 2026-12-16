@@ -4,7 +4,7 @@ from fractions import Fraction
 from functools import lru_cache
 from itertools import combinations, product
 from math import isfinite
-from statistics import fmean, median, quantiles
+from statistics import fmean, mean, median, quantiles
 
 
 VARIETIES = "甲乙丙"
@@ -41,8 +41,9 @@ def matrix(rows):
 
 
 def regret(blocks):
-    # Each block is evaluated against its own zero-dose control.
-    values = {a: fmean(row[d] - row[0] for b in blocks for row, d in zip(b, a)) for a in ACTIONS}
+    # Exact means keep one-unit improvements and tied random routes on their declared boundaries.
+    tables = [[[Fraction(str(v)) for v in row] for row in b] for b in blocks]
+    values = {a: mean(row[d] - row[0] for b in tables for row, d in zip(b, a)) for a in ACTIONS}
     best = max(values.values())
     return {a: best - score for a, score in values.items()}
 
@@ -141,22 +142,22 @@ def reference_routes(truth, losses, packages, schedule, choose):
 
     plans = dict(one_block=["F/U/甲", "F/U/乙", "F/U/丙"],
                  across_blocks=["X/U/0", "X/U/2", "X/W/2", "P/W/乙/1/3"])
-    fixed = {k: fmean(trajectory(losses, replay(route))) for k, route in plans.items()}
+    fixed = {k: mean(trajectory(losses, replay(route))) for k, route in plans.items()}
     if "route_seed" not in truth or not packages:
         return fixed, None
     seed = bytes.fromhex(truth["route_seed"])
     if len(seed) != 32:
         raise ValueError("expected a 256-bit sampling seed")
     kinds = "".join(p[0] for p in packages)
-    actual = fmean(trajectory(losses, schedule))
+    actual = mean(trajectory(losses, schedule))
     draws = [replay(random_packages(kinds, seed, i)) for i in range(1000)]
-    scores = [fmean(trajectory(losses, route)) for route in draws]
+    scores = [mean(trajectory(losses, route)) for route in draws]
     q1, mid, q3 = quantiles(scores, n=4, method="inclusive")
     by_block = {}
     for key, block in truth["V"].items():
         single = regret([block])
-        by_block[key] = (median(fmean(trajectory(single, route)) for route in draws)
-                         - fmean(trajectory(single, schedule)))
+        by_block[key] = (median(mean(trajectory(single, route)) for route in draws)
+                         - mean(trajectory(single, schedule)))
     return fixed, dict(count=len(scores), median=mid, quartiles=[q1, q3], gain_by_block=by_block,
                        win_fraction=fmean(.5 if s == actual else int(s > actual) for s in scores),
                        meaningful=mid - actual >= 1 and sum(v > 0 for v in by_block.values()) >= 2)
@@ -195,9 +196,18 @@ def acquisition(truth, losses, packages):
         schedule.append((cost + price, choices[package]))
         known = known | cells
     plans, random = reference_routes(truth, losses, packages, schedule, choose)
-    return dict(fixed_no_purchase=losses[schedule[0][1]], fixed_actual=fmean(trajectory(losses, schedule)),
+    return dict(fixed_no_purchase=losses[schedule[0][1]], fixed_actual=mean(trajectory(losses, schedule)),
                 plans=plans, random=random, steps=steps, opportunities=len(above),
                 above_median_rate=fmean(above) if above else None)
+
+
+def numeric_report(item):
+    """Round only for JSON output, after the thresholds, ordering and ties have been evaluated."""
+    if isinstance(item, dict):
+        return {k: numeric_report(v) for k, v in item.items()}
+    if isinstance(item, list):
+        return [numeric_report(v) for v in item]
+    return float(item) if isinstance(item, Fraction) else item
 
 
 def field_score(truth, answer):
@@ -215,10 +225,11 @@ def field_score(truth, answer):
         steps.append(dict(package=row["package"], price=after - before, spent=after,
                           updated=row["action"] is not None, changed=a != b,
                           gain=delta, gain_per_point=delta / (after - before)))
-    individual = {key: fmean(trajectory(regret([b]), actions)) for key, b in held.items()}
-    dropped = {key: fmean(trajectory(regret([b for name, b in held.items() if name != key]), actions))
+    individual = {key: mean(trajectory(regret([b]), actions)) for key, b in held.items()}
+    dropped = {key: mean(trajectory(regret([b for name, b in held.items() if name != key]), actions))
                for key in held}
-    return dict(loss=fmean(curve), regret=curve, endpoint_gain=gain, endpoint_regret=curve[-1], spent=cost,
-                purchases=steps, limited_headroom=curve[0] < 1, decision_improved=gain >= 1,
-                gain_per_point=gain / cost if cost else None, individual=individual, leave_one_out=dropped,
-                feasible=len(ACTIONS), menu_size=len(OFFERS), acquisition=acquisition(truth, losses, packages))
+    result = dict(loss=mean(curve), regret=curve, endpoint_gain=gain, endpoint_regret=curve[-1], spent=cost,
+                  purchases=steps, limited_headroom=curve[0] < 1, decision_improved=gain >= 1,
+                  gain_per_point=gain / cost if cost else None, individual=individual, leave_one_out=dropped,
+                  feasible=len(ACTIONS), menu_size=len(OFFERS), acquisition=acquisition(truth, losses, packages))
+    return numeric_report(result)
