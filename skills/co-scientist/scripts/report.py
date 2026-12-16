@@ -8,7 +8,7 @@ from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
 from predictions import contrasts
 from protocol import check_answer
-from tournament import admitted, ballot, calculator, rankings
+from tournament import admitted, ballot, calculator, new_basis, rankings
 
 
 def decision_outcomes(revision, research, jobs, successes, credits):
@@ -133,7 +133,16 @@ def audit(snap):
                 require(all(k in r["ideas"] and k < key for k in idea["parents"]), "bad lineage")
                 if idea["job"]:
                     require(successes[idea["job"]]["result"] == idea["proposal"], "proposal mismatch")
+            latest = {}
             for mid, match in enumerate(r["matches"], 1):
+                pair = tuple(match["pair"])
+                basis = match.get("basis", {})
+                if pair in latest and "prior_checks" in r:
+                    expected = new_basis(r, latest[pair], basis["review_counts"])
+                    require(expected and basis.get("new_evidence") == expected
+                            and basis.get("reassessment_of") == latest[pair]["id"],
+                            "unsubstantiated reassessment")
+                latest[pair] = match
                 if "record" not in match:
                     continue
                 exhibits = []
@@ -467,6 +476,9 @@ def report(snapshot, *, brief=False):
         for m in r["matches"]:
             outcome = m.get("outcome", {}).get("status", "pending")
             lines.append(f"- {m['id']}　{' / '.join(m['pair'])}　{outcome}")
+            if added := m.get("basis", {}).get("new_evidence"):
+                lines.append(f"  - 复核 {m['basis']['reassessment_of']}，新增引文　" + "，".join(
+                    f"{item['target']} 任务 #{item['job']} {prose(item['source'])}" for item in added))
         lines.extend(prediction_lines(study, info["revisions"][-1]["predictions"]))
         lines += ["", "## 候选与反例", ""]
         _, aliases = admitted(r)

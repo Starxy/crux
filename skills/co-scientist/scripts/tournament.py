@@ -3,7 +3,7 @@ import hashlib
 import re
 
 from evidence import blocked_by
-from ledger import digest, require
+from ledger import digest, encode, require
 from protocol import ROOT
 
 # Only these two reviewed, pure calculators are used from the optional installed modules.
@@ -100,24 +100,38 @@ def paused_comparisons(r):
     return []
 
 
-def review_basis(r, pair):
-    keys = ("premise", "check", "evidence", "alternative", "assessment", "artifact")
-    return [digest({k: v for k, v in r["reviews"][key][-1]["result"].items() if k in keys})
-            for key in pair]
+def passage_key(ref):
+    # Do not reward copying an earlier quote under a new source key or changing its punctuation.
+    return " ".join(ref["quote"].split()).strip("。，,;；.!！？? ")
 
 
-def reopen(r, previous):
+def new_basis(r, previous, through=None):
+    """Verify the change against both frozen exhibits, not a digest of a reviewer's prose."""
     if previous.get("outcome", {}).get("status") not in ("disputed", "abstain"):
-        return False
-    pair = previous["pair"]
-    before = previous["basis"].get("review_basis")
-    if not before:
-        return False
-    for index, value in enumerate(review_basis(r, pair)):
-        row = r["reviews"][pair[index]][-1]
-        if before[index] != value and row["result"].get("disposition") != "open":
-            return True
-    return False
+        return []
+    counts = previous["basis"].get("review_counts")
+    if not counts:
+        return []
+    seen = set()
+    for key in previous["pair"]:
+        shown = [r["ideas"][key]["proposal"]]
+        shown.extend(row["result"] for row in r["reviews"][key][:counts[key]])
+        seen.update(passage_key(ref) for item in shown for ref in item.get("evidence", []))
+    reasons = []
+    for key in previous["pair"]:
+        stop = through[key] if through else None
+        for row in r["reviews"][key][counts[key]:stop]:
+            result = row["result"]
+            if result["verdict"] != "admit" or result.get("disposition", "resolved") != "resolved":
+                continue
+            for ref in result.get("evidence", []):
+                text = passage_key(ref)
+                if not text or any(text in old for old in seen):
+                    continue
+                seen.add(text)
+                reasons.append(dict(target=key, job=row["job"], source=ref["source"],
+                                    quote_hash=digest(ref["quote"])))
+    return reasons
 
 
 def select_pair(r, graph, table):
@@ -132,8 +146,10 @@ def select_pair(r, graph, table):
         a, b = edge["pair"]
         relation = edge["review"]
         previous = played.get((a, b))
-        if (a not in ids or b not in ids or (previous and not reopen(r, previous)) or not relation
+        if (a not in ids or b not in ids or not relation
                 or relation["relation"] in {"duplicate", "unrelated"}):
+            continue
+        if previous and not (additional := new_basis(r, previous)):
             continue
         new = int(a not in groups) + int(b not in groups)
         bridge = a in groups and b in groups and groups[a] != groups[b]
@@ -146,6 +162,7 @@ def select_pair(r, graph, table):
                      rating_gap=gap, lexical=edge["lexical"])
         if previous:
             basis["reassessment_of"] = previous["id"]
+            basis["new_evidence"] = additional
         options.append((key, edge["pair"], basis))
     if options:
         _, pair, basis = max(options, key=lambda x: x[0])
@@ -202,13 +219,43 @@ def ballot(r, match, reverse):
     return dict(zip("AB", reversed(exhibits) if reverse else exhibits))
 
 
+def challenges(r, key, budget=16000):
+    """Revisit the original dispute without giving the reviewer the jury's preferences."""
+    names = [item["reviewer"] for item in r.get("scientists", [])]
+    unresolved = {"disputed", "abstain"}
+    matches = [m for m in reversed(r["matches"]) if key in m["pair"] and "record" in m
+               and m["outcome"]["status"] != "excluded"]
+    matches.sort(key=lambda m: m["outcome"]["status"] not in unresolved)
+    items, omitted = [], []
+    for match in matches:
+        exhibits = ballot(r, match, match["pair"][1] == key)
+        arguments = {}
+        for name, entry in zip(("candidate", "opponent"), exhibits.values()):
+            proposal = entry["proposal"]
+            checks = [v["findings"] for v in entry.get("earlier_checks", [])] + [entry["review"]]
+            arguments[name] = dict(claim=proposal["claim"], prediction=proposal["prediction"],
+                                   evidence=[v for row in [proposal, *checks] for v in row["evidence"]],
+                                   opening=entry.get("opening"), reply=entry.get("reply"))
+        comments = [{f: item["result"][f] for f in ("weakness", "change_if", "reason")}
+                    for item in match["votes"].values()]
+        case = dict(match=match["id"], unresolved=match["outcome"]["status"] in unresolved,
+                    objections=anonymous(comments, names), **arguments)
+        size = len(encode(case))
+        if items and size > budget:
+            omitted.append(match["id"])
+        else:
+            items.append(case)
+            budget -= size
+    return dict(matches=items, omitted=omitted)
+
+
 def arrange(tx, pair):
     matches = tx.s["research"]["matches"]
     mid = len(matches) + 1
     require(not matches or "record" in matches[-1], "another match is open")
     match = dict(pair, id=f"M{mid:04d}", votes={})
     research = tx.s["research"]
-    match["basis"] = dict(match["basis"], review_basis=review_basis(research, pair["pair"]),
+    match["basis"] = dict(match["basis"],
                           review_counts={key: len(research["reviews"][key]) for key in pair["pair"]})
     matches.append(match)
     tx.event("pair_selected", revision=tx.s["revision"], **match)

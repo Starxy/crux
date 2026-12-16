@@ -70,16 +70,18 @@ class AllocationTests(Scenario):
                 result = super().reply(packet)
                 if packet["action"] == "recheck":
                     result.update(check="counterbalanced phases on a new criterion",
+                                  evidence=[dict(source="phases", quote="A B B A", support="balanced")],
                                   reason="resolved sampling ambiguity", disposition="resolved")
                 return result
         for worker, expected in [(Scripted, 1), (Resolved, 2)]:
-            self.start()
+            self.start(dict(STUDY, sources=dict(STUDY["sources"], phases="Order A B B A")))
             run = self.play(worker(["recheck/H000001", "finish"], votes=["A", "A", "A", "B"]))
             games = run["state"]["research"]["matches"]
             self.assertEqual(games[0]["outcome"]["status"], "disputed")
             self.assertEqual(len(games), expected)
             if expected == 2:
                 self.assertEqual(games[1]["basis"]["reassessment_of"], "M0001")
+                self.assertEqual(games[1]["basis"]["new_evidence"][0]["source"], "phases")
                 self.assertEqual(games[1]["outcome"]["winner"], games[1]["pair"][0])
                 self.assertEqual(self.inputs(run, "overview")[-1]["progress"]["unsettled"], 0)
                 self.assertEqual(run["samples"][-1]["standings"]["coverage"]["scored_pairs"], 1)

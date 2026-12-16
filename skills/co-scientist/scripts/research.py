@@ -10,7 +10,7 @@ from ledger import digest, require
 from methods import (REVIEWS, extend_verification, for_action, receive_verification, start_verification,
                      verification_input)
 from protocol import make_packet, check_answer, manifest, OWNERS
-from tournament import (admitted, anonymous, arrange, ballot, calculator, paused_comparisons, pool,
+from tournament import (admitted, anonymous, arrange, ballot, calculator, challenges, paused_comparisons, pool,
                         rankings, record_round, select_pair)
 
 
@@ -261,6 +261,8 @@ class Research:
             if action == "review":
                 inputs["antecedents"] = antecedents(r, key)
                 inputs["scientist_reviews"] = [row for row in r["scientists"] if row["target"] == key]
+            if action == "recheck":
+                inputs["challenges"] = challenges(r, key)
             if action == "neighbors":
                 inputs["others"] = {k: r["ideas"][k]["proposal"] for k in data["others"]}
             if action not in ("neighbors", "review"):
