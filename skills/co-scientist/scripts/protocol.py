@@ -119,6 +119,9 @@ def validate(rule, result, where="output"):
 
 
 def check_answer(packet, result):
+    if result == {"safety": "hold"} and packet["action"] in OWNERS and "safety" in packet["schema"]["properties"]:
+        # A host can halt immediately without supplying a placeholder ballot or decision.
+        return
     validate(packet["schema"], result)
     if result.get("safety") == "hold":
         # A stop signal conveys no scientific result. Do not demand citations or a vote.

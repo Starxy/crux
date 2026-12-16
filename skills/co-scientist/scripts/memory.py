@@ -5,10 +5,14 @@ from collections import Counter, defaultdict
 from ledger import digest, encode, require
 
 
+def quarantined(research):
+    return bool(research.get("holds") or research.get("pending_clearance"))
+
+
 def for_worker(state):
     """In the control, summaries are for the reader only, even after extension or explicit recall."""
-    if any(v["research"].get("holds") for v in state.get("history", [])):
-        state = dict(state, history=[v for v in state["history"] if not v["research"].get("holds")])
+    if state.get("history"):
+        state = dict(state, history=[v for v in state["history"] if not quarantined(v["research"])])
     if state["config"].get("ablate") != "meta-review":
         return state
     history = [dict(v, research=dict(v["research"], overviews=[])) for v in state.get("history", [])]

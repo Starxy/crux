@@ -5,7 +5,7 @@ from html import escape
 from evidence import (SUBJECTS, TASK_TYPES, audit_evidence, blocked_by, carry_checks, premise_effect,
                       source_coverage, task_type)
 from ledger import digest, require, state_hash
-from memory import OVERVIEW_FIELDS
+from memory import OVERVIEW_FIELDS, quarantined
 from outcomes import research_stats
 from predictions import contrasts
 from protocol import check_answer
@@ -137,7 +137,7 @@ def audit(snap):
             continue
         require(job["id"] not in successes and job["status"] == "done", "duplicate job")
         check_answer(packet, call["result"])
-        if "uptake" in call["result"]:
+        if "uptake" in call["result"] and call["result"].get("safety") != "hold":
             require(version or overview or previous, "unattributed feedback response")
             uptake[call["result"]["uptake"]["disposition"]] += 1
         successes[job["id"]] = call
@@ -208,6 +208,7 @@ def audit(snap):
         require(last_hash == state_hash(s, snap["jobs"]), "ledger state or queue changed")
     policies = [row["policy"] for row in dispatch.values() if "competition" in row["policy"]]
     decisions = [c for c in successes.values() if c["packet"]["action"] == "decide"
+                 and c["result"].get("safety") != "hold"
                  and "predecision" in c["packet"]["inputs"]]
     agreed = sum(c["result"]["choice"] == c["packet"]["inputs"]["predecision"]["suggested"]
                  for c in decisions)
@@ -310,7 +311,7 @@ def changes(state):
         return []
     previous = state["history"][-1]
     old, now = previous["research"], state["research"]
-    if old.get("holds") or old.get("pending_clearance"):
+    if quarantined(old):
         return ["上一版曾因风险暂停，其正文仅留在内部审计记录中。"]
     left, right = set(admitted(old)[0]), set(admitted(now)[0])
     lines = [f"## 从第 {previous['revision']} 版到第 {state['revision']} 版", ""]
@@ -621,12 +622,16 @@ def report(snapshot, *, brief=False):
                                   f"    - 修订说明　{prose(trace['change'])}。子代评审　{checks or '待审'}。"
                                   f"重新比较　{games or '尚无场次'}"]
     if info["reported_use"]:
-        lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。"]
+        excluded = {v["revision"] for v in s.get("history", []) if quarantined(v["research"])}
+        hidden = {job["id"] for job in snapshot["jobs"] if job["revision"] in excluded}
+        notes = []
         for call in snapshot["calls"]:
             used = (call["result"] or {}).get("uptake") if call["status"] == "done" else None
-            if used and call["result"].get("safety") != "hold":
-                lines.append(f"- 第 {call['id']} 项　{prose(used['disposition'])}　"
+            if used and call["job"] not in hidden and call["result"].get("safety") != "hold":
+                notes.append(f"- 第 {call['id']} 项　{prose(used['disposition'])}　"
                              f"{prose(used['reason'])}　影响　{prose(used['effect'])}")
+        if notes:
+            lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。", *notes]
     if state["pending"]:
         lines += ["", "## 未完成任务", ""]
         for item in state["pending"]:
