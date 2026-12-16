@@ -15,6 +15,7 @@
 | 只有一次读数的预算 | [已校准两点与四种成本](research-loop/decision/README.md) | [复演一次交接](research-loop/decision/replay.py)，检查主持者为何放弃补查，选择能在测量误差下区分两式的条件 |
 | 定向修订原稿 | 并行处理摘要的[计时表](research-loop/batches/study.json)与[研究者原稿](research-loop/batches/prior.json) | [保留的实际修订](research-loop/batches/README.md)怎样改变一项预测，元评审与演化各做了什么，为什么投票和留出成绩会分歧 |
 | 扩大算力、对照和消融 | [两道合成问题与观测](scaling/design.json)，参试者只能看到其中一道题的公开输入 | [组件消融](scaling/README.md)检验不同预测、子代相对父代的误差、错误复发及独立留出表现 |
+| 设计下一轮科研评估 | [六题评测方规程](research-evaluation/README.md)，尚未运行。只在隔离的评价环境使用 | [离线计分示例](research-evaluation/demo.json)区分取样与决策、初始知识与修订、反馈机会与同材料算力变化 |
 | 用不同调用上限进行持续研究 | [仪表问题与六个留出输入](sensor/question.json)，仅合成数据 | [真实模型分阶段记录](sensor/README.md)，可复核两次裁决、子代复审、反馈与续研，再对照留出误差 |
 | 挑选下一项观测 | 合成仪器的[已知读数](instrument/observed.csv)和[预留输入](instrument/heldout.csv) | [单项建议](instrument/report.md)为什么只需检查复位后的一个读数，详见[原始记录](instrument/README.md) |
 

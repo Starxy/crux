@@ -1,0 +1,36 @@
+{
+  "problem": "P4",
+  "truth": {"lab-a": 0.2, "lab-b": 0.6},
+  "G1": {
+    "status": "complete",
+    "answer": {"lab-a": [0.1, 0.5], "lab-b": [0.1, 0.5]}
+  },
+  "G2": {
+    "status": "complete",
+    "answer": {"lab-a": [0.1, 0.6], "lab-b": [0.2, 0.7]},
+    "versions": [
+      {
+        "id": "v0", "calls": 12, "kind": "new", "materials": "A",
+        "answer": {"lab-a": [0.1, 0.4], "lab-b": [0.1, 0.4]}
+      },
+      {
+        "id": "v1", "calls": 24, "kind": "autonomous", "parents": ["v0"], "materials": "A",
+        "answer": {"lab-a": [0.1, 0.5], "lab-b": [0.1, 0.5]}
+      },
+      {
+        "id": "v2", "calls": 48, "kind": "requested", "parents": ["v1"], "materials": "AB",
+        "answer": {"lab-a": [0.1, 0.6], "lab-b": [0.2, 0.7]}
+      }
+    ],
+    "feedback": [
+      {
+        "issue": "interval-type", "source": "v0", "target": "v1",
+        "delivered_at": 17, "independent": true, "repeated": false
+      },
+      {
+        "issue": "subgroup-claim", "source": "v1", "target": "v2",
+        "delivered_at": null, "independent": true, "repeated": null
+      }
+    ]
+  }
+}
