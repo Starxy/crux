@@ -26,6 +26,8 @@ def decision_outcomes(revision, research, jobs, successes, credits):
             if number in proposals:
                 key = proposals[number]
                 task.update(proposal=key, eligible=key in ids, contribution=credits[key]["kind"])
+            elif number in successes and successes[number]["result"].get("safety") == "hold":
+                task["status"] = "held"
             elif number in successes and "verdict" in successes[number]["result"]:
                 task.update(target=job["data"]["target"], verdict=successes[number]["result"]["verdict"])
             tasks.append(task)
@@ -264,6 +266,8 @@ def changes(state):
         return []
     previous = state["history"][-1]
     old, now = previous["research"], state["research"]
+    if old.get("holds") or old.get("pending_clearance"):
+        return ["上一版曾因风险暂停，其正文仅留在内部审计记录中。"]
     left, right = set(admitted(old)[0]), set(admitted(now)[0])
     lines = [f"## 从第 {previous['revision']} 版到第 {state['revision']} 版", ""]
     if old["overviews"]:
@@ -348,8 +352,6 @@ def brief_report(snapshot, info):
                   f"{len(admitted(r)[0])} / {len(r['ideas'])} 项具备比较资格。"
                   f"有效配对 {coverage['scored_pairs']} / {coverage['possible_pairs']}，"
                   f"分歧或弃权 {len(undecided)} 对。偏好票不能证明机制成立。"]
-        for hold in r.get("holds", []):
-            lines.append("- 等待研究者处理风险　" + prose("，".join(hold["reasons"])))
         for gap in r.get("source_gap", {}).values():
             lines.append("- 待核　" + prose(gap))
         if overview:
@@ -369,6 +371,16 @@ def brief_report(snapshot, info):
 def report(snapshot, *, brief=False):
     s, state = snapshot["state"], snapshot["status"]
     info = audit(snapshot)
+    holds = s.get("research", {}).get("holds", [])
+    if holds:
+        # Neither the goal nor the free-text reason is necessarily safe to disclose.
+        refs = "、".join(f"#{h['job']}" for h in holds)
+        return (f"# 研究暂停\n\n第 {s['revision']} 版，已派发 {s['issued']} / {s['limit']} 项。\n\n"
+                f"任务 {refs} 有风险待研究者处理（`needs_review`）。本版暂不交付研究内容。"
+                "请在获准的研究目录核对原始记录，用 `change` 说明修订后的目标或授权范围。\n")
+    if s.get("research", {}).get("pending_clearance"):
+        return (f"# 风险复核中\n\n第 {s['revision']} 版，已派发 {s['issued']} / {s['limit']} 项。"
+                "已收到新指引，待重新核查后再交付正文。请查看任务状态和剩余额度。\n")
     if brief:
         return brief_report(snapshot, info)
     r = s.get("research")
@@ -414,9 +426,6 @@ def report(snapshot, *, brief=False):
                              f"利益冲突　{prose(row['conflict'])}")
             for row in r["interventions"]:
                 lines.append(f"- 第 {row['revision']} 版 {row['target']}　{row['action']}　{prose(row['reason'])}")
-        for hold in r.get("holds", []):
-            lines += ["", "## 风险待研究者处理", "", prose("，".join(hold["reasons"])),
-                      "请根据风险调整研究目标、材料范围或补充说明，复审前暂停派发。"]
         if not info["all_successes_distinct_codex"]:
             lines.extend(["", "部分任务缺少可区分的 Codex 上下文记录。宿主申报与同会话自审单独看待。"])
         if s["workers"] < 2:
@@ -556,7 +565,7 @@ def report(snapshot, *, brief=False):
         lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。"]
         for call in snapshot["calls"]:
             used = (call["result"] or {}).get("uptake") if call["status"] == "done" else None
-            if used:
+            if used and call["result"].get("safety") != "hold":
                 lines.append(f"- 第 {call['id']} 项　{prose(used['disposition'])}　"
                              f"{prose(used['reason'])}　影响　{prose(used['effect'])}")
     if state["pending"]:

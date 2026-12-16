@@ -40,7 +40,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_no_untraceable_source_or_missing_forecast(self):
         packet = make_packet("generate", {"study": {"sources": {"s": "abc"}, "cases": {"q": "x"}}})
-        proposal = dict(title="t", claim="c", mechanism="m", prediction="p", test="t",
+        proposal = dict(title="t", claim="c", mechanism="m", prediction="p", test="t", safety="clear",
                         falsifier="f", limitations="l", evidence=[], forecasts=[])
         with self.assertRaisesRegex(ValueError, "forecast"):
             check_answer(packet, proposal)

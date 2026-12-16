@@ -4,7 +4,7 @@ from collections import Counter
 from budget import match_cost, proposal_cost, reservations, review_cost
 from evidence import blocked, premise_review, validate_requirements
 from ledger import digest, require
-from protocol import EVIDENCE, check_answer, make_packet, schema
+from protocol import EVIDENCE, IDEA, check_answer, schema
 from outcomes import research_stats
 from memory import entries, for_worker, recall
 from methods import ASSESS
@@ -344,12 +344,15 @@ class Supervisor(Research):
             require("research" in s, "research has not started")
             check_scientist(s["research"], study, update)
         if "candidate" in update:
-            check_answer(make_packet("generate", dict(study=study)), update["candidate"])
+            check_answer(dict(action="candidate", inputs=dict(study=study), schema=schema(IDEA)),
+                         update["candidate"])
         require(study != s.get("research", {}).get("study", s["config"]["study"])
                 or "candidate" in update or "idea" in update or FORMAL.keys() & update.keys(),
                 "intervention changes nothing")
         if s.get("research", {}).get("holds"):
-            require(study != s["research"]["study"], "address the review hold with revised guidance")
+            require("note" in update or any(study.get(k) != s["research"]["study"].get(k)
+                                             for k in ("goal", "criterion", "resources")),
+                    "address the review hold with revised guidance")
         s["change"] = dict(study=study, update=update,
                            addressed=[h["job"] for h in s.get("research", {}).get("holds", [])])
         tx.event("scientist", update=update, active=tx.usage()["active"])

@@ -30,3 +30,5 @@ python -I -S -B examples/research-loop/decision/replay.py
 ```
 
 这个例子来自通用技能安装后的补充验收。与[原来的组件消融实验](../../scaling/README.md)互不计分。
+
+原存档先按当时的协议和校验值核对。模拟派发给新版调度器时，仅给旧协议未包含风险字段的回答补上 `safety=clear`，用于演练队列。该值不代表原会话做过新版风险审查。

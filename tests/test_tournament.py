@@ -46,6 +46,7 @@ class Fixture:
 
     def reply(self, packet):
         result = self.draft(packet)
+        result.setdefault("safety", "clear")
         if "batch" in packet["schema"]["properties"]:
             result["batch"] = []
         if "uptake" in packet["schema"]["properties"]:

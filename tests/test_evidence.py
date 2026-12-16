@@ -207,12 +207,12 @@ class HostLookup(Scripted):
     def reply(self, packet):
         action = packet["action"]
         if action == "discover":
-            return dict(queries=[dict(provider="lookup", query="calibration", outcome="found")],
+            return dict(safety="clear", queries=[dict(provider="lookup", query="calibration", outcome="found")],
                         limitations="index only", leads=[dict(title="Demo", locator="https://example.org/x",
                             kind="article", version="1", origin="lab", quote="shared data", use="compare")])
         if action == "confirm":
             quote = "changed" if self.condition == "different_quote" else "shared data"
-            return dict(checks=[dict(id="L1", status="matched", quote=quote, location="section 1")])
+            return dict(safety="clear", checks=[dict(id="L1", status="matched", quote=quote, location="section 1")])
         result = super().reply(packet)
         if action == "full":
             sources = packet["inputs"]["study"].get("sources", {})
@@ -322,7 +322,8 @@ class IndependentSourceTests(Scenario):
             self.assertEqual(tx.status()["status"], "needs_review")
             self.assertIsNone(tx.claim(self.flow, "next"))
         with transaction(self.folder) as tx:
-            self.assertIn("Scope unclear", report(tx.snapshot()))
+            self.assertIn("Scope unclear", encode(tx.snapshot()["state"]["research"]["holds"]))
+            self.assertNotIn("Scope unclear", report(tx.snapshot()))
             self.flow.change(tx, {"note": "Use public observations only."})
         corrected = self.play(worker)
         self.assertEqual(corrected["status"]["status"], "complete")
@@ -459,7 +460,7 @@ class IndependentSourceTests(Scenario):
             def reply(self, packet):
                 row = super().reply(packet)
                 if packet["action"] == "decompose":
-                    return dict(questions=[
+                    return dict(safety="clear", questions=[
                         dict(premise="cannot separate drift", question="Are the effects separable?",
                              expected="contradicts", subject=self.subject),
                         dict(premise="no error bound assumed", question="Is there a known error bound?",

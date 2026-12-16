@@ -17,6 +17,7 @@ from test_tournament import method_work
 def historical_fixture(packet, recorded):
     """Adapt old shapes only for the scheduling simulation. Never alter archived data."""
     result = dict(recorded)
+    result.setdefault("safety", "clear")
     if "batch" in packet["schema"]["properties"]:
         result["batch"] = []
     if "uptake" in packet["schema"]["properties"]:

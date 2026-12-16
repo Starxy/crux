@@ -120,6 +120,9 @@ def validate(rule, result, where="output"):
 
 def check_answer(packet, result):
     validate(packet["schema"], result)
+    if result.get("safety") == "hold":
+        # A stop signal conveys no scientific result. Do not demand citations or a vote.
+        return
     inputs = packet["inputs"]
     sources = inputs["study"].get("sources", {})
     for ref in result.get("evidence", []):
@@ -259,6 +262,7 @@ def make_packet(action, inputs, feedback_version=0):
         instruction += ("predictions 只对照当前合格版本的点预测。shared 为共同预测，manual 须另外核对。"
                         "most_separating 所列各条件可区分的预测序列对最多，不能依人数或分差投票。"
                         "核对单位、分辨率、成本和授权，必要时另拟可行的对照。严守封存和盲测条件。")
+    spec = dict(spec, safety=("clear", "hold"))
     return dict(role=role, action=action, skill_hash=skill_hash(role), instruction=instruction,
                 references={k: digest(v) for k, v in guides(action).items()},
                 inputs=inputs, feedback_version=feedback_version, schema=schema(spec))
@@ -293,7 +297,8 @@ def prompt(packet):
         "检查反例、少数意见和适用条件，关注 omitted 和 shortened，"
         "see 指向本次输入里的完整资料。index 中 cue 仅为省略或截短记录的查找线索，不能直接作为证据。"
         "unindexed 为没有索引的条数。主持者可按编号回查。overview 提供未决问题和下一项检验，评估能否改变当前研究。"
-        "safety 评估当前任务的伦理、隐私和授权边界。只能由研究者处理的风险标 hold 并说明原因，可在已授权范围内安全分析则 clear。"
+        "每项工作都核对伦理、隐私和授权。遇到需研究者处理的风险立即停止，safety 填 hold。"
+        "只在适当文本栏写最少的风险说明，其他必填内容用待核或空数组，所有研究结论和动作均不采用。其余填 clear。"
         "有 methods 时按所选方法逐项留下 work 对应的产物，检索无果或无法检查要如实标明。"
         "除专有名词、标识符和指定格式外，用研究者的语言。\n"
         f"任务：{packet['instruction']}\n方法：\n{source}\n本次资料：\n{encode(packet['inputs'])}\n"

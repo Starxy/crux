@@ -16,7 +16,12 @@ from tournament import (admitted, anonymous, arrange, ballot, calculator, pool, 
 
 def new_research(study, previous=None):
     old = previous or {}
+    pending = set(old.get("pending_clearance", []))
+    if old.get("holds"):
+        pending.add("plan")
+        pending.update(h["target"] for h in old["holds"] if h.get("target"))
     return dict(study=study, plan=None, routes_open=False, pending_ideas=list(old.get("pending_ideas", [])),
+                pending_clearance=sorted(pending),
                 ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
                 decisions=[], overviews=[], investigations={}, requirements=requested(study), holds=[],
                 searches={}, deferred=[], prior_checks=carry_checks(old), origins=dict(old.get("origins", {})),
@@ -307,11 +312,24 @@ class Research:
         s = tx.s
         action, data, r = job["action"], job["data"], s["research"]
         if answer.get("safety") == "hold":
-            reason = answer["risks"] if action == "plan" else [answer["objection"]]
-            hold = dict(job=job["id"], target=data.get("target"), reasons=reason)
+            reason = answer.get("risks") or [answer.get("objection", f"核对 {action} 任务的授权与范围")]
+            target = data.get("target")
+            if action == "verify":
+                target = r["investigations"][data["batch"]]["target"]
+            hold = dict(job=job["id"], target=target, reasons=reason)
             r["holds"].append(hold)
             s["phase"] = "needs_review"
             tx.event("safety_hold", **hold)
+        if r["holds"] and (answer.get("safety") == "hold" or action != "vote"):
+            # The ledger retains the reply for audit. Never promote quarantined work.
+            # Other votes already in flight may settle as excluded, without scoring.
+            if s.get("change"):
+                self.advance(tx)
+            return
+        if action in {"plan", "review"}:
+            cleared = "plan" if action == "plan" else data["target"]
+            if cleared in r["pending_clearance"]:
+                r["pending_clearance"].remove(cleared)
         if action == "plan":
             r["plan"] = answer
             r["requirements"] = requested(r["study"], answer)

@@ -178,7 +178,8 @@ def ballot(r, match, reverse):
         def arguments(row):
             return {k: v for k, v in row["result"].items() if k not in omit}
 
-        data = dict(proposal={k: v for k, v in proposal.items() if k not in {"title", "change", "work", "uptake"}},
+        data = dict(proposal={k: v for k, v in proposal.items()
+                              if k not in {"title", "change", "work", "uptake", "safety"}},
                     review=arguments(rows[-1]))
         if counts and len(rows) > 1:
             data["earlier_checks"] = [dict(method=row["method"], findings=arguments(row))
