@@ -45,6 +45,8 @@ def seeds(r, feedback=(), before=None, *, candidate=None):
         for match in r["matches"]:
             for step in ("opening", "reply"):
                 for side, argument in match.get(step, {}).items():
+                    if side not in {"A", "B"}:
+                        continue
                     name = f"match/{match['id']}/{step}/{side}"
                     if stated(candidate["mechanism"], argument) or overlaps(candidate, {name: argument}):
                         items[name] = argument

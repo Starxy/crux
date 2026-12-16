@@ -250,6 +250,13 @@ def make_packet(action, inputs, feedback_version=0):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
     instruction = PROMPTS[action]
+    if action == "decide" and inputs.get("allocation", {}).get("parents"):
+        instruction += ("用 progress.leader_history 区分组内领先、几次决策未变和子代停滞。"
+                        "若选演化，在 reason 说明为什么选这些父项，focus 写能判别改进的反例。"
+                        "评估取得新观测、扩展和停止的价值，不为延续领先强行演化。")
+    if action == "evolve" and inputs.get("selection"):
+        instruction += ("selection 记录当时的选父理由和组内表现。核对其依据，结合父项异议和反例，"
+                        "指出能区分父子项的具体观测，避免将胜场当作证据。")
     if action == "decide" and inputs.get("progress", {}).get("paused_comparisons"):
         instruction += ("连续比较尚未分出胜负，自动配对已暂停。检查是否共用同一证据缺口。"
                         "只有另一对能提供新的判别信息时才继续比较，说明依据，也可以改道或交付。")

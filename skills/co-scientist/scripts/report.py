@@ -11,6 +11,37 @@ from protocol import check_answer
 from tournament import admitted, ballot, calculator, new_basis, rankings
 
 
+def evolution_trace(r, decision, key, successes):
+    """Join the choice at dispatch to the child's own reviews and actual competitions."""
+    idea = r["ideas"][key]
+    call = successes[idea["job"]]
+    inputs = call["packet"]["inputs"]
+    parents = idea["parents"]
+    selection = inputs.get("selection")
+    if selection:
+        origin = successes[decision["job"]]
+        leaders = origin["packet"]["inputs"]["progress"]["leader_history"]
+        require(selection["job"] == decision["job"] and origin["ended"] <= call["started"]
+                and decision["reason"] == selection["reason"] == origin["result"]["reason"]
+                and selection["leaders"] == {k: leaders[k] for k in parents if k in leaders}
+                and inputs["parents"] == {k: r["ideas"][k]["proposal"] for k in parents},
+                "changed parent selection")
+    changes = {k: [f for f in ("mechanism", "prediction", "test", "falsifier", "forecasts", "evidence")
+                   if idea["proposal"][f] != r["ideas"][k]["proposal"][f]] for k in parents}
+    reviews = []
+    for row in r["reviews"].get(key, []):
+        review = successes[row["job"]]
+        contexts = [task["receipt"].get("context") for task in (call, review)]
+        identity = "unknown" if not all(contexts) else (
+            "shared" if contexts[0] == contexts[1] else "reported_separate")
+        reviews.append(dict(job=row["job"], method=row["method"], contexts=identity,
+                            verdict=row["result"]["verdict"]))
+    matches = [dict(id=m["id"], pair=m["pair"], status=m.get("outcome", {}).get("status", "pending"),
+                    winner=m.get("outcome", {}).get("winner")) for m in r["matches"] if key in m["pair"]]
+    return dict(selection=selection, parents=parents, focus=inputs["focus"], change=idea["proposal"]["change"],
+                changed_fields=changes, reviews=reviews, matches=matches)
+
+
 def decision_outcomes(revision, research, jobs, successes, credits):
     """Only immediate follow-ups are attributable to this decision, not the entire downstream study."""
     ids = set(admitted(research)[0])
@@ -26,6 +57,8 @@ def decision_outcomes(revision, research, jobs, successes, credits):
             if number in proposals:
                 key = proposals[number]
                 task.update(proposal=key, eligible=key in ids, contribution=credits[key]["kind"])
+                if job["action"] == "evolve":
+                    task["evolution"] = evolution_trace(research, decision, key, successes)
             elif number in successes and successes[number]["result"].get("safety") == "hold":
                 task["status"] = "held"
             elif number in successes and "verdict" in successes[number]["result"]:
@@ -573,6 +606,15 @@ def report(snapshot, *, brief=False):
                     elif task.get("verdict"):
                         detail = f"　{task['target']}（{task['verdict']}）"
                     lines.append(f"  - 直接安排任务 {task['job']}　{task['action']}　{task['status']}{detail}")
+                    if trace := task.get("evolution"):
+                        leads = (trace["selection"] or {}).get("leaders", {})
+                        wins = [mid for lead in leads.values() for mid in lead["wins"]]
+                        prior = "。选父时的胜场 " + "、".join(wins) if wins else ""
+                        checks = "、".join(f"#{v['job']} {v['verdict']}" for v in trace["reviews"])
+                        games = "、".join(f"{m['id']} {m['winner'] or m['status']}" for m in trace["matches"])
+                        lines += [f"    - 选父依据　{prose(d['reason'])}{prior}。修订目标　{prose(trace['focus'])}",
+                                  f"    - 修订说明　{prose(trace['change'])}。子代评审　{checks or '待审'}。"
+                                  f"重新比较　{games or '尚无场次'}"]
     if info["reported_use"]:
         lines += ["", "## 反馈与综述的使用", "", "以下为研究任务自报，须结合后续表现核对。"]
         for call in snapshot["calls"]:

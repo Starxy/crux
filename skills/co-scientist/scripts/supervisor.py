@@ -11,7 +11,7 @@ from methods import ASSESS
 from predictions import contrasts
 from policy import propose_action, selection, weights as role_weights
 from research import Research, evolve, launch_routes, new_research, propose, queue, schedule_proposal, synopsis
-from tournament import admitted, arrange, contenders, latest_games, paused_comparisons, pool
+from tournament import admitted, arrange, contenders, latest_games, paused_comparisons, pool, revision_targets
 
 
 def progress(r, table):
@@ -172,13 +172,12 @@ class Supervisor(Research):
         if concurrent:
             return {k: v for k, v in options.items() if k.startswith("route/") or k in {"expand", "batch"}} | {
                 "wait": "等待在途结果，保留资源，不重复发起同一决策"}
-        ids, duplicates = admitted(r)
+        ids = set(admitted(r)[0])
+        parents = set(revision_targets(r)) if ablate != "evolution" and remaining >= 1 + cost else set()
         leaders = contenders(table)
         last = current_feedback(tx.s)
-        for key, rows in r["reviews"].items():
-            row = rows[-1]
-            if (ablate != "evolution" and remaining >= 1 + cost and key not in duplicates
-                    and row["result"]["verdict"] != "reject"):
+        for key in r["reviews"]:
+            if key in parents:
                 reason = "依据竞争者的异议改进组内领先版本" if key in leaders else "修订关键缺陷"
                 options[f"evolve/{key}"] = reason
                 if remaining >= 1 + 2 * cost and last and key in leaders and tx.s["workers"] > 1:
@@ -186,9 +185,13 @@ class Supervisor(Research):
             for method, purpose in ASSESS.items():
                 if remaining >= 1 + assessment_cost(r, key, method):
                     options[f"{method}/{key}"] = purpose
-        for m in r["matches"][-4:]:
-            if ablate != "evolution" and remaining >= 1 + cost and set(m["pair"]) <= set(ids):
-                options["combine/" + "/".join(m["pair"])] = "结合双方各自解释的现象并加入拆分对照"
+        if parents:
+            for m in table["matches"]:
+                if set(m["pair"]) <= parents:
+                    options["combine/" + "/".join(m["pair"])] = f"结合 {m['id']} 双方机制并加入拆分对照"
+            for edge in r["edges"]:
+                if edge["relation"] == "complementary" and set(edge["pair"]) <= parents & ids:
+                    options.setdefault("combine/" + "/".join(edge["pair"]), "核对互补机制及单项对照")
         pair = self.frontier(r)
         if pair and remaining >= 1 + match_cost(pair):
             options["compare"] = "补充尚未覆盖的比较"
@@ -220,9 +223,7 @@ class Supervisor(Research):
             active = tx.jobs("running")
             allocation = dict(concurrent=concurrent, free_slots=s["workers"] - len(active),
                               max_batch=self.capacity(tx, free, concurrent),
-                              parents=[key for key, rows in r["reviews"].items()
-                                       if rows[-1]["result"]["verdict"] != "reject"
-                                       and key not in r["withdrawn"]],
+                              parents=revision_targets(r),
                               in_flight=[j["action"] for j in active], committed=remaining - free)
             if s["config"].get("ablate") == "evolution":
                 allocation["parents"] = []
@@ -255,10 +256,13 @@ class Supervisor(Research):
             stale = answer["choice"] not in current or bool(s.get("change"))
             if answer["choice"] == "batch":
                 stale |= len(answer["batch"]) > self.capacity(tx, reservations(tx)["free"], concurrent)
+                current_parents = revision_targets(r)
+                stale |= any(v["kind"] == "evolve" and v["target"] not in current_parents
+                             for v in answer["batch"])
             suggested = inputs["predecision"]["suggested"]
             record = dict(answer, job=job["id"], feedback=packet["feedback_version"],
                           suggested=suggested, followed=suggested == answer["choice"],
-                          concurrent=concurrent, superseded=stale)
+                          concurrent=concurrent, superseded=stale, leaders=inputs["progress"]["leaders"])
             r["decisions"].append(record)
             if not stale:
                 s["continued"] = False
@@ -268,6 +272,7 @@ class Supervisor(Research):
                 tx.event("decision", **record)
                 return
             earlier = {j["id"] for j in tx.jobs("ready")}
+            leaders = inputs["progress"]["leader_history"]
             if not concurrent and act in {"expand", "route", "batch", "branch", "combine", "evolve"}:
                 r["comparison_start"] = len(r["matches"])
             if act == "batch":
@@ -276,7 +281,8 @@ class Supervisor(Research):
                     if task["kind"] == "generate":
                         schedule_proposal(tx, name, route=task["focus"], methods=selection(task, inputs, "generate"))
                     else:
-                        evolve(tx, [task["target"]], task["focus"], selection(task, inputs, "evolve"), name)
+                        evolve(tx, [task["target"]], task["focus"], selection(task, inputs, "evolve"), name,
+                               decision=record, leaders=leaders)
             elif act == "route":
                 route = r["plan"]["routes"][int(keys[0])-1]
                 schedule_proposal(tx, f"route/{job['id']}", route=route["focus"], focus=answer["focus"],
@@ -295,7 +301,8 @@ class Supervisor(Research):
             elif act in ASSESS:
                 queue(tx, act, job["id"], target=keys[0], focus=answer["focus"])
             elif act in ("evolve", "combine", "branch"):
-                evolve(tx, keys, answer["focus"], selection(answer, inputs, "evolve"))
+                evolve(tx, keys, answer["focus"], selection(answer, inputs, "evolve"),
+                       decision=record, leaders=leaders)
                 if act == "branch":
                     queue(tx, "generate", f"branch/{job['id']}", route=current_feedback(s)["result"]["explore"],
                           methods=selection(answer, inputs, "generate"))

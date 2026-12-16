@@ -11,7 +11,7 @@ from methods import (REVIEWS, extend_verification, for_action, receive_verificat
                      verification_input)
 from protocol import make_packet, check_answer, manifest, OWNERS
 from tournament import (admitted, anonymous, arrange, ballot, calculator, challenges, paused_comparisons, pool,
-                        rankings, record_round, select_pair)
+                        rankings, record_round, revision_targets, select_pair)
 
 
 def new_research(study, previous=None):
@@ -134,16 +134,19 @@ def synopsis(r):
             for k, item in r["ideas"].items()}
 
 
-def evolve(tx, parents, focus, methods=(), name=None):
+def evolve(tx, parents, focus, methods=(), name=None, *, decision=None, leaders=None):
     r = tx.s["research"]
     require(tx.s["config"].get("ablate") != "evolution", "revision disabled in this control")
     require(len(set(parents)) == len(parents) > 0, "distinct parents required")
-    for key in parents:
-        require(r["reviews"][key][-1]["result"]["verdict"] != "reject", "withdrawn parent")
+    require(set(parents) <= set(revision_targets(r)), "unavailable parent")
     selected = for_action("evolve", methods) or ["strengthen"]
     if len(parents) > 1 and "combine" not in selected:
         selected.append("combine")
-    queue(tx, "evolve", name or tx.s["issued"], parents=parents, focus=focus, methods=selected)
+    data = dict(parents=parents, focus=focus, methods=selected)
+    if decision:
+        data["selection"] = dict(job=decision["job"], reason=decision["reason"],
+                                 leaders={k: leaders[k] for k in parents if k in leaders})
+    queue(tx, "evolve", name or tx.s["issued"], **data)
 
 
 def evidence_for_revision(r, parents):
@@ -279,6 +282,8 @@ class Research:
         elif action == "evolve":
             inputs.update(focus=data["focus"], methods=data["methods"],
                           **evidence_for_revision(r, data["parents"]))
+            if "selection" in data:
+                inputs["selection"] = data["selection"]
         elif action != "plan":
             inputs.update(self.supervisor_input(tx, job))
         if action in ("confirm", "verify"):

@@ -40,6 +40,32 @@ def parent_results(r, table):
                 losses=counts["loss"], draws=counts["draw"], details=results, external=None)
 
 
+def leader_history(r, table, parents, credits):
+    """Use decisions, not intermediate queue events, as observations of a continuing lead."""
+    decisions = [d for d in r["decisions"] if not d.get("concurrent") and not d.get("superseded")]
+    history = {}
+    for index, group in enumerate(table["groups"], 1):
+        for row in group:
+            if row["elo"] != group[0]["elo"]:
+                break
+            key = row["id"]
+            previous = 0
+            for decision in reversed(decisions):
+                if key not in decision.get("leaders", []):
+                    break
+                previous += 1
+            links = [item for item in parents["details"] if item["parent"] == key]
+            failed = [item["child"] for item in links if item["outcome"] == "loss"
+                      or credits[item["child"]]["kind"] == "wording"]
+            check = r["reviews"][key][-1]
+            history[key] = dict(group=index, elo=row["elo"], previous_decisions=previous,
+                                wins=[m["id"] for m in table["matches"] if m["winner"] == key],
+                                review=check["job"], issue=check["result"].get("issue", "unknown"),
+                                children=[item["child"] for item in links], failed_children=failed,
+                                stalled=len(failed) >= 2 and len(failed) == len(links))
+    return history
+
+
 def research_stats(r, table):
     ids, aliases = admitted(r)
     credits = contributions(r)
@@ -93,12 +119,13 @@ def research_stats(r, table):
                 break
             stable += 1
         trend["unchanged_" + field] = stable
+    parents = parent_results(r, table)
     return dict(methods=methods, contributions=credits, issues=issues, review_methods=reviewers,
                 source_coverage=source_coverage(r["study"]),
                 families=dict(members=clusters, count=len(clusters), admitted=len(ids),
                               largest_share=round(largest / len(ids), 3) if ids else None),
                 untried=dict(generate=sorted(set(GENERATION) - methods.keys()),
                              evolve=sorted(set(EVOLUTION) - methods.keys())),
-                parent_comparisons=parent_results(r, table), trend=trend,
+                parent_comparisons=parents, leader_history=leader_history(r, table, parents, credits), trend=trend,
                 unresolved=[m["id"] for m in latest_games(r).values()
                             if m.get("outcome", {}).get("status") in {"abstain", "disputed"}])

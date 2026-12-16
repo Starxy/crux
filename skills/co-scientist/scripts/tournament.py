@@ -57,6 +57,14 @@ def admitted(r):
     return eligible, aliases
 
 
+def revision_targets(r):
+    """A repairable version may need work even though it cannot compete yet."""
+    aliases = admitted(r)[1]
+    return sorted(key for key, rows in r["reviews"].items()
+                  if key not in r.get("withdrawn", {}) and key not in aliases
+                  and rows[-1]["result"]["verdict"] != "reject")
+
+
 def pool(r):
     return dict(goal=r["study"]["goal"], reviews=r["edges"],
                 candidates={key: {k: item["proposal"][k] for k in ("mechanism", "prediction", "test")}
@@ -157,8 +165,9 @@ def select_pair(r, graph, table):
         contrast = relation["relation"] == "contrast"
         leading = len(leaders.intersection((a, b)))
         gap = abs(scores[a] - scores[b]) if not new and not bridge else None
-        key = (new, bridge, contrast, close, leading, -(gap or 0), edge["lexical"] or 0)
-        basis = dict(unrated=new, bridge=bridge, relation=relation, leaders=leading,
+        direct = a in r["ideas"][b].get("parents", []) or b in r["ideas"][a].get("parents", [])
+        key = (new, bridge, contrast, close, direct, leading, -(gap or 0), edge["lexical"] or 0)
+        basis = dict(unrated=new, bridge=bridge, direct=direct, relation=relation, leaders=leading,
                      rating_gap=gap, lexical=edge["lexical"])
         if previous:
             basis["reassessment_of"] = previous["id"]

@@ -100,12 +100,22 @@ def propose_action(r, info, spendable):
     if flags["stale"] and not info.get("continued") and (
             flags["repeated"] >= 2 or flags["failed_children"] >= 2):
         propose("finish", "新增版本没有扩大机制覆盖，评估继续推理是否需要新的外部观测")
+    pair = info.get("next_pair")
+    if pair and pair["basis"].get("direct") and not stats.get("paused_comparisons"):
+        propose("compare", "下一对可直接检验子代相对父项的差异，核对判别条件")
+    for key, lead in stats["leader_history"].items():
+        if lead["stalled"]:
+            propose("expand", f"{key} 的子代连续失利或只是改写，考虑新机制或独立观测")
+        elif (not lead["children"] and lead["wins"] and (lead["previous_decisions"] or len(lead["wins"]) > 1)
+              and lead["issue"] not in {"none", "unknown"}
+              and spendable >= proposal_cost(r) + 4):
+            propose(f"evolve/{key}", f"{key} 持续在组内领先（{lead['wins'][-1]}）。"
+                    f"针对评审 #{lead['review']} 的 {lead['issue']} 问题提出新检验并留出比较额度")
     if flags["concentrated"] or flags["repeated"] or flags["failed_children"]:
         propose("expand", "已比较的候选过于集中、出现重复或子代直接比较失利，尝试不同前提")
-    if stats["parent_comparisons"]["links"] > stats["parent_comparisons"]["tested"]:
-        propose("compare", "有子代尚未与父项直接比较，核查下一对是否有判别力")
-    for key in stats["leaders"]:
-        propose(f"evolve/{key}", "保留有依据的部分，利用现有反例改进具体预测")
+    for key, lead in stats["leader_history"].items():
+        if lead["wins"] and not lead["stalled"]:
+            propose(f"evolve/{key}", "保留有依据的部分，利用现有反例改进具体预测")
     for action in choices:
         if action.startswith("route/"):
             propose(action, "计划中尚有独立方向，检验遗漏机制")
