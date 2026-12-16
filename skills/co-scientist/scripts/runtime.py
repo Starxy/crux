@@ -18,7 +18,7 @@ from library import intake
 from memory import recall
 from protocol import engine_hash, prompt
 from report import report, audit
-from supervisor import check_study, Single, Supervisor
+from supervisor import check_study, Supervisor
 
 
 def read(path):
@@ -69,12 +69,10 @@ def parse():
             c.add_argument("--prefer-mxc", action="store_true", help="prefer the Windows MXC sandbox for this study")
             c.add_argument("--model", help="requested Codex CLI model for the entire study")
             c.add_argument("--calls", type=int, default=24, help="maximum dispatched tasks")
-            c.add_argument("--workers", type=int, help="default 2, single-author mode uses 1")
+            c.add_argument("--workers", type=int, default=2, help="concurrent tasks (default: 2)")
             c.add_argument("--at", type=int, nargs="+", default=[], help="freeze cumulative call counts")
-            comparison = c.add_mutually_exclusive_group()
-            comparison.add_argument("--single", action="store_true", help="run the serial single-author control")
-            comparison.add_argument("--ablate", choices=["evolution", "meta-review"],
-                                    help="omit revision tasks or shared meta-review for an experiment")
+            c.add_argument("--ablate", choices=["evolution", "meta-review"],
+                           help="omit revision tasks or shared meta-review for an experiment")
         if name in {"start", "run"}:
             c.add_argument("--codex", action="store_true", required=True,
                            help="use the signed-in Codex CLI, consumes model quota")
@@ -122,13 +120,11 @@ def initialize(args):
     intake(study, project, args.library, args.local_query, args.crossref)
     if args.model:
         require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", args.model), "invalid model name")
-    flow = Single() if args.single else Supervisor()
-    workers = args.workers if args.workers is not None else (1 if args.single else 2)
-    require(not args.single or workers == 1, "single author requires one worker")
-    config = dict(mode="single" if args.single else "team", study=study, study_hash=digest(study),
+    flow = Supervisor()
+    config = dict(mode="team", study=study, study_hash=digest(study),
                   project=str(project), profile=args.profile, model=args.model, skills=flow.skills,
                   ablate=args.ablate, prefer_mxc=args.prefer_mxc, engine=engine_hash(),
-                  limit=args.calls, workers=workers,
+                  limit=args.calls, workers=args.workers,
                   points=sorted(set([*args.at, args.calls])))
     create(args.folder, config)
     with transaction(args.folder) as tx:
@@ -139,7 +135,8 @@ def load_flow(tx):
     config = tx.s["config"]
     if "engine" in config:
         require(config["engine"] == engine_hash(), "runtime changed since initialization")
-    flow = Single() if config["mode"] == "single" else Supervisor()
+    require(config["mode"] == "team", "unsupported study format")
+    flow = Supervisor()
     require(flow.skills == config["skills"], "installed methods differ from the original study")
     return flow
 
@@ -183,7 +180,6 @@ def control(tx, args):
     elif op == "extend":
         tx.extend(args.amount, args.at)
     elif op == "change":
-        require(tx.s["config"]["mode"] == "team", "intervention is only available in team mode")
         load_flow(tx).change(tx, args.payload)
     elif op == "claim":
         require(args.worker.strip(), "empty worker identifier")

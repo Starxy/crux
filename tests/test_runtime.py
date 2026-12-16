@@ -90,14 +90,14 @@ class CliTest(unittest.TestCase):
         self.assertEqual(info["attempts_with_tool_telemetry"], 1)
         self.assertFalse(info["all_successes_distinct_codex"])
 
-    def test_local_library_keeps_versioned_matches_in_both_study_modes(self):
+    def test_local_library_keeps_versioned_matches_with_and_without_feedback(self):
         folder = self.work / "参考材料"
         folder.mkdir()
         article = folder / "测量.txt"
         article.write_text("zeroing failed. 复位条件不明", encoding="utf-8")
         (folder / "other.md").write_text("unrelated", encoding="utf-8")
         (folder / ".env").write_text("secret", encoding="utf-8")
-        for label, args in (("team", []), ("solo", ["--single"])):
+        for label, args in (("full", []), ("no-meta", ["--ablate", "meta-review"])):
             self.folder = label
             self.cli_run("init", "--goal", "why", "--library", "参考材料",
                          "--local-query", "复位", *args)
@@ -150,8 +150,8 @@ class CliTest(unittest.TestCase):
         self.assertIn("missing installed skill", self.cli_run("doctor", success=False))
         self.cli_run("init", "--goal", "test", success=False)
         self.assertFalse((self.work / self.folder).exists())
-        single = self.cli_run("init", "--goal", "test", "--single")
-        self.assertEqual(single["workers"], 1)
+        self.cli_run("init", "--goal", "test", "--workers", "1", success=False)
+        self.assertFalse((self.work / self.folder).exists())
 
     def test_do_not_silently_change_a_study_midrun(self):
         self.cli_run("init", "--goal", "test")

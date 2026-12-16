@@ -47,13 +47,3 @@ class ComparisonTests(Scenario):
             self.assertEqual(packet["feedback_version"], 0)
         self.assertEqual(len(self.inputs(resumed, "overview")), 2)
         self.assertFalse(self.inputs(resumed, "feedback"))
-
-    def test_strong_serial_baseline_can_recover_previous_nonwinning_forecasts(self):
-        from supervisor import Single
-        self.start(budget=5, workers=1)
-        self.flow = Single()
-        run = self.play(Scripted())
-        last = self.inputs(run, "single")[-1]
-        self.assertEqual(len(last["alternatives"]), 3)
-        self.assertEqual(last["alternatives"][0]["forecasts"], run["calls"][0]["result"]["forecasts"])
-        self.assertEqual(last["previous"], run["calls"][-2]["result"])

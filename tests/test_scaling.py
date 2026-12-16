@@ -14,7 +14,8 @@ class MatrixTests(unittest.TestCase):
     def test_frozen_balanced_design_and_isolated_worker_material(self):
         design = matrix.locked()
         rows = list(matrix.schedule(design))
-        self.assertEqual(len(set(rows)), 16)
+        self.assertEqual(design["arms"], ["full", "no-evolution", "no-meta"])
+        self.assertEqual(len(set(rows)), 12)
         self.assertEqual(len({row[0] for row in rows}), 2)
         self.assertEqual(design["points"], [6, 10, 22])
         for problem, repeat, arm in rows:
@@ -23,8 +24,8 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(len(public["cases"]), 6)
             self.assertNotIn("rule", str(public))
             self.assertNotIn("outcomes", str(public))
-        for start in range(0, 16, 4):
-            self.assertEqual({i[2] for i in rows[start:start+4]}, set(design["arms"]))
+        for start in range(0, 12, 3):
+            self.assertEqual({i[2] for i in rows[start:start+3]}, set(design["arms"]))
 
     def test_trial_goes_through_the_real_runtime_and_records_actual_budget(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -206,7 +207,7 @@ class PortableResultsTests(unittest.TestCase):
 
             async def interrupt_one(worker, packet):
                 nonlocal aborted
-                if packet["action"] == "single" and packet["inputs"]["round"] == 8 and not aborted:
+                if packet["action"] == "reply" and not aborted:
                     aborted = True
                     raise TimeoutError("controlled unavailable call")
                 return await normal(worker, packet)
@@ -219,7 +220,7 @@ class PortableResultsTests(unittest.TestCase):
             self.assertTrue(all(row["failed"] == 1 and row["calls"] == 8 for row in missing))
             recording.save(root, archive)
             self.assertEqual(measure.collect(archive), original)
-            self.assertEqual(len(original["outcomes"]), 48)
+            self.assertEqual(len(original["outcomes"]), 36)
             reviewers.prepare(archive, root.parent / "blind")
             self.assertTrue((root.parent / "blind" / "private.json").is_file())
             with self.assertRaises(FileExistsError):
@@ -242,27 +243,28 @@ class RecordedTrials(unittest.TestCase):
         root = ROOT / "examples/scaling"
         archive = root / "real-v1.json.gz"
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(),
-                         "84b04b7a87b815cf2f6e80550358de2ba4adf0440515a0331dac6d770598a613")
+                         "ea4f0bc00f247abcd8da7bea6b100e8e17bae95c2d800ea8d323318e5ac9bc08")
         results = measure.collect(archive)
         self.assertEqual(results["provider"], "codex")
         self.assertEqual(readout.render(results), (root / "real-results.md").read_text(encoding="utf-8"))
         rows = results["outcomes"]
-        self.assertEqual(len(rows), 48)
+        self.assertEqual(len(rows), 36)
         self.assertEqual([sum(r["availability"] == key for r in rows)
-                          for key in ("frozen", "early", "missing")], [37, 7, 4])
+                          for key in ("frozen", "early", "missing")], [26, 7, 3])
         costs = readout.totals(rows)
-        self.assertEqual(sum(r["calls"] for r in costs.values()), 310)
-        self.assertEqual(sum(r["unmetered"] for r in costs.values()), 2)
-        self.assertEqual(sum(r["reported_tokens"] for r in costs.values()), 40250355)
-        self.assertEqual(costs["full"]["valid"], 0)
-        self.assertEqual(costs["single"]["valid"], 3)
-        self.assertEqual(costs["single"]["mae"], 0)
+        self.assertEqual(sum(r["calls"] for r in costs.values()), 231)
+        self.assertEqual(sum(r["unmetered"] for r in costs.values()), 1)
+        self.assertEqual(sum(r["reported_tokens"] for r in costs.values()), 12212954)
+        self.assertEqual(set(costs), {"full", "no-evolution", "no-meta"})
+        self.assertTrue(all(c["valid"] == 0 for c in costs.values()))
         group = [r for r in rows if r["arm"] == "full" and r["at"] == 22]
         self.assertEqual([r["best_seen_mae"] for r in group], [0] * 4)
         self.assertEqual(sum(r["multiple"] for r in group), 2)
         self.assertEqual(sum(len(r.get("children", [])) for r in rows), 0)
-        for cutoff, n in [(10, 2), (22, 0)]:
-            paired = measure.pairs(rows, ("full", cutoff), ("single", cutoff), "recommended_mae")
-            self.assertEqual(paired["valid"], n)
-        lost = [r for r in rows if r["problem"] == "mixture" and r["repeat"] == 2 and r["arm"] == "single"]
-        self.assertEqual([r["availability"] for r in lost], ["frozen", "frozen", "missing"])
+        for arm, valid, broader in [("no-meta", 4, 2), ("no-evolution", 3, 1)]:
+            paired = measure.pairs(rows, ("full", 22), (arm, 22), "useful_signatures")
+            self.assertEqual((paired["valid"], paired["positive"]), (valid, broader))
+            self.assertEqual(measure.pairs(rows, ("full", 22), (arm, 22), "recommended_mae")["valid"], 0)
+        lost = [r for r in rows if r["problem"] == "mixture" and r["repeat"] == 2
+                and r["arm"] == "no-evolution"]
+        self.assertEqual([r["availability"] for r in lost], ["missing"] * 3)

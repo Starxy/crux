@@ -20,7 +20,7 @@
 - `sources` 的值是可以逐字核对的正文。为每个出处和版本使用独立的键。共享同一批数据的报告要在判断时标记共同来源。
 - `resources` 是给宿主的定位与使用说明。宿主可调用现有连接、领域数据库、计算模型和脚本。说明文字不会被调度器当作命令运行。使用领域模型时保留版本与输入、正负对照、运行结果、已知误差和适用范围。模拟不能冒充实测。
 - `--library 文件或文件夹` 可重复，按研究项目根目录解析。文本导入只读指定文件或目录第一层可见的 UTF-8 文本（txt、md、rst、bib、tex、csv、tsv），不跟随目录内链接。可用 `--local-query "drift 复位"` 按命中词数选取，每个入口取前八份、每份至多 3000 字符，保留偏移、总长度与原文件哈希。未设置检索词时按文件顺序取开头。整本文献、深层目录及其他格式可由宿主按授权直接查阅。
-- `--crossref "sensor drift calibration"` 向 [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) 发送这条公开检索，也可按 DOI 查询。每次至多取八项。记录标题与版本定位，只有可读摘要进入可引用文本，限定在摘要支持的范围内。HTTP 失败与查无结果分别记录，不能据此断言无先例。以上参数在团队和单助手两种模式都可使用。
+- `--crossref "sensor drift calibration"` 向 [Crossref](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) 发送这条公开检索，也可按 DOI 查询。每次至多取八项。记录标题与版本定位，只有可读摘要进入可引用文本，限定在摘要支持的范围内。HTTP 失败与查无结果分别记录，不能据此断言无先例。
 
 ## 在研究中主动取证
 

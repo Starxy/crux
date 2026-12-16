@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/co-scientist/scripts"))
 from dispatcher import drive
 from ledger import create, transaction, digest
-from supervisor import Supervisor, Single, check_study
+from supervisor import Supervisor, check_study
 from report import audit, report
 from test_tournament import Fixture, STUDY, idea
 
@@ -34,8 +34,6 @@ class Scripted(Fixture):
                         next_test="alternate", change_if="delayed",
                         experts=[dict(specialty="计量", person="none", source="none",
                                       question="phase?", conflict_check="conflicting affiliations")])
-        if action == "single":
-            return dict(idea(f"round {data['round']}"), notebook=f"iteration {data['round']}")
         return super().draft(packet)
 
 
@@ -233,18 +231,6 @@ class StudyTests(unittest.TestCase):
         run = self.run_until()
         self.assertEqual(run["status"]["status"], "insufficient")
         self.assertFalse(run["state"]["research"]["matches"])
-
-    def test_a_single_author_has_no_peers_and_gets_every_prior_note(self):
-        self.flow = Single()
-        create(self.folder, dict(limit=4, points=[1, 4], workers=1, study=STUDY))
-        run = self.run_until()
-        last = run["calls"][-1]
-        self.assertEqual(last["packet"]["inputs"]["previous"]["title"], "round 3")
-        self.assertEqual(last["packet"]["inputs"]["earlier_notes"], ["iteration 1", "iteration 2"])
-        self.assertTrue(all(c["packet"]["role"] == "baseline" for c in run["calls"]))
-        self.assertEqual(run["samples"][0]["answer"]["title"], "round 1")
-        self.assertEqual(run["samples"][-1]["rounds"], 4)
-        self.assertNotIn("research", run["state"])
 
     def test_invalid_study_fails_before_dispatch(self):
         check_study(STUDY)

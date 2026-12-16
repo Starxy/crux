@@ -29,4 +29,4 @@
 python -I -S -B examples/research-loop/decision/replay.py
 ```
 
-这个例子来自通用技能安装后的补充验收。与[原来的四组对照](../../scaling/README.md)互不计分。
+这个例子来自通用技能安装后的补充验收。与[原来的组件消融实验](../../scaling/README.md)互不计分。

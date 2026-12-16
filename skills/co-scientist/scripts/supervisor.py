@@ -418,38 +418,3 @@ class Supervisor(Research):
         if reservations(tx)["free"] >= 1 + proposal_cost(r) + 4:
             r["consulted"] = sorted(set(r.get("consulted", [])) | set(outstanding))
             queue(tx, "decide", f"parallel/{s['issued']}", concurrent=outstanding)
-
-
-class Single:
-    """One serial author, its own last full answer and an accumulating research notebook."""
-    skills = {}
-
-    def advance(self, tx):
-        s = tx.s
-        notes = s.setdefault("baseline", [])
-        if not tx.jobs("ready", "running", "failed", "unknown"):
-            queue(tx, "single", len(notes) + 1)
-
-    def select(self, tx, ready, active):
-        require(len(ready) == 1 and not active, "the single author works sequentially")
-        return ready[0], dict(mode="single", remaining=tx.s["limit"] - tx.s["issued"])
-
-    def packet(self, tx, job):
-        s = tx.s
-        notes = s["baseline"]
-        return make_packet("single", dict(study=s["config"]["study"], round=len(notes) + 1,
-                                          previous=notes[-1] if notes else None,
-                                          earlier_notes=[n["notebook"] for n in notes[:-1]],
-                                          alternatives=[{k: n[k] for k in ("claim", "mechanism", "forecasts",
-                                                                            "falsifier", "limitations")}
-                                                        for n in notes[:-1]],
-                                          remaining_after_this_call=s["limit"] - s["issued"] - 1))
-
-    def accept(self, tx, job, packet, answer):
-        check_answer(packet, answer)
-        tx.s["baseline"].append(answer)
-        self.advance(tx)
-
-    def sample(self, tx):
-        notes = tx.s.get("baseline", [])
-        return dict(answer=notes[-1] if notes else None, rounds=len(notes))

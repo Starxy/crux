@@ -204,8 +204,6 @@ class PredictionTests(Scenario):
         self.assertNotIn("共同预测", partial)
         n = 0
         for trial, snap in recording.trials(matrix.locked(), *recording.source(archive)):
-            if trial[2] == "single":
-                continue
             self.assertIn(matrix.label(trial), text)
             self.assertFalse(any("predictions" in call["packet"]["inputs"] for call in snap["calls"]))
             r = snap["state"]["research"]

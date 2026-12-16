@@ -49,8 +49,6 @@ def metric(answer, truth):
 
 
 def score(sample, truth):
-    if "answer" in sample:
-        return dict(single=metric(sample["answer"], truth))
     per_idea = {key: metric(sample["ideas"][key]["proposal"], truth)
                 for key in sample.get("eligible", [])}
     table = sample.get("standings") or {}
@@ -68,11 +66,11 @@ def score(sample, truth):
                 leading_mae=average(leaders), comparisons=table.get("coverage", {}).get("scored_pairs", 0))
 
 
-def verify(run, mode, study):
+def verify(run, study):
     s = run["state"]
     checks = audit(run)
     config = s["config"]
-    require(config["mode"] == mode and config["study"] == study
+    require(config["mode"] == "team" and config["study"] == study
             and config["study_hash"] == digest(study) and s["revision"] == 1
             and not s.get("interventions"), "different problem or intervention")
     require(not checks["status"]["usage"]["active"], "study still has in-flight tasks")
@@ -85,33 +83,25 @@ def verify(run, mode, study):
     return checks
 
 
-def compare(team, solo):
+def evaluate(run):
     study = read(HERE / "question.json")
-    reports = [verify(team, "team", study), verify(solo, "single", study)]
-    model = team["state"]["config"]["model"]
-    require(model and model == solo["state"]["config"]["model"], "different model requests")
-    require(team["state"]["limit"] == solo["state"]["limit"], "different call limits")
+    checks = verify(run, study)
     truth = read(HERE / "revealed.json")["observations"]
     verify_sensor(study, truth)
-    rows = {}
-    for run, mode in zip((team, solo), ("team", "solo")):
-        for sample in run["samples"]:
-            count = sample["usage"]["calls"]
-            rows.setdefault(count, {})[mode] = dict(tokens=sample["usage"]["reported_tokens"],
-                                                   unknown=sample["usage"]["unmetered"],
-                                                   **score(sample, truth))
-    common_points = sorted(n for n, data in rows.items() if len(data) == 2)
-    return dict(requested_model=model, limit=team["state"]["limit"], common_points=common_points,
-                scores={str(n): rows[n] for n in sorted(rows)},
-                usages=[report["status"]["usage"] for report in reports])
+    scores = {}
+    for sample in run["samples"]:
+        usage = sample["usage"]
+        scores[str(usage["calls"])] = dict(tokens=usage["reported_tokens"], unknown=usage["unmetered"],
+                                          **score(sample, truth))
+    return dict(requested_model=run["state"]["config"]["model"], limit=run["state"]["limit"],
+                points=sorted(map(int, scores)), scores=scores, usage=checks["status"]["usage"])
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--team", type=Path, default=HERE / "team.json.gz")
-    parser.add_argument("--solo", type=Path, default=HERE / "solo.json.gz")
     args = parser.parse_args()
-    print(encode(compare(read(args.team), read(args.solo))))
+    print(encode(evaluate(read(args.team))))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from pathlib import Path
 
 SENSOR = Path(__file__).resolve().parents[1] / "examples/sensor"
 sys.path.insert(0, str(SENSOR))
-from replay import read, compare, metric, score
+from replay import read, evaluate, metric, score
 from ledger import create, transaction, encode
 from report import audit
 from supervisor import Supervisor
@@ -41,21 +41,21 @@ class SensorTests(unittest.TestCase):
         cls.team = read(SENSOR / "team.json.gz")
 
     def test_all_predeclared_checkpoints_against_the_unseen_values(self):
-        solo = read(SENSOR / "solo.json.gz")
-        result = compare(self.team, solo)
-        self.assertEqual(result["common_points"], [6, 10, 24])
+        result = evaluate(self.team)
+        self.assertEqual(result["points"], [6, 10, 24])
         rows = result["scores"]
-        self.assertIsNone(rows["6"]["team"]["leading_mae"])
-        self.assertEqual(rows["10"]["team"]["mean_mae"], 2.5)
-        self.assertAlmostEqual(rows["24"]["team"]["mean_mae"], 23/9)
-        self.assertAlmostEqual(rows["24"]["team"]["leading_mae"], 4/3)
-        self.assertAlmostEqual(rows["24"]["solo"]["single"]["mae"], 4/3)
-        self.assertEqual(rows["24"]["solo"]["single"]["exact"], 2)
-        solo["state"]["config"]["model"] = "different"
+        self.assertIsNone(rows["6"]["leading_mae"])
+        self.assertEqual(rows["10"]["mean_mae"], 2.5)
+        self.assertAlmostEqual(rows["24"]["mean_mae"], 23/9)
+        self.assertAlmostEqual(rows["24"]["leading_mae"], 4/3)
+        self.assertEqual(rows["24"]["eligible"]["H000002"]["exact"], 2)
+        self.assertEqual(rows["24"]["tokens"], 530099)
+        changed = read(SENSOR / "team.json.gz")
+        changed["state"]["config"]["model"] = "different"
         with self.assertRaises(ValueError):
-            compare(self.team, solo)
+            evaluate(changed)
 
-    def test_separate_extension_never_changes_the_preregistered_comparison(self):
+    def test_separate_extension_preserves_the_original_checkpoints(self):
         run = read(SENSOR / "continuation.json.gz")
         self.assertEqual(run["calls"][:24], self.team["calls"])
         self.assertEqual(run["samples"][:3], self.team["samples"])

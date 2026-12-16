@@ -14,22 +14,34 @@ FORMAT = "crux-scaling/1"
 def source(root):
     """Both backends deliver the same snapshots to the original verifier and scoring rules."""
     if root.is_dir():
-        return matrix.read(root / "manifest.json"), lambda label: matrix.snapshot(root / label)
+        plan = matrix.read(root / "manifest.json")
+        require("source_manifest" not in plan, "historical trials require the pinned archive")
+        return plan, lambda label: matrix.snapshot(root / label)
     with gzip.open(root, "rb") as stream:
         data = decode(stream.read())
     plan, runs = data["plan"], data["runs"]
     require(data["format"] == FORMAT and data["checksum"] == digest(runs)
             and set(runs) == set(plan["schedule"]), "damaged or incomplete archive")
+    if "source_manifest" in plan:
+        # Historical snapshots carry their original manifest digest and event chain.
+        pinned = matrix.read(matrix.HERE / "lock.json")["recorded"]
+        require(data["checksum"] == pinned["runs"], "changed historical record")
     return plan, runs.__getitem__
 
 
 def trials(design, plan, load):
-    require(plan["lock"] == matrix.read(matrix.HERE / "lock.json")
-            and plan["schedule"] == [matrix.label(t) for t in matrix.schedule(design)]
-            and plan["provider"] in ("codex", "fixture"), "wrong manifest")
-    for trial in matrix.schedule(design):
-        snap = load(matrix.label(trial))
-        matrix.verify(snap, trial, design, plan)
+    lock = matrix.read(matrix.HERE / "lock.json")
+    scheduled = {matrix.label(t): t for t in matrix.schedule(design)}
+    if "source_manifest" in plan:
+        require(digest(plan) == lock["recorded"]["plan"] and set(plan["schedule"]) == set(scheduled),
+                "wrong historical manifest")
+    else:
+        require(plan["lock"] == lock and plan["schedule"] == list(scheduled)
+                and plan["provider"] in ("codex", "fixture"), "wrong manifest")
+    for label in plan["schedule"]:
+        trial = scheduled[label]
+        snap = load(label)
+        matrix.verify(snap, trial, design, plan, source_manifest=plan.get("source_manifest"))
         state = snap["state"]
         require(state["config"]["project"] == "isolated-per-task"
                 and not any("ticket" in c for c in snap["calls"]), "unexpected project or ticket")

@@ -17,7 +17,7 @@ $co-scientist 仪表原本稳定在 4，输入切换到 6 时第一次显示 5�
 如果只能再观测一次，建议怎么选输入？请保存过程，方便我补交读数。
 ```
 
-这是一个简化的模拟问题。完整的[仪表案例](../../examples/sensor/README.md)有九条已知读数、六个留出输入、真实运行记录和可复算的对照。持续研究用七项技能。单独使用主入口时，仍可直接完成课题设计、分析复核和研究笔记等工作。
+这是一个简化的模拟问题。完整的[仪表案例](../../examples/sensor/README.md)有九条已知读数、六个留出输入、真实运行记录和可复算的分阶段预测。持续研究用七项技能。单独使用主入口时，仍可直接完成课题设计、分析复核和研究笔记等工作。
 
 ### 启动完整研究
 
@@ -144,4 +144,4 @@ flowchart TD
 
 ## 实例与验证
 
-[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [检索和补证](../../examples/research-loop/README.md) · [多档算力、强单助手和消融](../../examples/scaling/README.md) · [真实运行与历史试用](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)
+[假设分析报告](../../examples/long-context/report.md) · [黑箱预测与复审](../../examples/queue/README.md) · [检索和补证](../../examples/research-loop/README.md) · [多档算力与组件消融](../../examples/scaling/README.md) · [真实运行与历史试用](validation.md) · [当前验收](../../docs/04-本地启动与验收.md)

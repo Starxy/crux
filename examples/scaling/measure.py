@@ -79,7 +79,7 @@ def proposals(calls, design, truth):
 
     for call in calls:
         packet = call["packet"]
-        if call["status"] != "done" or packet["action"] not in ("generate", "evolve", "single"):
+        if call["status"] != "done" or packet["action"] not in ("generate", "evolve"):
             continue
         predicted = values(call["result"], truth)
         mae, errors, signature = None, None, None
@@ -98,25 +98,20 @@ def grade(sample, calls, design, truth):
     good = [row for row in rows if row["mae"] is not None]
     useful = {r["signature"] for r in good if r["mae"] <= design["error_tolerance"]}
     children = []
-    if "answer" in sample:
-        require(sample["rounds"] == len(rows) and sample["answer"] == calls[-1]["result"],
-                "single checkpoint mismatch")
-        selected = [rows[-1]["mae"]] if rows else []
-    else:
-        calls_by_job = {call["job"]: call for call in calls if call["status"] == "done"}
-        scores = {row["job"]: row["mae"] for row in rows}
-        by_id = {}
-        for key, idea in sample.get("ideas", {}).items():
-            require(idea["proposal"] == calls_by_job[idea["job"]]["result"], "changed frozen proposal")
-            by_id[key] = scores[idea["job"]]
-        selected = [by_id[k] for k in leaders(sample)]
-        for key, idea in sample.get("ideas", {}).items():
-            if not idea["parents"]:
-                continue
-            parents = [by_id[k] for k in idea["parents"]]
-            delta = None if None in [by_id[key], *parents] else by_id[key] - min(parents)
-            children.append(dict(id=key, mae=by_id[key], parents=parents, delta_vs_best_parent=delta,
-                                 kind=sample["contributions"][key]["kind"]))
+    calls_by_job = {call["job"]: call for call in calls if call["status"] == "done"}
+    scores = {row["job"]: row["mae"] for row in rows}
+    by_id = {}
+    for key, idea in sample.get("ideas", {}).items():
+        require(idea["proposal"] == calls_by_job[idea["job"]]["result"], "changed frozen proposal")
+        by_id[key] = scores[idea["job"]]
+    selected = [by_id[k] for k in leaders(sample)]
+    for key, idea in sample.get("ideas", {}).items():
+        if not idea["parents"]:
+            continue
+        parents = [by_id[k] for k in idea["parents"]]
+        delta = None if None in [by_id[key], *parents] else by_id[key] - min(parents)
+        children.append(dict(id=key, mae=by_id[key], parents=parents, delta_vs_best_parent=delta,
+                             kind=sample["contributions"][key]["kind"]))
     return dict(recommended_mae=mean(selected) if selected and None not in selected else None,
                 best_seen_mae=min((r["mae"] for r in good), default=None),
                 proposals=len(rows), invalid=len(rows)-len(good), useful_signatures=len(useful),

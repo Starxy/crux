@@ -20,7 +20,7 @@ def blind(runs):
     for trial, snap in runs:
         study = snap["state"]["config"]["study"]
         for c in snap["calls"]:
-            if c["status"] != "done" or c["packet"]["action"] not in ("generate", "evolve", "single"):
+            if c["status"] != "done" or c["packet"]["action"] not in ("generate", "evolve"):
                 continue
             answer = anonymous({k: c["result"][k] for k in FIELDS})
             record = dict(study=study, proposal=answer)

@@ -23,12 +23,10 @@ def render(source, trial=None):
 
     lines = ["# 没有组首时还能检验什么", "",
              f"{source_kind}的团队记录，只用每次研究最后保存的合格版本。"
-             "下表为事后重算，未打开留出答案，不参与预定评分。单助手每次只交一份当前方案，未列入表中。",
+             "下表为事后重算，未打开留出答案，不参与预定评分。",
              "", "| 题目、重复和条件 | 状态 | 合格版本 | 不同预测序列 | 共同预测 | 区分最多预测对的条件 | 可区分对数 / 总对数 |",
              "|---|---|---:|---:|---|---|---:|"]
     for label, snap in records.items():
-        if snap["state"]["config"]["mode"] == "single":
-            continue
         status = snap["status"]["status"]
         data = contrasts(snap["state"]["research"])
         row = [label, status]

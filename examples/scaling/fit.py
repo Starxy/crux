@@ -67,18 +67,11 @@ class TrainingFit:
         action, data = packet["action"], packet["inputs"]
         study = data["study"]
         answer = synthetic(packet["schema"])
-        observed = study["sources"]["observations"]
         if action == "plan":
             answer.update(risks=["预设模型空间有限"],
                           routes=[dict(focus=focus, methods=["expansion"]) for focus in ("linear", "pool")])
-        elif action in {"generate", "evolve", "single"}:
-            if action == "single":
-                known = min(data["round"], 3)
-                kind = min(range(known), key=lambda i: fit(observed, i)[0])
-            elif action == "evolve":
-                kind = 2
-            else:
-                kind = {"linear": 0, "pool": 1}.get(data["route"], 2)
+        elif action in {"generate", "evolve"}:
+            kind = 2 if action == "evolve" else {"linear": 0, "pool": 1}.get(data["route"], 2)
             answer.update(hypothesis(study, kind))
         elif action == "review":
             answer.update(issue="scope", severity="minor", verdict="admit")

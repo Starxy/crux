@@ -321,11 +321,7 @@ def brief_report(snapshot, info):
              f"第 {state['revision']} 版　`{status['status']}`　已派发 {state['issued']} / {state['limit']} 项"]
     lines.extend(execution_notes(info))
     if not r:
-        notes = state.get("baseline", [])
-        if notes:
-            lines += ["", "## 单助手最近一次提交", "", *proposal_lines(notes[-1])]
-        else:
-            lines += ["", "尚未收到研究结果。"]
+        lines += ["", "尚未收到研究结果。"]
     else:
         settled = status["status"] in ("complete", "insufficient")
         overview = r["overviews"][-1]["result"] if settled and r["overviews"] else None
@@ -404,12 +400,7 @@ def report(snapshot, *, brief=False):
             if meta.get("quote_match") == "inline_math":
                 lines.append("  - 仅去掉行内公式分隔符和紧邻分隔符的内侧空白后，两次摘录一致。"
                              "两版摘录均保留在检索记录中。")
-    if not r:
-        lines.extend(["", "## 单助手对照", ""])
-        if s.get("baseline"):
-            answer = s["baseline"][-1]
-            lines.extend([prose(answer["title"]), "", *proposal_lines(answer), "", prose(answer["notebook"])])
-    else:
+    if r:
         if r.get("scientists") or r.get("interventions"):
             lines += ["", "## 研究者的评审与处置", ""]
             for row in r["scientists"]:

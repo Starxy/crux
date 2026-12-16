@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import measure
 
-ARMS = {"full": "完整组", "single": "单助手", "no-evolution": "去演化", "no-meta": "去元评审"}
+ARMS = {"full": "完整组", "no-evolution": "去演化", "no-meta": "去元评审反馈"}
 TASKS = {"sequence": "脉冲", "mixture": "合并"}
 CONTRIBUTIONS = {"parameter": "参数", "wording": "改写", "elaboration": "展开",
                  "new_mechanism": "新机制", "supplied": "研究者提供", "uncertain": "待核"}

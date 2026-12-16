@@ -12,8 +12,9 @@ sys.path[:0] = [str(SCRIPTS), str(HERE)]
 from codex_worker import Codex
 from dispatcher import drive
 from ledger import create, decode, digest, encode, require, transaction
+from protocol import OWNERS
 from report import audit
-from supervisor import Single, Supervisor, check_study
+from supervisor import Supervisor, check_study
 
 ABLATE = {"no-evolution": "evolution", "no-meta": "meta-review"}
 
@@ -75,18 +76,19 @@ def settings(design, trial, plan):
     problem, _, arm = trial
     study = question(design, problem)
     check_study(study)
-    single = arm == "single"
-    return dict(study=study, study_hash=digest(study), workers=1 if single else design["workers"],
-                mode="single" if single else "team", ablate=ABLATE.get(arm),
+    require(arm in design["arms"], "unknown experimental condition")
+    return dict(study=study, study_hash=digest(study), workers=design["workers"],
+                mode="team", ablate=ABLATE.get(arm),
                 limit=max(design["points"]), points=design["points"], trial=label(trial),
                 model=plan["model"], profile=plan["profile"], prefer_mxc=plan.get("prefer_mxc", False),
-                manifest=digest(plan),
-                skills={} if single else plan["skills"])
+                manifest=digest(plan), skills=plan["skills"])
 
 
-def verify(snap, trial, design, plan):
+def verify(snap, trial, design, plan, *, source_manifest=None):
     s = snap["state"]
     expected = settings(design, trial, plan)
+    if source_manifest is not None:
+        expected["manifest"] = source_manifest
     config = dict(s["config"])
     config.pop("project")
     config.setdefault("prefer_mxc", False)
@@ -98,7 +100,7 @@ def verify(snap, trial, design, plan):
     require(not snap["status"]["usage"]["active"], "tasks still active")
     for call in snap["calls"]:
         packet = call["packet"]
-        require((expected["mode"] == "single") == (packet["role"] == "baseline"), "mixed arms")
+        require(packet["role"] == OWNERS.get(packet["action"]), "unexpected task or role")
         if expected["ablate"] == "evolution":
             require(packet["action"] != "evolve", "unexpected evolution")
         if expected["ablate"] == "meta-review":
@@ -128,7 +130,7 @@ class IsolatedCodex:
 
 async def execute(folder, design, trial, plan):
     config = settings(design, trial, plan)
-    flow = Single() if config["mode"] == "single" else Supervisor()
+    flow = Supervisor()
     require(flow.skills == config["skills"], "method set changed")
     create(folder, dict(config, project="isolated-per-task"))
     if plan["provider"] == "codex":

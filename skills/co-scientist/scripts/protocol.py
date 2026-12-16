@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ENTRY = "co-scientist"
 ROLES = ("generation", "reflection", "proximity", "ranking", "evolution", "meta-review")
 OWNERS = {
-    "plan": "supervisor", "decide": "supervisor", "single": "baseline",
+    "plan": "supervisor", "decide": "supervisor",
     "generate": "generation", "review": "reflection",
     "discover": "generation", "confirm": "reflection",
     **{action: "reflection" for action in (*ASSESS, "verify", "integrate")},
@@ -37,7 +37,6 @@ PROMPTS = {
     "feedback": "跨评审、逐轮辩论和原票找出反复出现的疑点或优势，指出反例、哪些情况例外和遗漏的方向。pattern 需要说明共性问题及依据，无法确认时说明已检查的范围和证据缺口。给出可用于下一轮的通用检查，不要泄露候选身份、位置或排名。",
     "decide": "根据实际积压、路线成效、研究者意见、剩余资源及反馈，在允许的动作中选择最有信息价值的下一步。predecision 是可推翻的建议，考虑证据缺口、资源和实际边际收益，自主说明选择或改道理由、预计检验价值和停止条件。costs 为基础调用估计，spendable 已扣除综述。只能从给定的可选项选择。若有 source_gap，区分已有材料仍可回答的问题与缺失的关键原文。重查说明改变哪种定位，避免反复相同检索。扩展或执行计划路线时从 literature、debate、premises、expansion 选择。选 route 时 focus 写新发现的判别条件或检验，methods 留空则沿用原定方法。演化可补证 strengthen、改可行性 feasibility、借鉴 inspiration、简化 simplify、发散 diverge，两个父项可用 combine。branch 时两类方法都可填入 methods。如选择 batch，在 batch 内安排二至 max_batch 项独立任务，分别给出方法、重点和目标。generate 的 target 为 none，evolve 从 allocation.parents 选择一位父项。未选择 batch 时 batch 字段若存在须为空数组。其他动作的 methods 数组留空。",
     "overview": "综合证据与有依据的少数意见。区分已验证事实、推断和计划。推荐可判别的下一项检验，指出不同结果如何改变选择。按 blocked 核对每个未达条件的候选，缺少合格候选时明确说明，不得用模型建议覆盖要求。不要把偏好积分解释为科学真值。experts 给出适合复核薄弱环节的专长、问题和利益冲突检查。默认只列角色，person 和 source 均填 none。有已读材料明确支持才附具体人名和对应来源键。不得代为联系。",
-    "single": "以一个研究者的身份解决完整问题。先独立构思，续轮结合 previous 和 alternatives 比较多种解释、质疑自己的最佳答案、计算预测并检查边界。允许恢复早期较好的版本。保留最可靠的版本或改进它，把新增发现和仍需核查的条件精简写入 notebook，交付完整候选。"
 }
 
 EVIDENCE = [{"source": str, "quote": str, "support": str}]
@@ -61,7 +60,6 @@ RESULTS = {
     "confirm": dict(checks=[dict(id=str, status=("matched", "different", "unavailable", "unknown"),
                                  quote=str, location=str)]),
     "generate": IDEA, "evolve": dict(IDEA, change=str),
-    "single": dict(IDEA, notebook=str),
     "review": dict(REVIEW, contribution=dict(
         kind=("new_mechanism", "elaboration", "parameter", "wording", "uncertain"),
         source=str, reason=str, discriminator=str)),
@@ -196,8 +194,6 @@ def guides(action, root=ROOT):
 
 
 def skill_text(role, root=ROOT):
-    if role == "baseline":
-        return "以同一个独立研究者身份持续改进。可用同一份研究材料和先前的研究摘要。"
     folder = skill_dir(role, root)
     name = folder.name
     path = folder / "SKILL.md"

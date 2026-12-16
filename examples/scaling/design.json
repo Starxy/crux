@@ -2,7 +2,6 @@
   "id": "crux-scaling-v1",
   "arms": [
     "full",
-    "single",
     "no-evolution",
     "no-meta"
   ],
