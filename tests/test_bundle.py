@@ -25,7 +25,7 @@ class PortableBundleTest(unittest.TestCase):
             shutil.copytree(SOURCE / name, self.root / name, symlinks=True)
 
     def reachable(self, directory):
-        pending = [directory / "SKILL.md"]
+        pending = [directory / "SKILL.md", *directory.glob("agents/openai.yaml")]
         visited = set()
         while pending:
             path = pending.pop()
@@ -51,6 +51,12 @@ class PortableBundleTest(unittest.TestCase):
             name = f"co-scientist-{role}"
             self.assertIn(name, entry)
             self.assertTrue((self.root / name / "SKILL.md").is_file())
+            policy = self.root / name / "agents/openai.yaml"
+            self.assertRegex(policy.read_text(encoding="utf-8"),
+                             r"(?m)^policy:\n(?: .+\n)* +allow_implicit_invocation: false$")
+        entry_policy = self.root / "co-scientist/agents/openai.yaml"
+        if entry_policy.exists():
+            self.assertNotIn("allow_implicit_invocation: false", entry_policy.read_text(encoding="utf-8"))
 
     def test_every_skill_can_reach_its_resources_when_installed_alone(self):
         for name in SKILLS:
