@@ -143,6 +143,13 @@ def check_answer(packet, result):
                 "missing or duplicate source check")
     if packet["action"] == "discover":
         require(result["queries"] or not result["leads"], "sources require a query record")
+    if resolutions := result.get("resolutions"):
+        require(result["disposition"] == "resolved" and result["verdict"] == "admit"
+                and result["severity"] != "critical" and result["safety"] == "clear",
+                "unresolved review cannot lift a block")
+        require(len({v["job"] for v in resolutions}) == len(resolutions), "repeated resolution")
+        require(all(v["basis"].strip().casefold() not in {"?", "-", "unknown", "none", "n/a", "待核", "无"}
+                    for v in resolutions), "missing resolution basis")
     if "batch" in result:
         tasks = result["batch"]
         require((result["choice"] == "batch" and
@@ -240,6 +247,11 @@ def make_packet(action, inputs, feedback_version=0):
         spec = dict(spec, uptake=dict(disposition=("applied", "adapted", "deferred", "irrelevant"),
                                       reason=str, effect=str))
     instruction = PROMPTS[action]
+    if action == "recheck" and inputs.get("open_issues"):
+        spec = dict(spec, resolutions=[dict(job=tuple(inputs["open_issues"]), basis=str)])
+        instruction += ("仅在确认原异议有误、无需修改方案时，使用 resolved 和 admit，"
+                        "在 resolutions 逐项列出已解除的 open_issues 任务号及可复核的推导或引文依据。"
+                        "未解除用空数组。未列明的异议仍阻止比较。需要改变方案时另立版本。")
     if "pending_premises" in inputs:
         instruction += ("pending_premises 标出同版尚未通过核查的前提。补核同一前提时沿用原 premise、"
                         "question 和 expected，不能靠省略、更换命题或改标背景解除。必要前提受反证时应修订候选。")

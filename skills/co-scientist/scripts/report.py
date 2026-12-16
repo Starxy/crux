@@ -2,7 +2,7 @@
 from collections import Counter
 from html import escape
 
-from evidence import SUBJECTS, audit_evidence, blocked_by, premise_effect, source_coverage
+from evidence import SUBJECTS, audit_evidence, blocked_by, carry_checks, premise_effect, source_coverage
 from ledger import digest, require, state_hash
 from memory import OVERVIEW_FIELDS
 from outcomes import research_stats
@@ -117,8 +117,12 @@ def audit(snap):
     outcomes = []
     if s.get("research"):
         replay = calculator("ranking")
+        previous_research = {}
         for record in [*s.get("history", []), dict(revision=s["revision"], research=s["research"])]:
             r = record["research"]
+            if "prior_checks" in r:
+                require(r["prior_checks"] == carry_checks(previous_research), "prior checks changed")
+            previous_research = r
             audit_evidence(r, successes, jobs)
             for item in r["overviews"]:
                 require(item["result"] == successes[item["job"]]["result"], "changed overview")
@@ -473,6 +477,10 @@ def report(snapshot, *, brief=False):
                 lines.append("- 未入赛　" + prose("，".join(reasons)))
             if key in aliases:
                 lines.append("- 同义代表　" + aliases[key])
+            for item in r.get("prior_checks", {}).get(key, {}).get("counterevidence", []):
+                claim = item.get("question", {}).get("premise") or item["finding"]["claim"]
+                detail = item["finding"].get("quote") or item["finding"]["check"]
+                lines.append(f"- 前版反证 #{item['job']}　{prose(claim)}　{prose(detail)}")
             for row in r["reviews"].get(key, []):
                 v = row["result"]
                 method = row.get("method", "review")
@@ -488,6 +496,8 @@ def report(snapshot, *, brief=False):
                                  f"初判　{prose(v['novelty'])}　{prose(v['increment'])}")
                 elif method == "recheck":
                     lines.append(f"  - 旧异议　{prose(v['disposition'])}　{prose(v['reason'])}")
+                    for cleared in v.get("resolutions", []):
+                        lines.append(f"  - 解除异议 #{cleared['job']}　{prose(cleared['basis'])}")
                 for ref in v.get("evidence", []):
                     relation = ref.get("stance") or ref.get("relation") or "原文"
                     claim = ref.get("claim") or v["premise"]

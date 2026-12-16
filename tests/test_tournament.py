@@ -90,6 +90,8 @@ class Fixture:
                 result.update(mode="thought", positive="detect", negative="miss", artifact="not run")
             if action == "recheck":
                 result.update(disposition="open", reason="more data needed")
+                if "resolutions" in packet["schema"]["properties"]:
+                    result["resolutions"] = []
             return result
         if action == "neighbors":
             return dict(edges=[dict(other=k, reason="check", score=5, relation=self.relation)

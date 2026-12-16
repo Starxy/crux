@@ -1,8 +1,8 @@
 """Durable handoffs between proposal, review, proximity, debate and revision."""
 from attribution import antecedents, contributions, seeds
 from budget import defer, match_cost, premise_capacity, proposal_cost, reservations, review_cost
-from evidence import (blocked, necessary, observed_calculation, premise_review, requested,
-                      source_coverage, source_gap)
+from evidence import (blocked, carry_checks, counterevidence, necessary, observed_calculation, open_issues,
+                      premise_review, requested, source_coverage, source_gap)
 from memory import context, for_worker, prior_overview
 from outcomes import track
 from library import attach_search, confirm_leads
@@ -19,7 +19,7 @@ def new_research(study, previous=None):
     return dict(study=study, plan=None, routes_open=False, pending_ideas=list(old.get("pending_ideas", [])),
                 ideas=dict(old.get("ideas", {})), reviews={}, edges=[], matches=[],
                 decisions=[], overviews=[], investigations={}, requirements=requested(study), holds=[],
-                searches={}, deferred=[], origins=dict(old.get("origins", {})),
+                searches={}, deferred=[], prior_checks=carry_checks(old), origins=dict(old.get("origins", {})),
                 suggestions=dict(old.get("suggestions", {})), scientists=list(old.get("scientists", [])),
                 withdrawn=dict(old.get("withdrawn", {})), interventions=list(old.get("interventions", [])))
 
@@ -143,6 +143,7 @@ def evolve(tx, parents, focus, methods=(), name=None):
 
 def evidence_for_revision(r, parents):
     return dict(parents={k: r["ideas"][k]["proposal"] for k in parents},
+                parent_checks=carry_checks(r, parents),
                 reviews={k: r["reviews"][k][-1]["result"] for k in parents})
 
 
@@ -244,6 +245,10 @@ class Research:
         elif action in (*REVIEWS, "neighbors", "decompose"):
             key = data["target"]
             inputs["proposal"] = r["ideas"][key]["proposal"]
+            if action != "neighbors" and (issues := open_issues(r, key)):
+                inputs["open_issues"] = issues
+            if action != "neighbors" and (adverse := counterevidence(r, key)):
+                inputs["counterevidence"] = adverse
             if action in ("review", "full", "observation", "integrate", "recheck"):
                 inputs["source_coverage"] = source_coverage(r["study"])
             if action == "review":

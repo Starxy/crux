@@ -112,6 +112,12 @@ def premise_review(research, key):
     batches = ((name, batch) for name, batch in research.get("investigations", {}).items()
                if batch["target"] == key)
     required, unclear = {}, {}
+    for q in research.get("prior_checks", {}).get(key, {}).get("pending", []):
+        identity = (q["premise"].strip(), q["question"].strip(), q.get("expected", "supports"))
+        if q.get("subject") == "unclear":
+            unclear[identity] = (q, "unresolved")
+        else:
+            required[identity] = (q, False)
     refuted = False
     # Stored JSON object keys sort lexically. Use the original dispatch order (2 before 10).
     for name, batch in sorted(batches, key=lambda pair: pair[1]["job"]):
@@ -152,11 +158,54 @@ def verification_blockers(research, key, rows, needs):
     checks = premise_review(research, key)
     if checks["unclear_conflict"]:
         reasons.append("前提反证对象待核，暂不比较")
-    if checks["refuted"]:
-        reasons.append("独立核查发现必要前提不成立，保留反证并撤回原版")
     if "independent" in needs and (not checks["registered"] or checks["pending"]):
         reasons.append("必要前提未全部通过分开核查")
     return reasons
+
+
+def open_issues(research, key):
+    """A passing specialist check cannot dispose of a different reviewer's objection."""
+    issues = dict(research.get("prior_checks", {}).get(key, {}).get("issues", {}))
+    for row in research["reviews"].get(key, []):
+        result = row["result"]
+        for resolution in result.get("resolutions", []):
+            issues.pop(resolution["job"])
+        if result["verdict"] != "admit" or result.get("severity") == "critical":
+            issues[str(row.get("job", "?"))] = dict(
+                method=row.get("method", "review"), verdict=result["verdict"], issue=result["issue"],
+                objection=result["objection"], change_if=result["change_if"],
+                severity=result["severity"], evidence=result["evidence"])
+    return issues
+
+
+def counterevidence(research, key):
+    """Keep the actual adverse observation even when a later synthesis omits it."""
+    items = list(research.get("prior_checks", {}).get(key, {}).get("counterevidence", []))
+    for row in research["reviews"].get(key, []):
+        for ref in row["result"].get("evidence", []):
+            if ((ref.get("stance") == "refutes" or ref.get("relation") == "disproved")
+                    and ref.get("subject", "necessary") in {"necessary", "unclear"}):
+                items.append(dict(job=row["job"], finding=ref, subject=ref.get("subject", "necessary")))
+    for batch in research.get("investigations", {}).values():
+        if batch["target"] != key:
+            continue
+        for index, check in batch["checks"].items():
+            q = batch["questions"][int(index)]
+            if (q.get("subject", "necessary") == "necessary" and
+                    premise_effect(q, check["result"]["status"]) == "refuted"):
+                items.append(dict(job=check["job"], question=q, finding=check["result"], subject="necessary"))
+    return items
+
+
+def carry_checks(research, targets=None):
+    """Keep obligations on the original hypothesis, never its old admissions or scores."""
+    result = {}
+    for key in research.get("ideas", {}) if targets is None else targets:
+        prior = dict(issues=open_issues(research, key), counterevidence=counterevidence(research, key),
+                     pending=premise_review(research, key)["pending"])
+        if any(prior.values()):
+            result[key] = prior
+    return result
 
 
 def blocked_by(research, key):
@@ -169,7 +218,10 @@ def blocked_by(research, key):
     if not rows:
         return ["待初审"]
     reasons = []
-    if rows[-1]["result"]["verdict"] != "admit":
+    if "prior_checks" in research:
+        for job, issue in open_issues(research, key).items():
+            reasons.append(f"未解决的评审意见 #{job}（{issue['verdict']}）{issue['objection']}")
+    elif rows[-1]["result"]["verdict"] != "admit":
         reasons.append("评审未同意入赛")
     needs = set(research.get("requirements", ()))
     reasons.extend(verification_blockers(research, key, rows, needs))
@@ -177,9 +229,7 @@ def blocked_by(research, key):
     refs = [ref for ref in full.get("evidence", [])
             if ref.get("stance") in {"supports", "precedent"}
             and ref.get("subject") not in {"alternative", "boundary", "unclear"}]
-    challenged = {ref.get("subject", "necessary") for row in rows
-                  for ref in row["result"].get("evidence", [])
-                  if ref.get("stance") == "refutes" or ref.get("relation") == "disproved"}
+    challenged = {ref["subject"] for ref in counterevidence(research, key)}
     if "necessary" in challenged:
         reasons.append("必要条件有反证，原版撤回")
     if "unclear" in challenged:

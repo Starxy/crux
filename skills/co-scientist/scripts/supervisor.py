@@ -202,7 +202,7 @@ class Supervisor(Research):
         info = dict(plan=r["plan"], deferred=r["deferred"], blocked=blocked(r), proposals=synopsis(r), progress=progress(r, table),
                     reviews={key: rows[-1]["result"] for key, rows in r["reviews"].items()},
                     previous_decisions=r["decisions"][-3:])
-        if r.get("investigations"):
+        if r.get("investigations") or r.get("prior_checks"):
             info["pending_premises"] = {key: items for key in r["ideas"] if key not in r["withdrawn"]
                                         and (items := premise_review(r, key)["pending"])}
         if predictions := contrasts(r):

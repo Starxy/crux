@@ -167,7 +167,7 @@ def ballot(r, match, reverse):
     for pos, key in zip("AB", match["pair"]):
         proposal = r["ideas"][key]["proposal"]
         # Archived v1 exhibits retained the initial verdict. Current packets expose the arguments only.
-        omit = {"uptake", "contribution"}
+        omit = {"uptake", "contribution", "resolutions"}
         if "requirements" in r:
             omit.update({"verdict", "safety", "issue", "severity", "disposition", "novelty"})
         rows = r["reviews"][key]
